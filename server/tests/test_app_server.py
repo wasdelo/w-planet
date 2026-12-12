@@ -1,0 +1,140 @@
+import http.client
+import json
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
+
+from server.app import create_http_server
+
+_DIRECT_OPENER = build_opener(ProxyHandler({}))
+
+
+def _get(url: str):
+    return _DIRECT_OPENER.open(url, timeout=3)
+
+
+def _write_mini_vault(root: Path) -> None:
+    atomic_dir = root / "03 - Risorse/Note Atomiche"
+    atomic_dir.mkdir(parents=True, exist_ok=True)
+    names = ["Concetto A", "Concetto B", "Concetto C", "Concetto D", "Concetto E", "Concetto F"]
+    for idx, name in enumerate(names):
+        links = " ".join(f"[[{other}]]" for j, other in enumerate(names) if j != idx)
+        (atomic_dir / f"{name}.md").write_text(
+            f"---\ntipo: atomica\nstato: consolidata\npadronanza: 4\n---\n# {name}\n{links}\n",
+            encoding="utf-8",
+        )
+
+
+class AppServerTests(unittest.TestCase):
+    def test_ping_and_planet_with_temp_vault(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            vault_dir = tmp_path / "vault"
+            web_dir = tmp_path / "web"
+            web_dir.mkdir()
+            (web_dir / "index.html").write_text("<html><body>Primordial</body></html>", encoding="utf-8")
+            _write_mini_vault(vault_dir)
+
+            server, store = create_http_server("127.0.0.1", 0, vault_dir, web_dir, watch_interval=0.2)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                with _get(f"http://127.0.0.1:{port}/api/ping") as r:
+                    self.assertEqual(r.status, 200)
+                    ping = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(ping["ok"])
+                    self.assertEqual(ping["vault_status"], "ok")
+
+                with _get(f"http://127.0.0.1:{port}/api/planet") as r:
+                    self.assertEqual(r.status, 200)
+                    planet = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(planet["vault_status"], "ok")
+                    self.assertGreaterEqual(planet["stats"]["creature_count"], 1)
+
+                with _get(f"http://127.0.0.1:{port}/") as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("text/html", r.headers.get("Content-Type", ""))
+                    self.assertIn("Primordial", r.read().decode("utf-8"))
+            finally:
+                store.stop()
+                server.shutdown()
+                server.server_close()
+
+    def test_planet_endpoint_falls_back_to_demo_when_vault_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            web_dir = Path(tmp) / "web"
+            web_dir.mkdir()
+            (web_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+            missing_vault = Path(tmp) / "nonexistent_vault"
+
+            server, store = create_http_server("127.0.0.1", 0, missing_vault, web_dir, watch_interval=0.5)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                with _get(f"http://127.0.0.1:{port}/api/planet") as r:
+                    self.assertEqual(r.status, 200)
+                    planet = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(planet["vault_status"], "not_found")
+                    self.assertGreaterEqual(len(planet["creatures"]), 6)
+            finally:
+                store.stop()
+                server.shutdown()
+                server.server_close()
+
+    def test_server_lifecycle_and_sse_stream(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            vault_dir = tmp_path / "vault"
+            web_dir = tmp_path / "web"
+            web_dir.mkdir()
+            (web_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+            _write_mini_vault(vault_dir)
+
+            server, store = create_http_server("127.0.0.1", 0, vault_dir, web_dir, watch_interval=0.1)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
+            try:
+                conn.request("GET", "/api/events")
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertIn("text/event-stream", resp.getheader("Content-Type", ""))
+
+                # Read initial connected line
+                first_line = resp.fp.readline().decode("utf-8")
+                self.assertTrue(first_line.startswith(":"))
+
+                # Modify vault file and expect planet_updated event within 2s
+                time.sleep(0.15)
+                extra_file = vault_dir / "03 - Risorse/Note Atomiche/Concetto G.md"
+                extra_file.write_text("# Concetto G\n[[Concetto A]] [[Concetto B]]\n", encoding="utf-8")
+
+                seen_event = ""
+                seen_data = ""
+                deadline = time.time() + 2.5
+                while time.time() < deadline:
+                    line = resp.fp.readline().decode("utf-8", errors="ignore")
+                    if line.startswith("event:"):
+                        seen_event = line.strip()
+                    elif line.startswith("data:") and seen_event == "event: planet_updated":
+                        seen_data = line[5:].strip()
+                        break
+
+                self.assertEqual(seen_event, "event: planet_updated")
+                payload_evt = json.loads(seen_data)
+                self.assertGreaterEqual(payload_evt["revision"], 2)
+            finally:
+                conn.close()
+                store.stop()
+                server.shutdown()
+                server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
