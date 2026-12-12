@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+macos-app/build/
+.npm-cache/
+node_modules/
+.pytest_cache/
+.runtime/
