@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Primordial Planet — Second Brain 3D</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.min.js",
+        "three/addons/": "/vendor/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="planet-canvas"></canvas>
+
+  <div id="hud-star-labels" aria-hidden="true"></div>
+
+  <header id="hud-top">
+    <div class="hud-brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>Primordial Planet</h1>
+        <p id="hud-stats">Caricamento ecosistema…</p>
+      </div>
+    </div>
+    <div class="hud-actions">
+      <button id="btn-bertin" class="hud-pill" type="button">7 Variabili di Bertin</button>
+      <label class="hud-toggle" title="Includi note Mail e Sistema">
+        <input id="toggle-noise" type="checkbox" />
+        <span>Sistema / Mail</span>
+      </label>
+      <button id="btn-reset" class="hud-pill hud-pill-ghost" type="button">Orbita</button>
+    </div>
+  </header>
+
+  <div id="hud-status-banner" class="hidden" role="status"></div>
+  <div id="hud-tooltip" class="hidden" role="tooltip"></div>
+
+  <aside id="hud-bertin-drawer" class="glass-panel hidden" aria-label="Legenda delle 7 variabili visive di Bertin">
+    <div class="drawer-head">
+      <h2>Grammatica Visiva di Bertin</h2>
+      <button id="btn-close-bertin" class="icon-btn" type="button" aria-label="Chiudi">✕</button>
+    </div>
+    <p class="drawer-sub">Clicca una variabile per evidenziare o leggere come differenzia i dinosauri.</p>
+    <div id="bertin-legend-list" class="bertin-list"></div>
+  </aside>
+
+  <aside id="hud-card" class="glass-panel hidden" aria-live="polite"></aside>
+
+  <div id="hud-hint">Trascina per orbitare · Scroll per zoom · Click su un dinosauro o stella · Esc per risalire</div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
