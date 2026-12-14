@@ -90,9 +90,17 @@ export function createEldenShellMaterial(bertin = {}) {
       ${NOISE_GLSL}
 
       void main() {
+        vec3 nWorld = normalize(vNormalWorld);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float ndotv = abs(dot(normalize(vNormalWorld), viewDir));
+        float ndotv = abs(dot(nWorld, viewDir));
         float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.35);
+        float crispContour = pow(1.0 - clamp(ndotv, 0.0, 1.0), 4.8);
+
+        // Subtle anatomical relief so sculpted brows, jaws, muscles, and frill scallops read cleanly
+        vec3 keyLight = normalize(vec3(0.42, 0.82, 0.38));
+        vec3 rimLight = normalize(vec3(-0.55, -0.35, -0.65));
+        float keyDiffuse = 0.5 + 0.5 * dot(nWorld, keyLight);
+        float contraRim = pow(clamp(dot(nWorld, rimLight) * 0.5 + 0.5, 0.0, 1.0), 2.0);
 
         // Bertin Grain controls cosmic dust granularity & filament frequency inside body
         float grainScale = mix(1.4, 5.2, clamp(uGrainDensity, 0.0, 1.0));
@@ -102,14 +110,14 @@ export function createEldenShellMaterial(bertin = {}) {
 
         // Bertin Value controls radiance and clarity of the translucent vessel
         float radiance = mix(0.45, 1.35, clamp(uMasteryValue, 0.0, 1.0));
-        vec3 abyssCore = mix(vec3(0.02, 0.04, 0.09), uBaseColor * 0.42, 0.38 + nebula * 0.45);
+        vec3 abyssCore = mix(vec3(0.02, 0.04, 0.09), uBaseColor * 0.42, 0.34 + nebula * 0.42);
         vec3 goldIridescent = mix(uRimColor, vec3(1.0, 0.85, 0.45), 0.45 + 0.25 * sin(uTime * 0.7 + vLocalPos.x * 2.0));
 
-        vec3 col = abyssCore * radiance;
-        col += uBaseColor * veins * (0.45 + 0.55 * uGrainDensity) * radiance;
-        col += goldIridescent * fresnel * (0.85 + 0.75 * uMasteryValue);
+        vec3 col = abyssCore * radiance * (0.78 + 0.36 * keyDiffuse);
+        col += uBaseColor * (veins * (0.45 + 0.55 * uGrainDensity) + contraRim * 0.16) * radiance;
+        col += goldIridescent * (fresnel * 0.88 + crispContour * 0.65) * (0.85 + 0.75 * uMasteryValue);
 
-        float alpha = clamp((0.14 + 0.26 * nebula + 0.58 * fresnel) * uFocusFade, 0.04, 0.88);
+        float alpha = clamp((0.12 + 0.22 * nebula + 0.52 * fresnel + 0.22 * crispContour) * uFocusFade, 0.04, 0.88);
         gl_FragColor = vec4(col, alpha);
       }
     `,

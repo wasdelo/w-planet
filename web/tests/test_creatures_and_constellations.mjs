@@ -52,7 +52,7 @@ function makeSampleCreatureData(species, crestAngleDeg = 60, nStars = 10) {
   };
 }
 
-test("all 11 species generate finite distinct geometries", async () => {
+test("all 11 species generate finite distinct sculpted geometries", async () => {
   const { SPECIES_IDS, getSpeciesProfile, buildCreatureBodyGeometry } = await import(
     "../src/creatures/species_profiles.js"
   );
@@ -61,14 +61,20 @@ test("all 11 species generate finite distinct geometries", async () => {
   const boundsBySpecies = {};
   for (const sp of SPECIES_IDS) {
     const profile = getSpeciesProfile(sp);
-    const { bodyGeo, appendagesGeo, dorsalCrestsMeta } = buildCreatureBodyGeometry(profile, 60);
-    assert.ok(bodyGeo.attributes.position.count > 40, `${sp} body too simple`);
+    const { bodyGeo, appendagesGeo, dorsalCrestsMeta, rigParts, restFrames } = buildCreatureBodyGeometry(profile, 60);
+    assert.ok(bodyGeo.attributes.position.count >= 1400, `${sp} body vertex count too low (${bodyGeo.attributes.position.count})`);
+    assert.ok(appendagesGeo.attributes.position.count >= 400, `${sp} appendages vertex count too low (${appendagesGeo.attributes.position.count})`);
     assert.ok(Array.isArray(dorsalCrestsMeta) && dorsalCrestsMeta.length > 0);
+    assert.ok(rigParts && rigParts.head && rigParts.head.upperGeo && rigParts.head.jawGeo, `${sp} missing articulated skull/jaw`);
+    assert.ok(Array.isArray(restFrames) && restFrames.length >= 48, `${sp} spine resolution too low`);
 
     for (const geo of [bodyGeo, appendagesGeo]) {
       const pos = geo.attributes.position;
+      const norm = geo.attributes.normal;
+      assert.ok(norm && norm.count === pos.count, `${sp} missing vertex normals`);
       for (let i = 0; i < pos.count; i++) {
         assert.ok(Number.isFinite(pos.getX(i)) && Number.isFinite(pos.getY(i)) && Number.isFinite(pos.getZ(i)), `${sp} NaN vertex`);
+        assert.ok(Number.isFinite(norm.getX(i)) && Number.isFinite(norm.getY(i)) && Number.isFinite(norm.getZ(i)), `${sp} NaN normal`);
       }
     }
 
@@ -78,6 +84,13 @@ test("all 11 species generate finite distinct geometries", async () => {
     const size = new THREE.Vector3();
     fullBox.getSize(size);
     boundsBySpecies[sp] = { size, min: fullBox.min.clone(), max: fullBox.max.clone() };
+
+    if (profile.realm === "land") {
+      assert.ok(
+        fullBox.min.y >= -0.08 && fullBox.min.y <= 0.08,
+        `${sp} feet should rest near ground plane y=0, got min.y=${fullBox.min.y}`
+      );
+    }
   }
 
   // Distinct recognizable proportions
@@ -87,29 +100,98 @@ test("all 11 species generate finite distinct geometries", async () => {
   assert.ok(boundsBySpecies.spinosaurus.max.y > boundsBySpecies.velociraptor.max.y * 1.25);
 });
 
-test("constellation stars stay inside animated body", async () => {
+test("constellation stars stay inside animated body across all 11 species", async () => {
   const { CreatureActor } = await import("../src/creatures/creature_actor.js");
-  const actor = new CreatureActor(makeSampleCreatureData("trex", 65, 10));
+  const { SPECIES_IDS } = await import("../src/creatures/species_profiles.js");
 
-  for (const t of [0, 0.7, 1.4, 2.1]) {
-    actor.updateAnimation(0.016, t, 1.0);
-    const frames = actor.currentSpineFrames;
-    assert.ok(frames.length >= 16);
+  for (const sp of SPECIES_IDS) {
+    const actor = new CreatureActor(makeSampleCreatureData(sp, 65, 10));
+    for (const t of [0, 0.7, 1.4, 2.1]) {
+      actor.updateAnimation(0.016, t, 1.0);
+      const frames = actor.currentSpineFrames;
+      assert.ok(frames.length >= 48);
 
-    const tmpPos = new THREE.Vector3();
-    for (const st of actor.data.stars) {
-      const ok = actor.constellation.getStarLocalPosition(st.id, tmpPos);
-      assert.ok(ok, `Missing star ${st.id}`);
-      const frameIdx = Math.min(frames.length - 1, Math.max(0, Math.round(st.spine_t * (frames.length - 1))));
-      const seg = frames[frameIdx];
-      const dist = tmpPos.distanceTo(seg.pos);
-      assert.ok(dist <= seg.radius * 0.96 + 1e-4, `Star ${st.id} escaped segment radius (${dist} > ${seg.radius})`);
-      if (st.is_core_hub) {
-        assert.ok(dist < 0.05, "Core hub must sit at spine chest center");
+      const tmpPos = new THREE.Vector3();
+      for (const st of actor.data.stars) {
+        const ok = actor.constellation.getStarLocalPosition(st.id, tmpPos);
+        assert.ok(ok, `Missing star ${st.id}`);
+        const frameIdx = Math.min(frames.length - 1, Math.max(0, Math.round(st.spine_t * (frames.length - 1))));
+        const seg = frames[frameIdx];
+        const dist = tmpPos.distanceTo(seg.pos);
+        assert.ok(dist <= seg.radius * 0.96 + 1e-4, `${sp} star ${st.id} escaped segment radius (${dist} > ${seg.radius})`);
+        if (st.is_core_hub) {
+          assert.ok(dist < 0.05, `${sp} core hub must sit at spine chest center`);
+        }
       }
     }
+    actor.dispose();
   }
-  actor.dispose();
+});
+
+test("articulated limbs, wings, jaws, and spine-bound dorsal features animate smoothly", async () => {
+  const { CreatureActor } = await import("../src/creatures/creature_actor.js");
+
+  const representative = ["trex", "spinosaurus", "triceratops", "stegosaurus", "mosasaurus", "plesiosaurus", "pteranodon"];
+  for (const sp of representative) {
+    const actor = new CreatureActor(makeSampleCreatureData(sp, 60, 8));
+    const hits = actor.getHitMeshes();
+    assert.ok(hits.length >= 4, `${sp} expected >= 4 articulated hit meshes, got ${hits.length}`);
+    for (const m of hits) {
+      assert.equal(m.userData.creatureId, actor.id, `${sp} hit mesh missing creatureId`);
+    }
+
+    actor.updateAnimation(0.016, 0.0, 1.0);
+    const jawIdle = actor.jawGroup.rotation.x;
+    const limbRotsZero = (actor.limbRigs || []).map((r) => ({
+      sx: r.rootGroup.rotation.x,
+      sz: r.rootGroup.rotation.z,
+      kx: r.distalGroup ? r.distalGroup.rotation.x : 0,
+      kz: r.distalGroup ? r.distalGroup.rotation.z : 0,
+    }));
+
+    actor.updateAnimation(0.016, 0.65, 1.0);
+    const limbMoved = (actor.limbRigs || []).some((r, idx) => {
+      const z0 = limbRotsZero[idx];
+      const kx = r.distalGroup ? r.distalGroup.rotation.x : 0;
+      const kz = r.distalGroup ? r.distalGroup.rotation.z : 0;
+      return (
+        Math.abs(r.rootGroup.rotation.x - z0.sx) > 0.03 ||
+        Math.abs(r.rootGroup.rotation.z - z0.sz) > 0.03 ||
+        Math.abs(kx - z0.kx) > 0.03 ||
+        Math.abs(kz - z0.kz) > 0.03
+      );
+    });
+    assert.ok(limbMoved, `${sp} limb joints did not articulate across stride/stroke`);
+
+    if (sp === "pteranodon") {
+      const wingRig = actor.limbRigs.find((r) => r.role === "wing");
+      assert.ok(wingRig && wingRig.distalGroup, "Pterosaur wing must have 2-stage wrist articulation");
+    }
+
+    if (sp === "trex") {
+      actor.triggerSilentRoar();
+      actor.updateAnimation(0.25, 0.9, 1.0);
+      assert.ok(
+        actor.jawGroup.rotation.x > jawIdle + 0.12,
+        `T-Rex jaw should open on silent roar (${actor.jawGroup.rotation.x} <= ${jawIdle})`
+      );
+    }
+
+    if (sp === "spinosaurus" || sp === "stegosaurus") {
+      assert.ok(actor.spineDorsalMesh, `${sp} missing spine-bound dorsal mesh`);
+      actor.updateAnimation(0.016, 0.0, 1.0);
+      const b0 = new THREE.Box3().setFromObject(actor.spineDorsalMesh);
+      actor.updateAnimation(0.016, Math.PI / (2 * actor.profile.gaitSpeed), 1.0);
+      const b1 = new THREE.Box3().setFromObject(actor.spineDorsalMesh);
+      const pos = actor.spineDorsalMesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        assert.ok(Number.isFinite(pos.getX(i)) && Number.isFinite(pos.getY(i)) && Number.isFinite(pos.getZ(i)));
+      }
+      assert.ok(Math.abs(b1.min.x - b0.min.x) > 0.01 || Math.abs(b1.max.x - b0.max.x) > 0.01, `${sp} dorsal feature did not sway with spine`);
+    }
+
+    actor.dispose();
+  }
 });
 
 test("bertin orientation modulates dorsal crest angle", async () => {

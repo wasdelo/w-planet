@@ -9,9 +9,27 @@ import {
   buildCreatureBodyGeometry,
   buildDorsalCrestsGeometry,
   computeSpineFrames,
+  deformSpineBoundGeometry,
   getSpeciesProfile,
+  interpolateSpineFrame,
   updateLoftedPositions,
 } from "./species_profiles.js";
+
+const _tmpMatrix = new THREE.Matrix4();
+const _tmpQuat = new THREE.Quaternion();
+const _pitchAxis = new THREE.Vector3(1, 0, 0);
+const _negBinormal = new THREE.Vector3();
+const _negTangent = new THREE.Vector3();
+const _scratchFrame = {
+  t: 0,
+  pos: new THREE.Vector3(),
+  tangent: new THREE.Vector3(),
+  normal: new THREE.Vector3(),
+  binormal: new THREE.Vector3(),
+  rx: 0,
+  ry: 0,
+  radius: 0,
+};
 
 export class CreatureActor {
   constructor(creatureData) {
@@ -30,23 +48,104 @@ export class CreatureActor {
     this.group.add(this.bodyPivot);
 
     this.currentSpineFrames = computeSpineFrames(this.profile, 0, 0);
-    const { bodyGeo, appendagesGeo } = buildCreatureBodyGeometry(this.profile, this.crestAngleDeg);
+    const { bodyGeo, rigParts, restFrames } = buildCreatureBodyGeometry(this.profile, this.crestAngleDeg, {
+      buildMergedAppendages: false,
+    });
+    this.restSpineFrames = restFrames;
 
     this.shellMaterial = createEldenShellMaterial(creatureData.bertin);
+    this.ownedGeometries = [bodyGeo];
+    this.hitMeshes = [];
+
     this.bodyMesh = new THREE.Mesh(bodyGeo, this.shellMaterial);
     this.bodyMesh.userData.creatureId = this.id;
     this.bodyPivot.add(this.bodyMesh);
+    this.hitMeshes.push(this.bodyMesh);
 
-    this.appendagesMesh = new THREE.Mesh(appendagesGeo, this.shellMaterial);
-    this.appendagesMesh.userData.creatureId = this.id;
-    this.bodyPivot.add(this.appendagesMesh);
+    // Articulated head & mandible
+    this.headRig = rigParts.head;
+    this.headGroup = new THREE.Group();
+    this.headGroup.position.copy(this.headRig.restPos);
+    this.headGroup.quaternion.copy(this.headRig.restQuat);
+    this.bodyPivot.add(this.headGroup);
 
-    // Dorsal Elden Beast light filaments oriented by Bertin #7 (Orientation)
-    const { geo: crestGeo } = buildDorsalCrestsGeometry(this.currentSpineFrames, this.crestAngleDeg);
+    this.upperSkullMesh = new THREE.Mesh(this.headRig.upperGeo, this.shellMaterial);
+    this.upperSkullMesh.userData.creatureId = this.id;
+    this.headGroup.add(this.upperSkullMesh);
+    this.ownedGeometries.push(this.headRig.upperGeo);
+    this.hitMeshes.push(this.upperSkullMesh);
+
+    this.jawGroup = new THREE.Group();
+    this.jawGroup.position.set(...this.headRig.jawPivot);
+    this.headGroup.add(this.jawGroup);
+
+    this.jawMesh = new THREE.Mesh(this.headRig.jawGeo, this.shellMaterial);
+    this.jawMesh.userData.creatureId = this.id;
+    this.jawGroup.add(this.jawMesh);
+    this.ownedGeometries.push(this.headRig.jawGeo);
+    this.hitMeshes.push(this.jawMesh);
+
+    // Spine-bound dorsal/caudal sculptures (Spinosaurus sail, Stegosaurus plates, tail flukes/fans)
+    this.spineDorsalMesh = null;
+    if (rigParts.spineDorsalGeo) {
+      this.spineDorsalMesh = new THREE.Mesh(rigParts.spineDorsalGeo, this.shellMaterial);
+      this.spineDorsalMesh.userData.creatureId = this.id;
+      this.bodyPivot.add(this.spineDorsalMesh);
+      this.ownedGeometries.push(rigParts.spineDorsalGeo);
+      this.hitMeshes.push(this.spineDorsalMesh);
+    }
+
+    // Articulated limb rigs (biped hindlegs, arms, quadruped pillars, wings, hydrofoil flippers)
+    this.appendagesGroup = new THREE.Group();
+    this.bodyPivot.add(this.appendagesGroup);
+    this.limbRigs = [];
+
+    for (const limb of rigParts.limbs) {
+      const rootGroup = new THREE.Group();
+      rootGroup.position.set(...limb.restSocket);
+      this.appendagesGroup.add(rootGroup);
+
+      const upperMesh = new THREE.Mesh(limb.upperGeo, this.shellMaterial);
+      upperMesh.userData.creatureId = this.id;
+      rootGroup.add(upperMesh);
+      this.ownedGeometries.push(limb.upperGeo);
+      this.hitMeshes.push(upperMesh);
+
+      let distalGroup = null;
+      if (limb.distalGeo && limb.distalPivot) {
+        distalGroup = new THREE.Group();
+        distalGroup.position.set(...limb.distalPivot);
+        rootGroup.add(distalGroup);
+
+        const distalMesh = new THREE.Mesh(limb.distalGeo, this.shellMaterial);
+        distalMesh.userData.creatureId = this.id;
+        distalGroup.add(distalMesh);
+        this.ownedGeometries.push(limb.distalGeo);
+        this.hitMeshes.push(distalMesh);
+      }
+
+      const restFrame = interpolateSpineFrame(this.restSpineFrames, limb.attachT);
+      this.limbRigs.push({
+        role: limb.role,
+        side: limb.side,
+        attachT: limb.attachT,
+        restSocket: new THREE.Vector3(...limb.restSocket),
+        restFramePos: restFrame.pos.clone(),
+        phaseOffset: limb.phaseOffset || 0,
+        strideAmp: limb.strideAmp || 0.25,
+        kneeFlexAmp: limb.kneeFlexAmp || 0.25,
+        rootGroup,
+        distalGroup,
+      });
+    }
+
+    // Dorsal Elden Beast light filaments oriented by Bertin #7 (Orientation) & bound to spine sway
+    const { geo: crestGeo } = buildDorsalCrestsGeometry(this.restSpineFrames, this.crestAngleDeg);
     this.crestMaterial = createDorsalFilamentsMaterial(creatureData.bertin);
     this.dorsalCrestMesh = new THREE.Mesh(crestGeo, this.crestMaterial);
     this.dorsalCrestMesh.userData.creatureId = this.id;
     this.bodyPivot.add(this.dorsalCrestMesh);
+    this.ownedGeometries.push(crestGeo);
 
     // Inner star constellation
     this.constellation = new ConstellationRig(
@@ -69,8 +168,9 @@ export class CreatureActor {
     });
     this.roarRingMesh = new THREE.Mesh(ringGeo, this.roarMat);
     this.roarRingMesh.visible = false;
-    this.roarRingMesh.position.set(0, 0.85, 0.35);
+    this.roarRingMesh.position.set(this.headRig.restPos.x, this.headRig.restPos.y, this.headRig.restPos.z + 0.15);
     this.bodyPivot.add(this.roarRingMesh);
+    this.ownedGeometries.push(ringGeo);
 
     this._roarTimer = -1;
     this._roarDuration = 2.0;
@@ -85,18 +185,29 @@ export class CreatureActor {
   }
 
   updateAnimation(dt, elapsed, focusFade = 1.0, highlightedStarId = null) {
-    this.currentSpineFrames = computeSpineFrames(this.profile, elapsed, this.nodAmount);
+    this.currentSpineFrames = computeSpineFrames(this.profile, elapsed, this.nodAmount, undefined, this.currentSpineFrames);
     updateLoftedPositions(this.bodyMesh.geometry, this.currentSpineFrames);
 
-    // Subtle wing flap for sky pterosaurs
-    if (this.profile.wingSpan > 0) {
-      this.appendagesMesh.position.y = Math.sin(elapsed * this.profile.gaitSpeed) * 0.08;
+    // Deform spine-bound dorsal crests + species sails/plates/flukes along swaying spine
+    deformSpineBoundGeometry(this.dorsalCrestMesh.geometry, this.currentSpineFrames);
+    if (this.spineDorsalMesh) {
+      deformSpineBoundGeometry(this.spineDorsalMesh.geometry, this.currentSpineFrames);
     }
 
-    updateEldenMaterialUniforms(this.shellMaterial, elapsed, focusFade);
-    updateEldenMaterialUniforms(this.crestMaterial, elapsed, focusFade);
-    this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
+    // Track head position & tangent orientation on cervical frame
+    const headFrame = interpolateSpineFrame(this.currentSpineFrames, this.headRig.attachT, _scratchFrame);
+    this.headGroup.position.copy(headFrame.pos);
+    _negBinormal.copy(headFrame.binormal).negate();
+    _negTangent.copy(headFrame.tangent).negate();
+    _tmpMatrix.makeBasis(_negBinormal, headFrame.normal, _negTangent);
+    this.headGroup.quaternion.setFromRotationMatrix(_tmpMatrix);
+    if (this.profile.headAngle) {
+      _tmpQuat.setFromAxisAngle(_pitchAxis, this.profile.headAngle);
+      this.headGroup.quaternion.multiply(_tmpQuat);
+    }
 
+    // Advance silent roar state before jaw pitch so tests & visuals respond immediately
+    let roarOpen = 0;
     if (this._roarTimer >= 0) {
       this._roarTimer += dt;
       const p = this._roarTimer / this._roarDuration;
@@ -105,14 +216,71 @@ export class CreatureActor {
         this.roarRingMesh.visible = false;
         this.roarMat.opacity = 0.0;
       } else {
+        this.roarRingMesh.position.set(headFrame.pos.x, headFrame.pos.y, headFrame.pos.z + 0.15);
         this.roarRingMesh.scale.setScalar(1.0 + p * 4.5);
         this.roarMat.opacity = (1.0 - p) * 0.85;
+        roarOpen = Math.sin(Math.min(1.0, p) * Math.PI) * 0.36;
       }
     }
+
+    // Lower jaw opens subtly with breathing and wide during carnivore silent roar
+    const breathJaw = 0.025 + 0.02 * Math.sin(elapsed * 1.6);
+    this.jawGroup.rotation.x = breathJaw + roarOpen;
+
+    // Articulated limb locomotion (walking strides, 2-joint wingbeats, hydrofoil strokes)
+    const gaitFreq = this.profile.gaitSpeed * 1.45;
+    for (const rig of this.limbRigs) {
+      const f = interpolateSpineFrame(this.currentSpineFrames, rig.attachT, _scratchFrame);
+      const dx = f.pos.x - rig.restFramePos.x;
+      const dy = f.pos.y - rig.restFramePos.y;
+      const dz = f.pos.z - rig.restFramePos.z;
+      const phase = elapsed * gaitFreq + rig.phaseOffset;
+
+      if (rig.role === "hindleg" || rig.role === "quadleg") {
+        // Keep stance feet near ground plane while following lateral spine sway
+        rig.rootGroup.position.set(
+          rig.restSocket.x + dx,
+          rig.restSocket.y + dy * 0.25,
+          rig.restSocket.z + dz
+        );
+        const swing = Math.sin(phase);
+        rig.rootGroup.rotation.x = swing * rig.strideAmp;
+        if (rig.distalGroup) {
+          // Bend knee/ankle anatomically backward (+rx) during forward swing so feet clear terrain
+          const swingBend = Math.max(0, -Math.sin(phase) + 0.35 * Math.cos(phase));
+          rig.distalGroup.rotation.x = swingBend * rig.kneeFlexAmp;
+        }
+      } else if (rig.role === "forearm") {
+        rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
+        rig.rootGroup.rotation.x = Math.sin(phase) * rig.strideAmp;
+        if (rig.distalGroup) {
+          rig.distalGroup.rotation.x = -0.10 + Math.cos(phase) * rig.kneeFlexAmp;
+        }
+      } else if (rig.role === "wing") {
+        rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
+        rig.rootGroup.rotation.z = rig.side * (Math.sin(phase) * rig.strideAmp + 0.05);
+        rig.rootGroup.rotation.x = Math.cos(phase) * 0.08;
+        if (rig.distalGroup) {
+          rig.distalGroup.rotation.z = rig.side * (Math.sin(phase - 0.55) * rig.kneeFlexAmp - 0.06);
+        }
+      } else if (rig.role === "flipper") {
+        rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
+        rig.rootGroup.rotation.z = rig.side * Math.sin(phase) * rig.strideAmp;
+        rig.rootGroup.rotation.x = Math.cos(phase) * 0.16;
+        rig.rootGroup.rotation.y = rig.side * Math.sin(phase) * 0.10;
+      } else if (rig.role === "trailing_leg") {
+        rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
+        rig.rootGroup.rotation.x = Math.sin(phase) * rig.strideAmp;
+      }
+    }
+
+    updateEldenMaterialUniforms(this.shellMaterial, elapsed, focusFade);
+    updateEldenMaterialUniforms(this.crestMaterial, elapsed, focusFade);
+    this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
   }
 
   getHitMeshes() {
-    return [this.bodyMesh, this.appendagesMesh];
+    return this.hitMeshes;
   }
 
   getStarMeshes() {
@@ -120,10 +288,9 @@ export class CreatureActor {
   }
 
   dispose() {
-    this.bodyMesh.geometry.dispose();
-    this.appendagesMesh.geometry.dispose();
-    this.dorsalCrestMesh.geometry.dispose();
-    this.roarRingMesh.geometry.dispose();
+    for (const geo of this.ownedGeometries) {
+      geo.dispose();
+    }
     this.shellMaterial.dispose();
     this.crestMaterial.dispose();
     this.roarMat.dispose();
