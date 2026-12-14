@@ -310,27 +310,42 @@ export class EcosystemSimulator {
       actor.updateAnimation(dt, elapsed, fade, highlightedStarId);
     }
 
-    // 3. Update active golden encounter bridges
+    // 3. Update active golden encounter bridges + highlighted Level 3 star bridges
     for (let i = this.activeBridges.length - 1; i >= 0; i--) {
       this.activeBridges[i].ttl -= dt;
       if (this.activeBridges[i].ttl <= 0) {
         this.activeBridges.splice(i, 1);
       }
     }
-    this._updateBridgeGeometry();
+    this._updateBridgeGeometry(highlightedStarId);
   }
 
-  _updateBridgeGeometry() {
+  _updateBridgeGeometry(highlightedStarId = null) {
     let ptr = 0;
     const pA = new THREE.Vector3();
     const pB = new THREE.Vector3();
     const mid = new THREE.Vector3();
     const pPrev = new THREE.Vector3();
     const pCurr = new THREE.Vector3();
-    const count = Math.min(this.maxBridgeLines, this.activeBridges.length);
+
+    const bridgesToRender = [...this.activeBridges];
+    if (highlightedStarId) {
+      for (const br of this.bridgesMeta) {
+        if (br.source_star === highlightedStarId || br.target_star === highlightedStarId) {
+          bridgesToRender.push({
+            sourceCreatureId: br.source_creature,
+            targetCreatureId: br.target_creature,
+            sourceStar: br.source_star,
+            targetStar: br.target_star,
+          });
+        }
+      }
+    }
+
+    const count = Math.min(this.maxBridgeLines, bridgesToRender.length);
 
     for (let i = 0; i < count; i++) {
-      const b = this.activeBridges[i];
+      const b = bridgesToRender[i];
       const actA = this.actors.get(b.sourceCreatureId);
       const actB = this.actors.get(b.targetCreatureId);
       if (!actA || !actB) continue;

@@ -1,0 +1,160 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ContemplativeCameraController, initHudController } from "./camera_hud.js";
+import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
+import { PLANET_RADIUS, createPrimordialPlanet } from "./planet.js";
+
+const canvas = document.getElementById("planet-canvas");
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  powerPreference: "high-performance",
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#03050b");
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 450);
+camera.position.set(0, 26, 66);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.055;
+controls.minDistance = 2.4;
+controls.maxDistance = 125;
+
+// Subtle twilight lighting so dark continents keep high contrast for Elden Beast glow
+const hemi = new THREE.HemisphereLight("#607bb8", "#070b14", 0.72);
+scene.add(hemi);
+const rimLight = new THREE.DirectionalLight("#fde68a", 0.55);
+rimLight.position.set(60, 45, 30);
+scene.add(rimLight);
+const coolFill = new THREE.DirectionalLight("#38bdf8", 0.42);
+coolFill.position.set(-55, -25, -40);
+scene.add(coolFill);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.52,
+  0.42,
+  0.74
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+const planet = createPrimordialPlanet([]);
+scene.add(planet.group);
+
+const simulator = new EcosystemSimulator(planet);
+scene.add(simulator.group);
+
+const cameraCtrl = new ContemplativeCameraController();
+let includeNoise = false;
+let currentPayload = null;
+let activeBertinKey = null;
+let currentShellFade = 1.0;
+
+function resetOrbitView() {
+  camera.position.set(0, 26, 66);
+  controls.target.set(0, 0, 0);
+}
+
+const hud = initHudController({
+  cameraCtrl,
+  camera,
+  controls,
+  renderer,
+  planet,
+  simulator,
+  onToggleNoise: (flag) => {
+    includeNoise = flag;
+    fetchPlanet();
+  },
+  onResetOrbit: () => resetOrbitView(),
+  onSelectBertinHighlight: (key) => {
+    activeBertinKey = key;
+  },
+});
+
+async function fetchPlanet() {
+  try {
+    const res = await fetch(`/api/planet?include_noise=${includeNoise ? "1" : "0"}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+    const payload = await res.json();
+    currentPayload = payload;
+    cameraCtrl.preserveSelectionOnHotSwap(payload);
+    planet.rebuildPlankton(payload.plankton || []);
+    simulator.syncPayload(payload);
+    hud.updateStatsAndBanner(payload);
+    hud.renderCard();
+  } catch (err) {
+    console.error("Failed to fetch /api/planet:", err);
+  }
+}
+
+// Subscribe to live-sync SSE events
+function connectEvents() {
+  const evtSrc = new EventSource("/api/events");
+  evtSrc.addEventListener("planet_updated", () => {
+    fetchPlanet();
+  });
+  evtSrc.onerror = () => {
+    // Browser automatically retries SSE connections; keep silent during reloads
+  };
+}
+
+window.addEventListener("resize", () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+});
+
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+  elapsed += dt;
+
+  currentShellFade = THREE.MathUtils.lerp(currentShellFade, cameraCtrl.targetShellFade, Math.min(1, dt * 6.0));
+  const fadeForId = (id) => {
+    if (activeBertinKey === "orientation") {
+      // Slightly dim shell to emphasize Bertin #7 dorsal light filaments
+      return 0.45;
+    }
+    if (cameraCtrl.mode === "CONSTELLATION" && id === cameraCtrl.selectedCreatureId) {
+      return currentShellFade;
+    }
+    return 1.0;
+  };
+
+  planet.update(elapsed);
+  simulator.step(dt, elapsed, fadeForId, cameraCtrl.selectedStarId);
+  cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
+  controls.update();
+  hud.updateStarLabels();
+  composer.render();
+}
+
+// Keep reference to PLANET_RADIUS for camera bounds safety
+controls.minDistance = Math.max(2.2, PLANET_RADIUS * 0.08);
+
+fetchPlanet();
+connectEvents();
+animate();

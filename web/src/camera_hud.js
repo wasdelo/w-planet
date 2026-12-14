@@ -1,0 +1,541 @@
+import * as THREE from "three";
+
+export const BERTIN_VARIABLES = [
+  { key: "position", label: "1. Posizione", desc: "Regno (Cielo / Terra / Oceano) dalla trasversalità + attrazione verso ponti condivisi." },
+  { key: "size", label: "2. Dimensione", desc: "Stazza 3D proporzionale al numero di concetti nel gruppo." },
+  { key: "shape", label: "3. Forma", desc: "Specie anatomica (carnivori iconici garantiti + erbivori) dal ruolo nella rete." },
+  { key: "color", label: "4. Colore", desc: "Tinta della nebulosa interna dall'area tematica (oro puro per ibridi)." },
+  { key: "value", label: "5. Valore", desc: "Luminosità e radianza dalla padronanza SRS / consolidamento medio." },
+  { key: "grain", label: "6. Grana", desc: "Densità e finezza della polvere cosmica interna dalla densità di legami." },
+  { key: "orientation", label: "7. Orientamento", desc: "Apertura delle creste dorsali di luce (15°–85°) dalla vitalità recente." },
+];
+
+const REALM_IT = { sky: "Cielo", land: "Terraferma", ocean: "Oceano" };
+
+export class ContemplativeCameraController {
+  constructor() {
+    this.mode = "ORBIT";
+    this.selectedCreatureId = null;
+    this.selectedStarId = null;
+    this.targetShellFade = 1.0;
+    this.immersionThreshold = 5.8;
+    this.exitImmersionThreshold = 6.5;
+    this._prevAnchor = new THREE.Vector3();
+    this._hasPrevAnchor = false;
+  }
+
+  selectCreature(creatureId) {
+    this.selectedCreatureId = creatureId;
+    this.selectedStarId = null;
+    this.mode = "COMPANION";
+    this.targetShellFade = 1.0;
+    this._hasPrevAnchor = false;
+  }
+
+  selectStar(creatureId, starId) {
+    this.selectedCreatureId = creatureId;
+    this.selectedStarId = starId;
+    this.mode = "CONSTELLATION";
+    this.targetShellFade = 0.18;
+    this._hasPrevAnchor = false;
+  }
+
+  setZoomDistance(dist) {
+    if (this.mode === "COMPANION" && dist < this.immersionThreshold) {
+      this.mode = "CONSTELLATION";
+      this.targetShellFade = 0.18;
+    } else if (this.mode === "CONSTELLATION" && !this.selectedStarId && dist >= this.exitImmersionThreshold) {
+      this.mode = "COMPANION";
+      this.targetShellFade = 1.0;
+    }
+  }
+
+  stepBack() {
+    if (this.mode === "CONSTELLATION") {
+      this.mode = "COMPANION";
+      this.selectedStarId = null;
+      this.targetShellFade = 1.0;
+    } else if (this.mode === "COMPANION") {
+      this.resetOrbit();
+    }
+  }
+
+  resetOrbit() {
+    this.mode = "ORBIT";
+    this.selectedCreatureId = null;
+    this.selectedStarId = null;
+    this.targetShellFade = 1.0;
+    this._hasPrevAnchor = false;
+  }
+
+  preserveSelectionOnHotSwap(newPayload) {
+    const creatures = newPayload?.creatures || [];
+    if (!this.selectedCreatureId) return;
+    const foundCreature = creatures.find((c) => c.id === this.selectedCreatureId);
+    if (!foundCreature) {
+      this.resetOrbit();
+      return;
+    }
+    if (this.selectedStarId) {
+      const foundStar = (foundCreature.stars || []).find((s) => s.id === this.selectedStarId);
+      if (!foundStar) {
+        this.selectCreature(foundCreature.id);
+      }
+    }
+  }
+
+  focusOnActor(camera, controls, actor, desiredDistance = 9.5) {
+    if (!actor) return;
+    const targetPos = actor.group.position.clone();
+    const outDir = targetPos.clone().normalize();
+    const side = new THREE.Vector3().crossVectors(outDir, new THREE.Vector3(0, 1, 0));
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    side.normalize();
+    const camGoal = targetPos
+      .clone()
+      .addScaledVector(outDir, desiredDistance * 0.55)
+      .addScaledVector(side, desiredDistance * 0.72);
+    controls.target.copy(targetPos);
+    camera.position.copy(camGoal);
+    this._prevAnchor.copy(targetPos);
+    this._hasPrevAnchor = true;
+  }
+
+  updateThreeCamera(camera, controls, simulator, dt) {
+    if (this.mode === "ORBIT" || !this.selectedCreatureId) {
+      const zero = new THREE.Vector3(0, 0, 0);
+      controls.target.lerp(zero, Math.min(1, dt * 4.5));
+      this._hasPrevAnchor = false;
+      return;
+    }
+    const actor = simulator.getActor(this.selectedCreatureId);
+    if (!actor) {
+      this.resetOrbit();
+      return;
+    }
+
+    const anchor = new THREE.Vector3();
+    if (this.selectedStarId && actor.constellation.getStarWorldPosition(this.selectedStarId, anchor)) {
+      // Anchor on selected star
+    } else {
+      anchor.copy(actor.group.position);
+    }
+
+    if (this._hasPrevAnchor) {
+      const delta = new THREE.Vector3().subVectors(anchor, this._prevAnchor);
+      camera.position.add(delta);
+      controls.target.add(delta);
+    }
+    controls.target.lerp(anchor, Math.min(1, dt * 6.0));
+    this._prevAnchor.copy(anchor);
+    this._hasPrevAnchor = true;
+
+    const dist = camera.position.distanceTo(controls.target);
+    this.setZoomDistance(dist);
+  }
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function initHudController({
+  cameraCtrl,
+  camera,
+  controls,
+  renderer,
+  planet,
+  simulator,
+  onToggleNoise,
+  onResetOrbit,
+  onSelectBertinHighlight,
+}) {
+  const statsEl = document.getElementById("hud-stats");
+  const bannerEl = document.getElementById("hud-status-banner");
+  const tooltipEl = document.getElementById("hud-tooltip");
+  const cardEl = document.getElementById("hud-card");
+  const drawerEl = document.getElementById("hud-bertin-drawer");
+  const legendListEl = document.getElementById("bertin-legend-list");
+  const labelsEl = document.getElementById("hud-star-labels");
+  const btnBertin = document.getElementById("btn-bertin");
+  const btnCloseBertin = document.getElementById("btn-close-bertin");
+  const btnReset = document.getElementById("btn-reset");
+  const toggleNoise = document.getElementById("toggle-noise");
+
+  let currentPayload = null;
+  let activeBertinKey = null;
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let pointerDownPos = { x: 0, y: 0 };
+
+  function renderBertinLegend() {
+    legendListEl.innerHTML = BERTIN_VARIABLES.map(
+      (v) => `
+      <button type="button" class="bertin-item ${activeBertinKey === v.key ? "active" : ""}" data-bkey="${v.key}">
+        <strong>${escapeHtml(v.label)}</strong>
+        <span>${escapeHtml(v.desc)}</span>
+      </button>`
+    ).join("");
+    legendListEl.querySelectorAll("[data-bkey]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-bkey");
+        activeBertinKey = activeBertinKey === key ? null : key;
+        renderBertinLegend();
+        if (onSelectBertinHighlight) onSelectBertinHighlight(activeBertinKey);
+      });
+    });
+  }
+  renderBertinLegend();
+
+  btnBertin?.addEventListener("click", () => {
+    drawerEl.classList.toggle("hidden");
+    btnBertin.classList.toggle("active", !drawerEl.classList.contains("hidden"));
+  });
+  btnCloseBertin?.addEventListener("click", () => {
+    drawerEl.classList.add("hidden");
+    btnBertin?.classList.remove("active");
+  });
+  btnReset?.addEventListener("click", () => {
+    cameraCtrl.resetOrbit();
+    if (onResetOrbit) onResetOrbit();
+    renderCard();
+  });
+  toggleNoise?.addEventListener("change", () => {
+    if (onToggleNoise) onToggleNoise(Boolean(toggleNoise.checked));
+  });
+
+  function updateStatsAndBanner(payload) {
+    currentPayload = payload;
+    const st = payload?.stats || {};
+    if (statsEl) {
+      statsEl.textContent = `Cielo ${st.sky_count ?? 0} · Terra ${st.land_count ?? 0} · Oceano ${st.ocean_count ?? 0} · Lucciole ${st.plankton_count ?? 0}`;
+    }
+    if (bannerEl) {
+      if (payload.vault_status === "permission_denied") {
+        bannerEl.textContent = "Modalità Demo — Consenti l'accesso al Second Brain o scegli la cartella dal menu dell'app.";
+        bannerEl.classList.remove("hidden");
+      } else if (payload.vault_status === "not_found") {
+        bannerEl.textContent = "Modalità Demo — Cartella Second Brain non trovata; usa il menu per selezionarla.";
+        bannerEl.classList.remove("hidden");
+      } else if (payload.vault_status === "demo") {
+        bannerEl.textContent = "Ecosistema Dimostrativo — Collega un vault Markdown per popolare il pianeta.";
+        bannerEl.classList.remove("hidden");
+      } else {
+        bannerEl.classList.add("hidden");
+      }
+    }
+  }
+
+  function findConnectedStars(starId) {
+    if (!currentPayload) return [];
+    const results = [];
+    const seen = new Set();
+    const allStarsById = new Map();
+    for (const c of currentPayload.creatures || []) {
+      for (const s of c.stars || []) allStarsById.set(s.id, { star: s, creature: c });
+      for (const [a, b] of c.internal_links || []) {
+        const other = a === starId ? b : b === starId ? a : null;
+        if (other && !seen.has(other)) {
+          seen.add(other);
+          results.push({ starId: other, creatureId: c.id, isBridge: false });
+        }
+      }
+    }
+    for (const br of currentPayload.inter_creature_bridges || []) {
+      if (br.source_star === starId && !seen.has(br.target_star)) {
+        seen.add(br.target_star);
+        results.push({ starId: br.target_star, creatureId: br.target_creature, isBridge: true });
+      } else if (br.target_star === starId && !seen.has(br.source_star)) {
+        seen.add(br.source_star);
+        results.push({ starId: br.source_star, creatureId: br.source_creature, isBridge: true });
+      }
+    }
+    return results
+      .map((r) => {
+        const meta = allStarsById.get(r.starId);
+        return meta ? { ...r, label: meta.star.label, species: meta.creature.species_label } : null;
+      })
+      .filter(Boolean);
+  }
+
+  function renderCard() {
+    if (!cardEl || !currentPayload || cameraCtrl.mode === "ORBIT" || !cameraCtrl.selectedCreatureId) {
+      cardEl?.classList.add("hidden");
+      return;
+    }
+    const creature = (currentPayload.creatures || []).find((c) => c.id === cameraCtrl.selectedCreatureId);
+    if (!creature) {
+      cardEl.classList.add("hidden");
+      return;
+    }
+
+    if (cameraCtrl.mode === "CONSTELLATION" && cameraCtrl.selectedStarId) {
+      const star = (creature.stars || []).find((s) => s.id === cameraCtrl.selectedStarId);
+      if (star) {
+        const connected = findConnectedStars(star.id);
+        const padBars = "★".repeat(star.padronanza || 0) + "☆".repeat(Math.max(0, 5 - (star.padronanza || 0)));
+        cardEl.innerHTML = `
+          <div class="card-eyebrow">${escapeHtml(star.area || creature.bertin.color.domain)} · ${escapeHtml(star.category)}</div>
+          <div class="card-title">${escapeHtml(star.label)}</div>
+          <div class="card-excerpt">${escapeHtml(star.excerpt || "Nessun estratto testuale disponibile.")}</div>
+          <div class="b-row">
+            <div class="b-row-head"><span>Padronanza SRS (${escapeHtml(star.stato || "nota")})</span><span>${padBars}</span></div>
+          </div>
+          ${
+            connected.length > 0
+              ? `<div class="b-row" style="margin-top:10px;"><div class="b-row-head"><span>Collegamenti (${connected.length})</span></div>
+                 <div class="star-links-list">${connected
+                   .slice(0, 8)
+                   .map(
+                     (cn) => `<button class="star-link-chip" data-jump-c="${escapeHtml(cn.creatureId)}" data-jump-s="${escapeHtml(cn.starId)}">${cn.isBridge ? "✦ " : ""}${escapeHtml(cn.label)}</button>`
+                   )
+                   .join("")}</div></div>`
+              : ""
+          }
+          <div class="card-actions">
+            <a class="card-btn" href="${escapeHtml(star.obsidian_url)}">Apri in Obsidian</a>
+            <button id="btn-back-companion" class="card-btn card-btn-secondary" type="button">Torna al Dinosauro</button>
+          </div>
+        `;
+        cardEl.classList.remove("hidden");
+        cardEl.querySelector("#btn-back-companion")?.addEventListener("click", () => {
+          cameraCtrl.stepBack();
+          renderCard();
+        });
+        cardEl.querySelectorAll("[data-jump-s]").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const cid = chip.getAttribute("data-jump-c");
+            const sid = chip.getAttribute("data-jump-s");
+            cameraCtrl.selectStar(cid, sid);
+            const act = simulator.getActor(cid);
+            if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.4);
+            renderCard();
+          });
+        });
+        return;
+      }
+    }
+
+    // Level 2: Creature Card
+    const b = creature.bertin;
+    const rows = [
+      ["Posizione · Trasversalità", `${REALM_IT[creature.realm] || creature.realm}`, b.position.transversality],
+      ["Dimensione · Concetti", `${b.size.concept_count} stelle`, Math.min(1, b.size.concept_count / 20)],
+      ["Valore · Padronanza", `${Math.round(b.value.mastery_score * 100)}%`, b.value.mastery_score],
+      ["Grana · Densità interna", `${Math.round(b.grain.internal_density * 100)}%`, b.grain.internal_density],
+      ["Orientamento · Vitalità", `${Math.round(b.orientation.crest_angle_deg)}°`, b.orientation.vitality],
+    ];
+    cardEl.innerHTML = `
+      <div class="card-eyebrow">${escapeHtml(REALM_IT[creature.realm] || creature.realm)} · ${escapeHtml(creature.species_label)}</div>
+      <div class="card-title">${escapeHtml(creature.title)}</div>
+      <div class="card-excerpt">Dominio: <strong>${escapeHtml(b.color.domain)}</strong> · Forma: hub dominance ${b.shape.hub_dominance}</div>
+      <div class="bertin-bars">
+        ${rows
+          .map(
+            ([lbl, val, pct]) => `
+          <div class="b-row">
+            <div class="b-row-head"><span>${escapeHtml(lbl)}</span><span>${escapeHtml(val)}</span></div>
+            <div class="b-track"><div class="b-fill" style="width:${Math.round((pct || 0) * 100)}%"></div></div>
+          </div>`
+          )
+          .join("")}
+      </div>
+      <div class="card-actions">
+        <button id="btn-immerse" class="card-btn" type="button">Immergiti nella Costellazione</button>
+        <button id="btn-back-orbit" class="card-btn card-btn-secondary" type="button">Torna all'Orbita</button>
+      </div>
+    `;
+    cardEl.classList.remove("hidden");
+    cardEl.querySelector("#btn-immerse")?.addEventListener("click", () => {
+      const hub = (creature.stars || []).find((s) => s.is_core_hub) || creature.stars?.[0];
+      if (hub) {
+        cameraCtrl.selectStar(creature.id, hub.id);
+        const act = simulator.getActor(creature.id);
+        if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3);
+        renderCard();
+      }
+    });
+    cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
+      cameraCtrl.resetOrbit();
+      if (onResetOrbit) onResetOrbit();
+      renderCard();
+    });
+  }
+
+  function updateStarLabels() {
+    if (!labelsEl) return;
+    if (cameraCtrl.mode !== "CONSTELLATION" || !cameraCtrl.selectedCreatureId) {
+      labelsEl.innerHTML = "";
+      return;
+    }
+    const actor = simulator.getActor(cameraCtrl.selectedCreatureId);
+    if (!actor) {
+      labelsEl.innerHTML = "";
+      return;
+    }
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const worldPos = new THREE.Vector3();
+    const candidates = [];
+
+    for (const rec of actor.constellation.starRecords) {
+      rec.mesh.getWorldPosition(worldPos);
+      const dist = camera.position.distanceTo(worldPos);
+      const proj = worldPos.clone().project(camera);
+      if (proj.z > 1.0 || proj.z < -1.0) continue;
+      const sx = (proj.x * 0.5 + 0.5) * w;
+      const sy = (-proj.y * 0.5 + 0.5) * h;
+      if (sx < 20 || sx > w - 20 || sy < 50 || sy > h - 20) continue;
+      candidates.push({ star: rec.data, sx, sy, dist });
+    }
+    // Keep UI crisp: show core hub + selected + up to 11 nearest stars
+    candidates.sort((a, b) => {
+      if (a.star.id === cameraCtrl.selectedStarId) return -1;
+      if (b.star.id === cameraCtrl.selectedStarId) return 1;
+      if (a.star.is_core_hub !== b.star.is_core_hub) return a.star.is_core_hub ? -1 : 1;
+      return a.dist - b.dist;
+    });
+
+    const visible = candidates.slice(0, 12);
+    labelsEl.innerHTML = visible
+      .map(
+        (v) =>
+          `<div class="star-label ${v.star.is_core_hub ? "is-core" : ""}" style="left:${v.sx.toFixed(1)}px;top:${v.sy.toFixed(1)}px">${escapeHtml(v.star.label)}</div>`
+      )
+      .join("");
+  }
+
+  // Pointer & keyboard handlers
+  const canvas = renderer.domElement;
+  canvas.addEventListener("pointerdown", (ev) => {
+    pointerDownPos = { x: ev.clientX, y: ev.clientY };
+  });
+
+  canvas.addEventListener("pointermove", (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+
+    const actors = simulator.getActors();
+    const hitTargets = actors.flatMap((a) => a.getHitMeshes());
+    const hits = raycaster.intersectObjects(hitTargets, false);
+    if (hits.length > 0 && cameraCtrl.mode === "ORBIT") {
+      const cid = hits[0].object.userData.creatureId;
+      const c = currentPayload?.creatures?.find((x) => x.id === cid);
+      if (c && tooltipEl) {
+        tooltipEl.innerHTML = `<strong>${escapeHtml(c.species_label)}</strong> · ${escapeHtml(c.bertin.color.domain)} (${c.bertin.size.concept_count} stelle)`;
+        tooltipEl.style.left = `${ev.clientX + 14}px`;
+        tooltipEl.style.top = `${ev.clientY + 14}px`;
+        tooltipEl.classList.remove("hidden");
+        canvas.style.cursor = "pointer";
+        return;
+      }
+    }
+    if (planet?.planktonMesh && cameraCtrl.mode === "ORBIT") {
+      const pHits = raycaster.intersectObject(planet.planktonMesh, false);
+      if (pHits.length > 0 && Number.isInteger(pHits[0].instanceId)) {
+        const pl = currentPayload?.plankton?.[pHits[0].instanceId];
+        if (pl && tooltipEl) {
+          tooltipEl.innerHTML = `<strong>✦ Lucciola</strong> · ${escapeHtml(pl.label)} (${escapeHtml(pl.area)})`;
+          tooltipEl.style.left = `${ev.clientX + 14}px`;
+          tooltipEl.style.top = `${ev.clientY + 14}px`;
+          tooltipEl.classList.remove("hidden");
+          canvas.style.cursor = "pointer";
+          return;
+        }
+      }
+    }
+    tooltipEl?.classList.add("hidden");
+    canvas.style.cursor = "grab";
+  });
+
+  canvas.addEventListener("pointerup", (ev) => {
+    const moved = Math.hypot(ev.clientX - pointerDownPos.x, ev.clientY - pointerDownPos.y);
+    if (moved > 6) return; // Dragging orbit, not a click
+
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+
+    const actors = simulator.getActors();
+    // Prioritize star selection when inside Companion or Constellation
+    if (cameraCtrl.mode !== "ORBIT") {
+      const starMeshes = actors.flatMap((a) => a.getStarMeshes());
+      const starHits = raycaster.intersectObjects(starMeshes, false);
+      if (starHits.length > 0) {
+        const starData = starHits[0].object.userData.star;
+        let ownerId = cameraCtrl.selectedCreatureId;
+        for (const a of actors) {
+          if (a.constellation.starById.has(starData.id)) {
+            ownerId = a.id;
+            break;
+          }
+        }
+        cameraCtrl.selectStar(ownerId, starData.id);
+        renderCard();
+        return;
+      }
+    }
+
+    const creatureHits = raycaster.intersectObjects(actors.flatMap((a) => a.getHitMeshes()), false);
+    if (creatureHits.length > 0) {
+      const cid = creatureHits[0].object.userData.creatureId;
+      cameraCtrl.selectCreature(cid);
+      const act = simulator.getActor(cid);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act, 9.2);
+      renderCard();
+      return;
+    }
+
+    if (planet?.planktonMesh) {
+      const pHits = raycaster.intersectObject(planet.planktonMesh, false);
+      if (pHits.length > 0 && Number.isInteger(pHits[0].instanceId)) {
+        const pl = currentPayload?.plankton?.[pHits[0].instanceId];
+        if (pl && cardEl) {
+          cardEl.innerHTML = `
+            <div class="card-eyebrow">Lucciola Stellare · ${escapeHtml(pl.area || "Inbox")}</div>
+            <div class="card-title">${escapeHtml(pl.label)}</div>
+            <div class="card-excerpt">${escapeHtml(pl.excerpt || "Concetto isolato pronto a condensarsi con almeno 3 collegamenti.")}</div>
+            <div class="card-actions">
+              <a class="card-btn" href="${escapeHtml(pl.obsidian_url || "#")}">Apri in Obsidian</a>
+              <button id="btn-close-plankton" class="card-btn card-btn-secondary" type="button">Chiudi</button>
+            </div>
+          `;
+          cardEl.classList.remove("hidden");
+          cardEl.querySelector("#btn-close-plankton")?.addEventListener("click", () => {
+            cardEl.classList.add("hidden");
+          });
+        }
+      }
+    }
+  });
+
+  canvas.addEventListener("dblclick", () => {
+    if (cameraCtrl.mode !== "ORBIT") {
+      cameraCtrl.stepBack();
+      if (cameraCtrl.mode === "ORBIT" && onResetOrbit) onResetOrbit();
+      renderCard();
+    }
+  });
+
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      cameraCtrl.stepBack();
+      if (cameraCtrl.mode === "ORBIT" && onResetOrbit) onResetOrbit();
+      renderCard();
+    }
+  });
+
+  return {
+    updateStatsAndBanner,
+    renderCard,
+    updateStarLabels,
+  };
+}
