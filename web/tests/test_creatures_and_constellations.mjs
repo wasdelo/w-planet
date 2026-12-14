@@ -85,6 +85,18 @@ test("all 11 species generate finite distinct sculpted geometries", async () => 
     fullBox.getSize(size);
     boundsBySpecies[sp] = { size, min: fullBox.min.clone(), max: fullBox.max.clone() };
 
+    assert.ok(
+      appendagesGeo.boundingBox.max.z > bodyGeo.boundingBox.max.z + 0.12,
+      `${sp} bodyGeo snout should stop at occipital socket behind sculpted skull (${bodyGeo.boundingBox.max.z} vs ${appendagesGeo.boundingBox.max.z})`
+    );
+    if (sp === "trex" || sp === "spinosaurus" || sp === "velociraptor") {
+      const midFrame = restFrames[Math.round(0.42 * (restFrames.length - 1))];
+      assert.ok(
+        midFrame.rx < midFrame.ry * 0.82,
+        `${sp} mid-thorax should be laterally compressed (rx=${midFrame.rx}, ry=${midFrame.ry})`
+      );
+    }
+
     if (profile.realm === "land") {
       assert.ok(
         fullBox.min.y >= -0.08 && fullBox.min.y <= 0.08,

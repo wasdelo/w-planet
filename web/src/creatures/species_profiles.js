@@ -44,19 +44,19 @@ export const SPECIES_PROFILES = {
     },
     spineZ: (t) => (0.5 - t) * 4.1 + 0.05 * GAUSS(t, 0.14, 0.07),
     rx: (t) => {
-      const taper = 1 - smoothstep(0.55, 0.99, t) * 0.82;
-      const head = 0.21 * GAUSS(t, 0.08, 0.07);
-      const neck = 0.13 * GAUSS(t, 0.19, 0.08);
-      const torso = 0.39 * GAUSS(t, 0.39, 0.15);
-      const hips = 0.24 * GAUSS(t, 0.54, 0.11);
-      return Math.max(0.035, (0.085 + head + neck + torso + hips) * taper);
+      const taper = 1 - smoothstep(0.52, 0.99, t) * 0.78;
+      const head = 0.10 * GAUSS(t, 0.08, 0.07);
+      const neck = 0.08 * GAUSS(t, 0.20, 0.09);
+      const torso = 0.23 * GAUSS(t, 0.40, 0.16);
+      const hips = 0.14 * GAUSS(t, 0.56, 0.13);
+      return Math.max(0.032, (0.068 + head + neck + torso + hips) * taper);
     },
     ry: (t) => {
-      const taper = 1 - smoothstep(0.54, 0.99, t) * 0.80;
-      const head = 0.23 * GAUSS(t, 0.08, 0.07);
-      const neck = 0.14 * GAUSS(t, 0.19, 0.08);
-      const torso = 0.44 * GAUSS(t, 0.40, 0.15);
-      const hips = 0.25 * GAUSS(t, 0.54, 0.11);
+      const taper = 1 - smoothstep(0.52, 0.99, t) * 0.76;
+      const head = 0.14 * GAUSS(t, 0.08, 0.07);
+      const neck = 0.11 * GAUSS(t, 0.20, 0.09);
+      const torso = 0.38 * GAUSS(t, 0.40, 0.16);
+      const hips = 0.22 * GAUSS(t, 0.56, 0.13);
       return Math.max(0.035, (0.085 + head + neck + torso + hips) * taper);
     },
     boxiness: (t) => 0.24 * GAUSS(t, 0.42, 0.18) + 0.22 * GAUSS(t, 0.08, 0.07),
@@ -82,17 +82,17 @@ export const SPECIES_PROFILES = {
     },
     spineZ: (t) => (0.5 - t) * 4.5,
     rx: (t) => {
-      const taper = 1 - smoothstep(0.58, 0.99, t) * 0.84;
+      const taper = 1 - smoothstep(0.50, 0.99, t) * 0.76;
       return Math.max(
-        0.035,
-        (0.075 + 0.15 * GAUSS(t, 0.08, 0.07) + 0.35 * GAUSS(t, 0.43, 0.17) + 0.14 * GAUSS(t, 0.58, 0.12)) * taper
+        0.032,
+        (0.068 + 0.09 * GAUSS(t, 0.08, 0.07) + 0.20 * GAUSS(t, 0.42, 0.18) + 0.10 * GAUSS(t, 0.60, 0.16)) * taper
       );
     },
     ry: (t) => {
-      const taper = 1 - smoothstep(0.56, 0.99, t) * 0.78;
+      const taper = 1 - smoothstep(0.50, 0.99, t) * 0.74;
       return Math.max(
-        0.04,
-        (0.085 + 0.17 * GAUSS(t, 0.08, 0.07) + 0.39 * GAUSS(t, 0.43, 0.17) + 0.16 * GAUSS(t, 0.62, 0.16)) * taper
+        0.036,
+        (0.085 + 0.14 * GAUSS(t, 0.08, 0.07) + 0.36 * GAUSS(t, 0.43, 0.18) + 0.18 * GAUSS(t, 0.62, 0.17)) * taper
       );
     },
     boxiness: (t) => 0.16 * GAUSS(t, 0.44, 0.18),
@@ -118,17 +118,17 @@ export const SPECIES_PROFILES = {
     },
     spineZ: (t) => (0.5 - t) * 3.1 + 0.04 * Math.sin(clamp(t * 4, 0, Math.PI)),
     rx: (t) => {
-      const taper = 1 - smoothstep(0.55, 0.99, t) * 0.85;
+      const taper = 1 - smoothstep(0.50, 0.99, t) * 0.78;
       return Math.max(
-        0.028,
-        (0.06 + 0.11 * GAUSS(t, 0.08, 0.06) + 0.21 * GAUSS(t, 0.40, 0.15) + 0.08 * GAUSS(t, 0.56, 0.11)) * taper
+        0.025,
+        (0.055 + 0.07 * GAUSS(t, 0.08, 0.06) + 0.13 * GAUSS(t, 0.40, 0.16) + 0.07 * GAUSS(t, 0.58, 0.14)) * taper
       );
     },
     ry: (t) => {
-      const taper = 1 - smoothstep(0.55, 0.99, t) * 0.84;
+      const taper = 1 - smoothstep(0.50, 0.99, t) * 0.76;
       return Math.max(
         0.028,
-        (0.065 + 0.12 * GAUSS(t, 0.08, 0.06) + 0.24 * GAUSS(t, 0.40, 0.15) + 0.09 * GAUSS(t, 0.56, 0.11)) * taper
+        (0.065 + 0.11 * GAUSS(t, 0.08, 0.06) + 0.24 * GAUSS(t, 0.40, 0.16) + 0.11 * GAUSS(t, 0.58, 0.13)) * taper
       );
     },
     boxiness: (t) => 0.15 * GAUSS(t, 0.40, 0.15),
@@ -451,18 +451,39 @@ export function computeSpineFrames(profile, time = 0, nodAmount = 0, segs = DEFA
   const frames = reuseFrames && reuseFrames.length === segs ? reuseFrames : new Array(segs);
   const halfLen = profile.length * 0.5;
   const waveFreq = profile.swimWave > 0 ? 5.4 : 3.2;
+  const ht = profile.headAttachT ?? 0.08;
+  const zAtHt = profile.spineZ ? profile.spineZ(ht) : (0.5 - ht) * profile.length;
+  const yAtHt = profile.spineY(ht);
+  const rxAtHt = profile.rx(ht);
+  const ryAtHt = profile.ry(ht);
 
   for (let i = 0; i < segs; i++) {
     const t = i / (segs - 1);
-    const z = profile.spineZ ? profile.spineZ(t) : (0.5 - t) * profile.length;
+    let z;
+    let baseY;
+    let rx;
+    let ry;
+    if (t < ht) {
+      // Terminate bodyGeo cleanly inside the occipital skull socket behind the sculpted cranium
+      const s = t / ht;
+      z = zAtHt + (1 - s) * 0.10;
+      baseY = yAtHt;
+      const socketTaper = lerp(0.38, 1.0, Math.pow(s, 0.7));
+      rx = rxAtHt * socketTaper;
+      ry = ryAtHt * socketTaper;
+    } else {
+      z = profile.spineZ ? profile.spineZ(t) : (0.5 - t) * profile.length;
+      baseY = profile.spineY(t);
+      rx = profile.rx(t);
+      ry = profile.ry(t);
+    }
+
     const swayMask = profile.swimWave > 0 ? 0.15 + 0.85 * Math.pow(t, 0.9) : 0.10 + 0.90 * Math.pow(t, 1.25);
     const sway = Math.sin(time * profile.gaitSpeed - t * waveFreq) * profile.swayAmp * swayMask;
     const breath = Math.sin(time * 1.6 + t * 2.2) * 0.025;
     const nod = t < 0.28 ? -nodAmount * ((0.28 - t) / 0.28) * 0.30 : 0;
-    const y = profile.spineY(t) + breath + nod;
+    const y = baseY + breath + nod;
 
-    const rx = profile.rx(t);
-    const ry = profile.ry(t);
     const boxiness = profile.boxiness ? profile.boxiness(t) : 0;
     const dorsalRidge = profile.dorsalRidge ? profile.dorsalRidge(t) : 0;
     const bellyDrop = profile.bellyDrop ? profile.bellyDrop(t) : 0;
@@ -759,12 +780,19 @@ function _samplePointParams(points, u) {
   };
 }
 
-export function buildCurveTubeGeometry(points, radialSegs = 14, tubularSegs = 16, upHint = null) {
+export function buildCurveTubeGeometry(
+  points,
+  radialSegs = 14,
+  tubularSegs = 16,
+  upHint = null,
+  { capStart = true, capEnd = true } = {}
+) {
   const vecs = points.map((p) => new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]));
   const curve = new THREE.CatmullRomCurve3(vecs, false, "centripetal", 0.5);
   const segs = Math.max(4, tubularSegs);
   const ringStride = radialSegs + 1;
-  const vertCount = (segs + 1) * ringStride + 2;
+  const baseVerts = (segs + 1) * ringStride;
+  const vertCount = baseVerts + (capStart ? 1 : 0) + (capEnd ? 1 : 0);
   const positions = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
   const indices = [];
@@ -828,25 +856,6 @@ export function buildCurveTubeGeometry(points, radialSegs = 14, tubularSegs = 16
     }
   }
 
-  const startCapIdx = (segs + 1) * ringStride;
-  const endCapIdx = startCapIdx + 1;
-  const pStart = _samplePointParams(points, 0);
-  const pEnd = _samplePointParams(points, 1);
-  const capOffset0 = Math.min(pStart.rx, pStart.ry) * 0.45;
-  const capOffset1 = Math.min(pEnd.rx, pEnd.ry) * 0.45;
-
-  positions[startCapIdx * 3] = centers[0].x - tangents[0].x * capOffset0;
-  positions[startCapIdx * 3 + 1] = centers[0].y - tangents[0].y * capOffset0;
-  positions[startCapIdx * 3 + 2] = centers[0].z - tangents[0].z * capOffset0;
-  uvs[startCapIdx * 2] = 0.5;
-  uvs[startCapIdx * 2 + 1] = 0.0;
-
-  positions[endCapIdx * 3] = centers[segs].x + tangents[segs].x * capOffset1;
-  positions[endCapIdx * 3 + 1] = centers[segs].y + tangents[segs].y * capOffset1;
-  positions[endCapIdx * 3 + 2] = centers[segs].z + tangents[segs].z * capOffset1;
-  uvs[endCapIdx * 2] = 0.5;
-  uvs[endCapIdx * 2 + 1] = 1.0;
-
   for (let i = 0; i < segs; i++) {
     for (let j = 0; j < radialSegs; j++) {
       const a = i * ringStride + j;
@@ -856,10 +865,34 @@ export function buildCurveTubeGeometry(points, radialSegs = 14, tubularSegs = 16
       indices.push(a, c, b, b, c, d);
     }
   }
-  for (let j = 0; j < radialSegs; j++) {
-    indices.push(startCapIdx, j, j + 1);
+
+  let nextCapIdx = baseVerts;
+  if (capStart) {
+    const startCapIdx = nextCapIdx++;
+    const pStart = _samplePointParams(points, 0);
+    const capOffset0 = Math.min(pStart.rx, pStart.ry) * 0.45;
+    positions[startCapIdx * 3] = centers[0].x - tangents[0].x * capOffset0;
+    positions[startCapIdx * 3 + 1] = centers[0].y - tangents[0].y * capOffset0;
+    positions[startCapIdx * 3 + 2] = centers[0].z - tangents[0].z * capOffset0;
+    uvs[startCapIdx * 2] = 0.5;
+    uvs[startCapIdx * 2 + 1] = 0.0;
+    for (let j = 0; j < radialSegs; j++) {
+      indices.push(startCapIdx, j, j + 1);
+    }
+  }
+  if (capEnd) {
+    const endCapIdx = nextCapIdx++;
+    const pEnd = _samplePointParams(points, 1);
+    const capOffset1 = Math.min(pEnd.rx, pEnd.ry) * 0.45;
+    positions[endCapIdx * 3] = centers[segs].x + tangents[segs].x * capOffset1;
+    positions[endCapIdx * 3 + 1] = centers[segs].y + tangents[segs].y * capOffset1;
+    positions[endCapIdx * 3 + 2] = centers[segs].z + tangents[segs].z * capOffset1;
+    uvs[endCapIdx * 2] = 0.5;
+    uvs[endCapIdx * 2 + 1] = 1.0;
     const base = segs * ringStride;
-    indices.push(endCapIdx, base + j + 1, base + j);
+    for (let j = 0; j < radialSegs; j++) {
+      indices.push(endCapIdx, base + j + 1, base + j);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
@@ -1268,7 +1301,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.01, 0.68], rx: 0.085, ry: 0.10, boxiness: 0.22, ventralFlat: 0.10 },
           ],
           16,
-          16
+          16,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       // Brow lacrimal horns + nasal ridge
@@ -1281,7 +1316,9 @@ function _buildHeadParts(profile, frames) {
               { pos: [side * 0.12, 0.22, 0.26], rx: 0.02, ry: 0.025 },
             ],
             8,
-            8
+            8,
+            null,
+            { capStart: false, capEnd: true }
           )
         );
       }
@@ -1294,7 +1331,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.01, 0.71], rx: 0.055, ry: 0.048 },
         ],
         12,
-        12
+        12,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1311,7 +1350,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, -0.01, 0.88], rx: 0.045, ry: 0.042 },
           ],
           14,
-          18
+          18,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       // Nasal sagittal crest between orbits
@@ -1336,7 +1377,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.0, 0.88], rx: 0.036, ry: 0.032 },
         ],
         12,
-        14
+        14,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1352,7 +1395,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, -0.005, 0.49], rx: 0.032, ry: 0.036 },
           ],
           12,
-          14
+          14,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       for (const side of [-0.035, 0, 0.035]) {
@@ -1364,7 +1409,9 @@ function _buildHeadParts(profile, frames) {
               { pos: [side * 1.7, 0.14, -0.34], rx: 0.004, ry: 0.008 },
             ],
             8,
-            8
+            8,
+            null,
+            { capStart: false, capEnd: true }
           )
         );
       }
@@ -1376,7 +1423,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.0, 0.46], rx: 0.028, ry: 0.026 },
         ],
         10,
-        10
+        10,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1392,7 +1441,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, -0.02, 0.38], rx: 0.068, ry: 0.058 },
           ],
           14,
-          14
+          14,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.05, -0.04];
@@ -1403,7 +1454,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, -0.01, 0.36], rx: 0.05, ry: 0.036 },
         ],
         10,
-        10
+        10,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1439,7 +1492,9 @@ function _buildHeadParts(profile, frames) {
               { pos: [side * 0.17, 0.39, 0.70], rx: 0.008, ry: 0.008 },
             ],
             12,
-            14
+            14,
+            null,
+            { capStart: false, capEnd: true }
           )
         );
       }
@@ -1452,7 +1507,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.33, 0.52], rx: 0.010, ry: 0.010 },
           ],
           10,
-          10
+          10,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.09, -0.05];
@@ -1463,7 +1520,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, -0.04, 0.48], rx: 0.06, ry: 0.05 },
         ],
         12,
-        10
+        10,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1478,7 +1537,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, -0.02, 0.32], rx: 0.042, ry: 0.048 },
           ],
           12,
-          12
+          12,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.04, -0.03];
@@ -1489,7 +1550,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, -0.02, 0.33], rx: 0.030, ry: 0.024 },
         ],
         10,
-        8
+        8,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1505,7 +1568,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.00, 0.78], rx: 0.04, ry: 0.042 },
           ],
           14,
-          16
+          16,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.06, -0.08];
@@ -1516,7 +1581,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.0, 0.76], rx: 0.035, ry: 0.034 },
         ],
         12,
-        12
+        12,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1531,7 +1598,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.00, 0.34], rx: 0.040, ry: 0.038 },
           ],
           12,
-          12
+          12,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.035, -0.03];
@@ -1541,7 +1610,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.0, 0.28], rx: 0.036, ry: 0.028 },
         ],
         10,
-        10
+        10,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1557,7 +1628,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.0, 0.62], rx: 0.02, ry: 0.022 },
           ],
           14,
-          14
+          14,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.04, -0.04];
@@ -1568,7 +1641,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.0, 0.60], rx: 0.018, ry: 0.018 },
         ],
         10,
-        10
+        10,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1584,7 +1659,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.02, 0.78], rx: 0.012, ry: 0.015 },
           ],
           12,
-          14
+          14,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       // Iconic swept-back cranial crest blade
@@ -1597,7 +1674,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.46, -0.84], rx: 0.006, ry: 0.012 },
           ],
           10,
-          14
+          14,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       jawPivot = [0, -0.03, -0.03];
@@ -1608,7 +1687,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.01, 0.74], rx: 0.010, ry: 0.012 },
         ],
         10,
-        10
+        10,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1625,7 +1706,9 @@ function _buildHeadParts(profile, frames) {
             { pos: [0, 0.01, 0.96], rx: 0.012, ry: 0.016 },
           ],
           12,
-          16
+          16,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
       // Azhdarchid cranial ridge crest
@@ -1649,7 +1732,9 @@ function _buildHeadParts(profile, frames) {
           { pos: [0, 0.0, 0.90], rx: 0.010, ry: 0.012 },
         ],
         10,
-        12
+        12,
+        null,
+        { capStart: false, capEnd: true }
       );
       break;
     }
@@ -1731,21 +1816,69 @@ function _buildSpinosaurusSailAndTail(frames) {
   sailGeo.computeVertexNormals();
   parts.push(sailGeo);
 
-  // 2. Broad aquatic paddle-tail fin (dorsal & ventral lobes along t = 0.65..0.97)
-  const paddle = buildFoilFinGeometry({
-    length: 0.42,
-    rootChord: 1.35,
-    tipChord: 0.35,
-    thickness: 0.06,
-    sweep: -0.22,
-    spanSegs: 12,
-    chordSegs: 10,
-    dir: 1,
-  });
-  paddle.rotateZ(Math.PI * 0.5);
-  const fTail = interpolateSpineFrame(frames, 0.81);
-  paddle.translate(fTail.pos.x, fTail.pos.y + 0.05, fTail.pos.z);
-  parts.push(paddle);
+  // 2. Continuous spine-hugging double-sided caudal paddle fin along t = 0.64..0.98
+  const tSegs = 22;
+  const hSegs = 8;
+  const tCols = tSegs + 1;
+  const tSideVerts = (hSegs + 1) * tCols;
+  const tailPos = new Float32Array(tSideVerts * 2 * 3);
+  const tailUvs = new Float32Array(tSideVerts * 2 * 2);
+  const tailIndices = [];
+
+  for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+    const xSign = sideIdx === 0 ? 1 : -1;
+    const offset = sideIdx * tSideVerts;
+    for (let iv = 0; iv <= hSegs; iv++) {
+      const v = iv / hSegs; // 0 ventral margin -> 1 dorsal crest margin
+      const spineEnv = 1 - Math.abs(2 * v - 1);
+      for (let iu = 0; iu <= tSegs; iu++) {
+        const u = iu / tSegs;
+        const t = lerp(0.64, 0.98, u);
+        const f = interpolateSpineFrame(frames, t);
+        const lobeEnv = Math.sin(Math.pow(u, 0.78) * Math.PI);
+        const yBot = f.pos.y - f.ry * 0.55 - 0.14 * lobeEnv;
+        const yTop = f.pos.y + f.ry * 0.68 + 0.30 * lobeEnv;
+        const y = lerp(yBot, yTop, v);
+        const thick = 0.030 * (0.20 + 0.80 * spineEnv) * (0.25 + 0.75 * lobeEnv);
+
+        const idx = offset + iv * tCols + iu;
+        tailPos[idx * 3] = f.pos.x + xSign * thick;
+        tailPos[idx * 3 + 1] = y;
+        tailPos[idx * 3 + 2] = f.pos.z;
+        tailUvs[idx * 2] = u;
+        tailUvs[idx * 2 + 1] = v;
+      }
+    }
+  }
+  for (let iv = 0; iv < hSegs; iv++) {
+    for (let iu = 0; iu < tSegs; iu++) {
+      const a0 = iv * tCols + iu;
+      const b0 = a0 + 1;
+      const c0 = (iv + 1) * tCols + iu;
+      const d0 = c0 + 1;
+      tailIndices.push(a0, c0, b0, b0, c0, d0);
+
+      const a1 = tSideVerts + a0;
+      const b1 = tSideVerts + b0;
+      const c1 = tSideVerts + c0;
+      const d1 = tSideVerts + d0;
+      tailIndices.push(a1, b1, c1, b1, d1, c1);
+    }
+  }
+  for (let iu = 0; iu < tSegs; iu++) {
+    const top0 = hSegs * tCols + iu;
+    const top1 = tSideVerts + top0;
+    tailIndices.push(top0, top1, top0 + 1, top0 + 1, top1, top1 + 1);
+    const bot0 = iu;
+    const bot1 = tSideVerts + bot0;
+    tailIndices.push(bot0, bot0 + 1, bot1, bot0 + 1, bot1 + 1, bot1);
+  }
+  const paddleGeo = new THREE.BufferGeometry();
+  paddleGeo.setAttribute("position", new THREE.BufferAttribute(tailPos, 3));
+  paddleGeo.setAttribute("uv", new THREE.BufferAttribute(tailUvs, 2));
+  paddleGeo.setIndex(tailIndices);
+  paddleGeo.computeVertexNormals();
+  parts.push(paddleGeo);
 
   const merged = _mergeClean(parts);
   bindGeometryToSpine(merged, frames, 4.5);
@@ -1785,7 +1918,9 @@ function _buildStegoPlatesAndThagomizer(frames) {
             { pos: [fTail.pos.x + side * spikeLen, fTail.pos.y + 0.22, fTail.pos.z - 0.14], rx: 0.005, ry: 0.005 },
           ],
           10,
-          8
+          8,
+          null,
+          { capStart: false, capEnd: true }
         )
       );
     }
@@ -1943,7 +2078,8 @@ function _buildColumnarFoot(radius = 0.14) {
     ],
     14,
     8,
-    new THREE.Vector3(0, 0, 1)
+    new THREE.Vector3(0, 0, 1),
+    { capStart: false, capEnd: true }
   );
 }
 
@@ -1956,7 +2092,7 @@ function _buildBipedLegRig(frames, attachT, side, opts) {
   const ankleLocalY = Math.min(-0.08, -(hipSocket[1] - 0.16));
   const kneeToGroundY = -hipSocket[1] - kneeLocalY; // distance from knee to y=0 ground
 
-  // Upper thigh (in hip-local space)
+  // Upper thigh (open caps inside hip & knee joints to prevent glowing pill rings)
   const upperGeo = buildCurveTubeGeometry(
     [
       { pos: [0, 0.08, -0.02], rx: legThick * 1.15, ry: legThick * 1.35 },
@@ -1965,7 +2101,8 @@ function _buildBipedLegRig(frames, attachT, side, opts) {
     ],
     12,
     12,
-    new THREE.Vector3(0, 0, 1)
+    new THREE.Vector3(0, 0, 1),
+    { capStart: false, capEnd: false }
   );
 
   // Lower crus + metatarsus + 3 clawed toes (in knee-local space, resting toes cleanly at ground y=0)
@@ -1974,14 +2111,15 @@ function _buildBipedLegRig(frames, attachT, side, opts) {
   const lowerParts = [
     buildCurveTubeGeometry(
       [
-        { pos: [side * 0.02, 0.04, 0], rx: legThick * 0.68, ry: legThick * 0.72 },
+        { pos: [side * 0.02, 0.0, 0], rx: legThick * 0.72, ry: legThick * 0.78 },
         { pos: [side * 0.01, ankleRelY * 0.45, ankleRelZ * 0.55], rx: legThick * 0.48, ry: legThick * 0.54 },
         { pos: [0, ankleRelY * 0.85, ankleRelZ], rx: legThick * 0.36, ry: legThick * 0.40 },
         { pos: [0, kneeToGroundY + 0.035 * footScale, 0.02], rx: legThick * 0.32, ry: legThick * 0.34 },
       ],
       12,
       14,
-      new THREE.Vector3(0, 0, 1)
+      new THREE.Vector3(0, 0, 1),
+      { capStart: false, capEnd: false }
     ),
   ];
   for (const fp of _buildClawedDigitigradeFoot(3, footScale, hasSickleClaw)) {
@@ -2019,19 +2157,21 @@ function _buildQuadrupedLegRig(frames, attachT, side, opts) {
     ],
     12,
     10,
-    new THREE.Vector3(0, 0, 1)
+    new THREE.Vector3(0, 0, 1),
+    { capStart: false, capEnd: false }
   );
 
   const lowerParts = [
     buildCurveTubeGeometry(
       [
-        { pos: [side * 0.01, 0.04, 0], rx: legRadius * 0.84, ry: legRadius * 0.86 },
+        { pos: [side * 0.01, 0.0, 0], rx: legRadius * 0.88, ry: legRadius * 0.90 },
         { pos: [0, toGround * 0.55, -kneeZ * 0.4], rx: legRadius * 0.72, ry: legRadius * 0.74 },
         { pos: [0, toGround + legRadius * 0.45, -kneeZ * 0.7], rx: legRadius * 0.76, ry: legRadius * 0.76 },
       ],
       12,
       10,
-      new THREE.Vector3(0, 0, 1)
+      new THREE.Vector3(0, 0, 1),
+      { capStart: false, capEnd: false }
     ),
     _buildColumnarFoot(legRadius * (attachWeight ? 1.05 : 0.95)).translate(0, toGround, -kneeZ * 0.7),
   ];
@@ -2062,7 +2202,8 @@ function _buildTheropodArmRig(frames, attachT, side, armScale = 1.0, withFeather
     ],
     10,
     8,
-    new THREE.Vector3(0, 0, 1)
+    new THREE.Vector3(0, 0, 1),
+    { capStart: false, capEnd: false }
   );
 
   const lowerParts = [
@@ -2073,7 +2214,9 @@ function _buildTheropodArmRig(frames, attachT, side, armScale = 1.0, withFeather
         { pos: [side * 0.01 * armScale, -0.15 * armScale, 0.21 * armScale], rx: 0.012 * armScale, ry: 0.016 * armScale },
       ],
       8,
-      8
+      8,
+      null,
+      { capStart: false, capEnd: true }
     ),
   ];
   // Claws
@@ -2147,64 +2290,156 @@ function _buildFlipperRig(frames, attachT, side, span, rootChord, sweep, phaseOf
   };
 }
 
+function buildPterosaurWingSegmentGeometry({
+  span = 1.0,
+  leadZ0 = 0.08,
+  leadZ1 = 0.10,
+  trailZ0 = -0.58,
+  trailZ1 = -0.38,
+  y0 = 0.0,
+  y1 = 0.0,
+  arch = 0.04,
+  sparThick0 = 0.045,
+  sparThick1 = 0.018,
+  dir = 1,
+  scallop = 0.0,
+  capStart = false,
+  capEnd = true,
+  spanSegs = 16,
+  chordSegs = 12,
+}) {
+  const ringSegs = chordSegs * 2;
+  const ringStride = ringSegs + 1;
+  const baseVerts = (spanSegs + 1) * ringStride;
+  const vertCount = baseVerts + (capStart ? 1 : 0) + (capEnd ? 1 : 0);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices = [];
+
+  for (let i = 0; i <= spanSegs; i++) {
+    const u = i / spanSegs;
+    const x = dir * u * span;
+    const yBase = lerp(y0, y1, u) + arch * Math.sin(u * Math.PI);
+    const zLead = lerp(leadZ0, leadZ1, Math.pow(u, 1.15));
+    const zTrail = lerp(trailZ0, trailZ1, u) + scallop * Math.sin(u * Math.PI * 2);
+    const sparThick = lerp(sparThick0, sparThick1, u);
+
+    for (let j = 0; j <= ringSegs; j++) {
+      const ang = (j / ringSegs) * Math.PI * 2;
+      const c = 0.5 * (1 - Math.cos(ang)); // 0 = leading bone spar, 1 = trailing patagium edge
+      const sideSign = Math.sin(ang);
+      const sq = Math.sqrt(Math.max(0, c));
+      const sparBulb = 2.2 * sq * (1 - c) * Math.exp(-c * 6.5);
+      const membrane = 0.55 * sq * (1 - c);
+      const halfT = sparThick * (sparBulb + membrane);
+      const camber = 0.025 * Math.sin(c * Math.PI) * (1 - 0.6 * u);
+      const y = yBase + camber + sideSign * halfT;
+      const z = lerp(zLead, zTrail, c);
+
+      const idx = i * ringStride + j;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = j / ringSegs;
+      uvs[idx * 2 + 1] = u;
+    }
+  }
+
+  for (let i = 0; i < spanSegs; i++) {
+    for (let j = 0; j < ringSegs; j++) {
+      const a = i * ringStride + j;
+      const b = a + 1;
+      const c = (i + 1) * ringStride + j;
+      const d = c + 1;
+      if (dir >= 0) {
+        indices.push(a, c, b, b, c, d);
+      } else {
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+  }
+
+  let nextCapIdx = baseVerts;
+  if (capStart) {
+    const rootCap = nextCapIdx++;
+    positions[rootCap * 3] = 0;
+    positions[rootCap * 3 + 1] = y0;
+    positions[rootCap * 3 + 2] = (leadZ0 + trailZ0) * 0.5;
+    uvs[rootCap * 2] = 0.5;
+    uvs[rootCap * 2 + 1] = 0;
+    for (let j = 0; j < ringSegs; j++) {
+      if (dir >= 0) indices.push(rootCap, j, j + 1);
+      else indices.push(rootCap, j + 1, j);
+    }
+  }
+  if (capEnd) {
+    const tipCap = nextCapIdx++;
+    positions[tipCap * 3] = dir * span * 1.015;
+    positions[tipCap * 3 + 1] = y1;
+    positions[tipCap * 3 + 2] = (leadZ1 + trailZ1) * 0.5;
+    uvs[tipCap * 2] = 0.5;
+    uvs[tipCap * 2 + 1] = 1;
+    const base = spanSegs * ringStride;
+    for (let j = 0; j < ringSegs; j++) {
+      if (dir >= 0) indices.push(tipCap, base + j + 1, base + j);
+      else indices.push(tipCap, base + j, base + j + 1);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function _buildPterosaurWingRig(profile, frames, attachT, side) {
   const fSh = interpolateSpineFrame(frames, attachT);
   const sock = [fSh.pos.x + side * (fSh.rx * 0.85), fSh.pos.y + 0.02, fSh.pos.z];
 
   const innerSpan = profile.wingSpan * 0.42;
   const outerSpan = profile.wingSpan * 0.60;
-  const wristOffset = [side * innerSpan, 0.05, 0.12];
+  const wristOffset = [side * innerSpan, 0.05, 0.10];
 
-  // Inner wing spar + patagium membrane
-  const innerParts = [
-    buildCurveTubeGeometry(
-      [
-        { pos: [0, 0, 0], rx: 0.045, ry: 0.045 },
-        { pos: [side * innerSpan * 0.5, 0.04, 0.08], rx: 0.036, ry: 0.036 },
-        { pos: wristOffset, rx: 0.032, ry: 0.032 },
-      ],
-      10,
-      10
-    ),
-    buildFoilFinGeometry({
-      length: innerSpan,
-      rootChord: 0.68,
-      tipChord: 0.54,
-      thickness: 0.045,
-      sweep: 0.10,
-      arch: 0.06,
-      dihedral: 0.05,
-      spanSegs: 12,
-      chordSegs: 10,
-      dir: side,
-    }).translate(0, 0, -0.12),
-  ];
+  const innerWingGeo = buildPterosaurWingSegmentGeometry({
+    span: innerSpan,
+    leadZ0: 0.08,
+    leadZ1: 0.10,
+    trailZ0: -0.58,
+    trailZ1: -0.38,
+    y0: 0.0,
+    y1: 0.05,
+    arch: 0.03,
+    sparThick0: 0.048,
+    sparThick1: 0.032,
+    dir: side,
+    scallop: -0.02,
+    capStart: false,
+    capEnd: false,
+    spanSegs: 14,
+    chordSegs: 12,
+  });
 
-  // Outer wing 4th finger + sweeping patagium blade (in wrist-local space)
-  const tipZ = -0.52 * (profile.wingSpan / 2.5);
-  const outerParts = [
-    buildCurveTubeGeometry(
-      [
-        { pos: [0, 0, 0], rx: 0.030, ry: 0.030 },
-        { pos: [side * outerSpan * 0.48, 0.01, tipZ * 0.42], rx: 0.020, ry: 0.020 },
-        { pos: [side * outerSpan, -0.06, tipZ], rx: 0.007, ry: 0.007 },
-      ],
-      10,
-      12
-    ),
-    buildFoilFinGeometry({
-      length: outerSpan,
-      rootChord: 0.54,
-      tipChord: 0.06,
-      thickness: 0.034,
-      sweep: tipZ,
-      arch: 0.04,
-      dihedral: -0.06,
-      spanSegs: 16,
-      chordSegs: 10,
-      dir: side,
-    }).translate(0, 0, -0.22),
-  ];
+  const tipZ = -0.55 * (profile.wingSpan / 2.5);
+  const outerWingGeo = buildPterosaurWingSegmentGeometry({
+    span: outerSpan,
+    leadZ0: 0.0,
+    leadZ1: tipZ,
+    trailZ0: -0.48,
+    trailZ1: tipZ - 0.04,
+    y0: 0.0,
+    y1: -0.06,
+    arch: 0.025,
+    sparThick0: 0.032,
+    sparThick1: 0.008,
+    dir: side,
+    scallop: -0.025,
+    capStart: false,
+    capEnd: true,
+    spanSegs: 16,
+    chordSegs: 12,
+  });
 
   return {
     role: "wing",
@@ -2214,9 +2449,9 @@ function _buildPterosaurWingRig(profile, frames, attachT, side) {
     phaseOffset: 0,
     strideAmp: 0.34,
     kneeFlexAmp: 0.28,
-    upperGeo: _mergeClean(innerParts),
+    upperGeo: innerWingGeo,
     distalPivot: wristOffset,
-    distalGeo: _mergeClean(outerParts),
+    distalGeo: outerWingGeo,
   };
 }
 
@@ -2230,7 +2465,9 @@ function _buildTrailingPterosaurLegRig(frames, attachT, side) {
       { pos: [side * 0.05, -0.10, -0.64], rx: 0.034, ry: 0.015 },
     ],
     8,
-    10
+    10,
+    null,
+    { capStart: false, capEnd: true }
   );
   return {
     role: "trailing_leg",
