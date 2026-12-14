@@ -1,0 +1,396 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#include <signal.h>
+#include <unistd.h>
+
+static NSString *const kServerOrigin = @"http://127.0.0.1:4325";
+static NSString *const kPingPath = @"/api/ping";
+static NSString *const kVaultPrefKey = @"WasdeloVaultPath";
+
+static NSColor *NightBgColor(void) {
+    return [NSColor colorWithSRGBRed:3.0 / 255.0
+                               green:5.0 / 255.0
+                                blue:11.0 / 255.0
+                               alpha:1.0];
+}
+
+static BOOL IsLocalServerURL(NSURL * _Nullable url) {
+    if (!url) return NO;
+    NSString *scheme = url.scheme.lowercaseString ?: @"";
+    NSString *host = url.host.lowercaseString ?: @"";
+    return ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) &&
+           ([host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"]);
+}
+
+@interface AppDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate>
+@property (nonatomic, strong) NSWindow *mainWindow;
+@property (nonatomic, strong) WKWebView *webView;
+@property (nonatomic, strong) NSTask * _Nullable serverTask;
+@property (nonatomic, assign) BOOL ownedSidecar;
+@end
+
+@implementation AppDelegate
+
+- (NSString *)defaultVaultPath {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@"Desktop/Second Brain"];
+}
+
+- (NSString *)activeVaultPath {
+    NSString *envOverride = NSProcessInfo.processInfo.environment[@"WASDELO_VAULT_PATH"];
+    if (envOverride.length > 0) {
+        return envOverride.stringByExpandingTildeInPath;
+    }
+    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:kVaultPrefKey];
+    if (saved.length > 0) {
+        return saved.stringByExpandingTildeInPath;
+    }
+    return [self defaultVaultPath];
+}
+
+- (NSString *)bundledAppRoot {
+    NSString *resApp = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"app"];
+    NSString *serverFile = [resApp stringByAppendingPathComponent:@"server/app.py"];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:serverFile]) {
+        return resApp;
+    }
+    return NSHomeDirectory();
+}
+
+- (NSString * _Nullable)findPythonExecutable {
+    NSString *home = NSHomeDirectory();
+    NSArray<NSString *> *candidates = @[
+        [home stringByAppendingPathComponent:@".local/bin/python3"],
+        @"/opt/homebrew/bin/python3",
+        @"/usr/local/bin/python3",
+        @"/usr/bin/python3",
+    ];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *cand in candidates) {
+        if ([fm isExecutableFileAtPath:cand]) {
+            return cand;
+        }
+    }
+    return nil;
+}
+
+- (BOOL)pingServerOnceWithTimeout:(NSTimeInterval)timeoutSeconds {
+    NSURL *pingURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:kPingPath]];
+    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = timeoutSeconds;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg];
+
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block BOOL ok = NO;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:pingURL];
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    [[session dataTaskWithRequest:req
+                completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        NSHTTPURLResponse *httpResp = [resp isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)resp : nil;
+        if (!err && httpResp.statusCode == 200 && data.length > 0) {
+            NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([json isKindOfClass:[NSDictionary class]] &&
+                [json[@"ok"] boolValue] &&
+                [json[@"app"] isEqualToString:@"primordial-planet"]) {
+                ok = YES;
+            }
+        }
+        dispatch_semaphore_signal(sem);
+    }] resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((timeoutSeconds + 0.3) * NSEC_PER_SEC)));
+    [session invalidateAndCancel];
+    return ok;
+}
+
+- (BOOL)waitUntilServerReady:(NSTimeInterval)timeoutSeconds {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeoutSeconds];
+    while ([[NSDate date] compare:deadline] == NSOrderedAscending) {
+        if ([self pingServerOnceWithTimeout:0.4]) {
+            return YES;
+        }
+        [NSThread sleepForTimeInterval:0.15];
+    }
+    return NO;
+}
+
+- (void)showSplashHTML {
+    NSString *html =
+        @"<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\">"
+        "<style>"
+        "html,body{margin:0;padding:0;height:100%;width:100%;background:#03050b;color:#eef2ff;"
+        "font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;"
+        "display:flex;align-items:center;justify-content:center;}"
+        ".wrap{text-align:center;}"
+        ".orb{width:38px;height:38px;margin:0 auto 18px;border-radius:50%;"
+        "border:2px solid rgba(245,200,92,.25);border-top-color:#f5c85c;"
+        "animation:spin 1s linear infinite;}"
+        "h1{font-size:17px;font-weight:600;margin:0 0 6px;}"
+        "p{font-size:12px;color:#94a3b8;margin:0;}"
+        "@keyframes spin{to{transform:rotate(360deg);}}"
+        "</style></head><body><div class=\"wrap\">"
+        "<div class=\"orb\"></div>"
+        "<h1>Primordial Planet</h1>"
+        "<p>Risveglio dell'ecosistema concettuale…</p>"
+        "</div></body></html>";
+    [self.webView loadHTMLString:html baseURL:nil];
+}
+
+- (void)showErrorHTML:(NSString *)detail {
+    NSString *escaped = [[detail stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"]
+        stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+    NSString *html = [NSString stringWithFormat:
+        @"<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\">"
+        "<style>"
+        "html,body{margin:0;padding:0;height:100%%;width:100%%;background:#03050b;color:#eef2ff;"
+        "font-family:-apple-system,BlinkMacSystemFont,sans-serif;"
+        "display:flex;align-items:center;justify-content:center;}"
+        ".card{max-width:480px;padding:28px;border-radius:16px;background:#0b1120;"
+        "border:1px solid rgba(245,200,92,.28);text-align:center;}"
+        "h1{font-size:17px;margin:0 0 10px;}"
+        "p{font-size:13px;color:#94a3b8;line-height:1.5;margin:0;}"
+        "</style></head><body><div class=\"card\">"
+        "<h1>Impossibile avviare il sidecar locale</h1>"
+        "<p>%@</p></div></body></html>", escaped];
+    [self.webView loadHTMLString:html baseURL:nil];
+}
+
+- (void)stopOwnedSidecar {
+    if (!self.ownedSidecar || !self.serverTask) return;
+    if (self.serverTask.isRunning) {
+        pid_t pid = self.serverTask.processIdentifier;
+        [self.serverTask terminate];
+        NSDate *waitUntil = [NSDate dateWithTimeIntervalSinceNow:0.8];
+        while (self.serverTask.isRunning && [[NSDate date] compare:waitUntil] == NSOrderedAscending) {
+            [NSThread sleepForTimeInterval:0.05];
+        }
+        if (self.serverTask.isRunning && pid > 0) {
+            kill(pid, SIGKILL);
+        }
+    }
+    self.serverTask = nil;
+    self.ownedSidecar = NO;
+}
+
+- (void)bootSidecarAndLoad {
+    [self showSplashHTML];
+    NSString *appRoot = [self bundledAppRoot];
+    NSString *vaultPath = [self activeVaultPath];
+    NSString *pythonBin = [self findPythonExecutable];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+
+        BOOL ready = [strongSelf pingServerOnceWithTimeout:0.35];
+        NSString *errDetail = nil;
+
+        if (!ready) {
+            if (!pythonBin) {
+                errDetail = @"Python 3 non trovato sul sistema (cercato in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, /usr/bin).";
+            } else {
+                NSTask *task = [[NSTask alloc] init];
+                task.executableURL = [NSURL fileURLWithPath:pythonBin];
+                task.arguments = @[
+                    @"-m", @"server.app",
+                    @"--host", @"127.0.0.1",
+                    @"--port", @"4325",
+                    @"--vault", vaultPath,
+                    @"--web-dir", [appRoot stringByAppendingPathComponent:@"web"]
+                ];
+                task.currentDirectoryURL = [NSURL fileURLWithPath:appRoot isDirectory:YES];
+                task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+                NSPipe *errPipe = [NSPipe pipe];
+                task.standardError = errPipe;
+
+                NSError *launchErr = nil;
+                if ([task launchAndReturnError:&launchErr]) {
+                    strongSelf.serverTask = task;
+                    strongSelf.ownedSidecar = YES;
+                    ready = [strongSelf waitUntilServerReady:10.0];
+                    if (!ready) {
+                        NSData *errData = [errPipe.fileHandleForReading availableData];
+                        NSString *errTxt = [[NSString alloc] initWithData:errData encoding:NSUTF8StringEncoding] ?: @"";
+                        errDetail = errTxt.length > 0 ? errTxt : @"Timeout avvio server locale su 127.0.0.1:4325.";
+                    }
+                } else {
+                    errDetail = launchErr.localizedDescription ?: @"Errore avvio sidecar Python.";
+                }
+            }
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (ready) {
+                NSURL *url = [NSURL URLWithString:[kServerOrigin stringByAppendingString:@"/"]];
+                [strongSelf.webView loadRequest:[NSURLRequest requestWithURL:url]];
+            } else {
+                [strongSelf showErrorHTML:(errDetail ?: @"Errore sconosciuto.")];
+            }
+        });
+    });
+}
+
+- (void)pushVaultConfigToSidecar:(NSString *)vaultPath {
+    NSURL *cfgURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:@"/api/config/vault"]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:cfgURL];
+    req.HTTPMethod = @"POST";
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"vault_path": vaultPath} options:0 error:nil];
+
+    __weak typeof(self) weakSelf = self;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req
+                                   completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf.webView reload];
+        });
+    }] resume];
+}
+
+#pragma mark - Actions & Menus
+
+- (void)reloadPlanet:(id)sender {
+    [self.webView reload];
+}
+
+- (void)chooseVaultFolder:(id)sender {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.allowsMultipleSelection = NO;
+    panel.message = @"Seleziona la cartella del tuo Second Brain (sola lettura)";
+    panel.prompt = @"Collega Vault";
+    [panel beginSheetModalForWindow:self.mainWindow completionHandler:^(NSModalResponse result) {
+        if (result == NSModalResponseOK && panel.URL) {
+            NSString *chosen = panel.URL.path;
+            [[NSUserDefaults standardUserDefaults] setObject:chosen forKey:kVaultPrefKey];
+            [self pushVaultConfigToSidecar:chosen];
+        }
+    }];
+}
+
+- (void)resetDefaultVaultFolder:(id)sender {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kVaultPrefKey];
+    [self pushVaultConfigToSidecar:[self defaultVaultPath]];
+}
+
+- (void)openInBrowser:(id)sender {
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:kServerOrigin]];
+}
+
+- (void)setupMenus {
+    NSMenu *mainMenu = [[NSMenu alloc] init];
+    NSApp.mainMenu = mainMenu;
+
+    NSMenuItem *appItem = [[NSMenuItem alloc] init];
+    [mainMenu addItem:appItem];
+    NSMenu *appMenu = [[NSMenu alloc] init];
+    appItem.submenu = appMenu;
+
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Scegli cartella Second Brain…"
+                                                action:@selector(chooseVaultFolder:)
+                                         keyEquivalent:@"o"]];
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Usa cartella predefinita (Desktop/Second Brain)"
+                                                action:@selector(resetDefaultVaultFolder:)
+                                         keyEquivalent:@""]];
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Ricarica Pianeta"
+                                                action:@selector(reloadPlanet:)
+                                         keyEquivalent:@"r"]];
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Apri nel Browser"
+                                                action:@selector(openInBrowser:)
+                                         keyEquivalent:@""]];
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Nascondi Primordial Planet"
+                                                action:@selector(hide:)
+                                         keyEquivalent:@"h"]];
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Esci da Primordial Planet"
+                                                action:@selector(terminate:)
+                                         keyEquivalent:@"q"]];
+
+    NSMenuItem *winItem = [[NSMenuItem alloc] init];
+    [mainMenu addItem:winItem];
+    NSMenu *winMenu = [[NSMenu alloc] initWithTitle:@"Finestra"];
+    winItem.submenu = winMenu;
+    [winMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Contrai" action:@selector(performMiniaturize:) keyEquivalent:@"m"]];
+    [winMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Ridimensiona" action:@selector(performZoom:) keyEquivalent:@""]];
+    [winMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Chiudi" action:@selector(performClose:) keyEquivalent:@"w"]];
+    NSApp.windowsMenu = winMenu;
+}
+
+#pragma mark - App Lifecycle & WKNavigationDelegate
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    [self setupMenus];
+
+    NSRect rect = NSMakeRect(0.0, 0.0, 1400.0, 900.0);
+    NSWindow *win = [[NSWindow alloc]
+        initWithContentRect:rect
+                  styleMask:(NSWindowStyleMaskTitled |
+                             NSWindowStyleMaskClosable |
+                             NSWindowStyleMaskMiniaturizable |
+                             NSWindowStyleMaskResizable)
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    win.title = @"Primordial Planet";
+    win.minSize = NSMakeSize(960.0, 640.0);
+    win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    win.titlebarAppearsTransparent = YES;
+    win.backgroundColor = NightBgColor();
+    [win center];
+    [win setFrameAutosaveName:@"PrimordialPlanetMainWindow"];
+
+    WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+    WKWebView *wv = [[WKWebView alloc] initWithFrame:rect configuration:cfg];
+    [wv setValue:@NO forKey:@"drawsBackground"];
+    wv.navigationDelegate = self;
+    wv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    win.contentView = wv;
+
+    self.mainWindow = win;
+    self.webView = wv;
+    [win makeKeyAndOrderFront:nil];
+    [NSApp activate];
+
+    [self bootSidecarAndLoad];
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
+    return YES;
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    [self stopOwnedSidecar];
+}
+
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = navigationAction.request.URL;
+    if (!url) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+        return;
+    }
+    NSString *scheme = url.scheme.lowercaseString ?: @"";
+    if (IsLocalServerURL(url) ||
+        [scheme isEqualToString:@"about"] ||
+        [scheme isEqualToString:@"data"] ||
+        [scheme isEqualToString:@"blob"]) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+        return;
+    }
+    // Forward obsidian:// and external URLs to macOS Workspace
+    [[NSWorkspace sharedWorkspace] openURL:url];
+    decisionHandler(WKNavigationActionPolicyCancel);
+}
+
+@end
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        NSApplication *app = [NSApplication sharedApplication];
+        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+        AppDelegate *delegate = [[AppDelegate alloc] init];
+        app.delegate = delegate;
+        [app run];
+    }
+    return 0;
+}
