@@ -181,8 +181,10 @@ def extract_note_wikilinks(raw: str) -> list[str]:
         if suffix in MEDIA_EXTS:
             continue
         if "/" in target:
-            target = Path(target).stem
-            target = unicodedata.normalize("NFC", target)
+            target = target.rsplit("/", 1)[-1]
+        if target.lower().endswith(".md"):
+            target = target[:-3]
+        target = unicodedata.normalize("NFC", target.strip())
         if target and target not in seen:
             seen.add(target)
             ordered.append(target)

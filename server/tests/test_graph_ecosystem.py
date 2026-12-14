@@ -160,7 +160,7 @@ class GraphEcosystemTests(unittest.TestCase):
                     category="areas",
                     is_noise=False,
                     meta={"stato": "attivo"},
-                    wikilinks=["A1", "B1", "C1"],
+                    wikilinks=["A1", "A2", "A3", "B1", "C1"],
                 ),
                 NoteRecord(
                     path=course_path,
@@ -178,6 +178,15 @@ class GraphEcosystemTests(unittest.TestCase):
         all_star_ids = {s["id"] for c in payload["creatures"] for s in c["stars"]}
         self.assertIn(moc_path, all_star_ids)
         self.assertIn(course_path, all_star_ids)
+
+        # Structural hubs must not hijack the core star or become "Trasversale"
+        for c in payload["creatures"]:
+            core = next(s for s in c["stars"] if s["is_core_hub"])
+            self.assertNotIn(core["category"], ("areas", "courses"))
+            if core["area"] != "Trasversale":
+                self.assertNotEqual(c["bertin"]["color"]["domain"], "Trasversale")
+        moc_star = next(s for c in payload["creatures"] for s in c["stars"] if s["id"] == moc_path)
+        self.assertEqual(moc_star["area"], "Comunicazione")
 
     def test_tercile_realm_balance_and_guaranteed_carnivores(self) -> None:
         demo = build_demo_snapshot()

@@ -20,6 +20,7 @@ export class ContemplativeCameraController {
     this.targetShellFade = 1.0;
     this.immersionThreshold = 5.8;
     this.exitImmersionThreshold = 6.5;
+    this._autoImmersionLatched = false;
     this._prevAnchor = new THREE.Vector3();
     this._hasPrevAnchor = false;
   }
@@ -29,6 +30,7 @@ export class ContemplativeCameraController {
     this.selectedStarId = null;
     this.mode = "COMPANION";
     this.targetShellFade = 1.0;
+    this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
   }
 
@@ -37,10 +39,17 @@ export class ContemplativeCameraController {
     this.selectedStarId = starId;
     this.mode = "CONSTELLATION";
     this.targetShellFade = 0.18;
+    this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
   }
 
   setZoomDistance(dist) {
+    if (this._autoImmersionLatched) {
+      if (dist >= this.exitImmersionThreshold) {
+        this._autoImmersionLatched = false;
+      }
+      return;
+    }
     if (this.mode === "COMPANION" && dist < this.immersionThreshold) {
       this.mode = "CONSTELLATION";
       this.targetShellFade = 0.18;
@@ -55,6 +64,7 @@ export class ContemplativeCameraController {
       this.mode = "COMPANION";
       this.selectedStarId = null;
       this.targetShellFade = 1.0;
+      this._autoImmersionLatched = true;
     } else if (this.mode === "COMPANION") {
       this.resetOrbit();
     }
@@ -65,6 +75,7 @@ export class ContemplativeCameraController {
     this.selectedCreatureId = null;
     this.selectedStarId = null;
     this.targetShellFade = 1.0;
+    this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
   }
 
@@ -130,7 +141,15 @@ export class ContemplativeCameraController {
     this._prevAnchor.copy(anchor);
     this._hasPrevAnchor = true;
 
-    const dist = camera.position.distanceTo(controls.target);
+    let dist = camera.position.distanceTo(controls.target);
+    if (this._autoImmersionLatched && dist < 7.8) {
+      const away = new THREE.Vector3().subVectors(camera.position, controls.target);
+      if (away.lengthSq() < 1e-6) away.set(0, 0.4, 1);
+      away.normalize();
+      const pulledDist = THREE.MathUtils.lerp(dist, 8.2, Math.min(1, dt * 6.0));
+      camera.position.copy(controls.target).addScaledVector(away, pulledDist);
+      dist = pulledDist;
+    }
     this.setZoomDistance(dist);
   }
 }

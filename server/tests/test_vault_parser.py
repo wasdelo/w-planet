@@ -98,6 +98,15 @@ class VaultParserTests(unittest.TestCase):
         self.assertGreaterEqual(len(demo.notes), 24)
         self.assertTrue(demo.fingerprint)
 
+    def test_dotted_folder_wikilinks_and_explicit_md_suffix(self) -> None:
+        links = extract_note_wikilinks(
+            "Vedi [[03 - Risorse/Cap. 1 - Introduzione]], [[Worldbuilding situato.md]], [[v1.2/Nota.v2.md|Alias]] e ![[img.v1.png]]"
+        )
+        self.assertEqual(
+            links,
+            ["Cap. 1 - Introduzione", "Worldbuilding situato", "Nota.v2"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -91,6 +91,10 @@ def _infer_note_area(note: NoteRecord, stem_map: dict[str, str], note_by_path: d
                 clean = re.sub(r"^(?:MOC|Corso)\s*[—-]\s*", "", t_note.stem).strip()
                 if clean:
                     return clean
+    if note.category in ("areas", "courses"):
+        clean_self = re.sub(r"^(?:MOC|Corso)\s*[—-]\s*", "", note.stem).strip()
+        if clean_self:
+            return clean_self
     return "Trasversale"
 
 
@@ -586,7 +590,15 @@ def build_planet_payload(
         total_degrees = {p: len(adj[p]) for p in cl_nodes}
         avg_deg = sum(total_degrees.values()) / max(1, len(cl_nodes))
         max_deg = max(total_degrees.values()) if total_degrees else 0
-        hub_path = sorted(cl_nodes, key=lambda p: (-total_degrees[p], -degrees[p], p))[0]
+        hub_path = sorted(
+            cl_nodes,
+            key=lambda p: (
+                1 if note_by_path[p].category in ("areas", "courses") else 0,
+                -degrees[p],
+                -total_degrees[p],
+                p,
+            ),
+        )[0]
         hub_dominance = round(max_deg / max(0.5, avg_deg), 3)
         transversality = compute_transversality(cl_nodes, all_edges_sorted, node_areas, total_areas)
         n_count = len(cl_nodes)

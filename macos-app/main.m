@@ -73,7 +73,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     return nil;
 }
 
-- (BOOL)pingServerOnceWithTimeout:(NSTimeInterval)timeoutSeconds {
+- (BOOL)pingServerOnceWithTimeout:(NSTimeInterval)timeoutSeconds outVaultPath:(NSString * _Nullable * _Nullable)outVaultPath {
     NSURL *pingURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:kPingPath]];
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.timeoutIntervalForRequest = timeoutSeconds;
@@ -81,6 +81,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     __block BOOL ok = NO;
+    __block NSString *reportedVault = nil;
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:pingURL];
     req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [[session dataTaskWithRequest:req
@@ -92,20 +93,27 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                 [json[@"ok"] boolValue] &&
                 [json[@"app"] isEqualToString:@"primordial-planet"]) {
                 ok = YES;
+                if ([json[@"vault_path"] isKindOfClass:[NSString class]]) {
+                    reportedVault = json[@"vault_path"];
+                }
             }
         }
         dispatch_semaphore_signal(sem);
     }] resume];
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((timeoutSeconds + 0.3) * NSEC_PER_SEC)));
     [session invalidateAndCancel];
+    if (outVaultPath) *outVaultPath = reportedVault;
     return ok;
 }
 
-- (BOOL)waitUntilServerReady:(NSTimeInterval)timeoutSeconds {
+- (BOOL)waitUntilServerReady:(NSTimeInterval)timeoutSeconds forTask:(NSTask * _Nullable)task {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeoutSeconds];
     while ([[NSDate date] compare:deadline] == NSOrderedAscending) {
-        if ([self pingServerOnceWithTimeout:0.4]) {
+        if ([self pingServerOnceWithTimeout:0.4 outVaultPath:nil]) {
             return YES;
+        }
+        if (task && !task.isRunning) {
+            return NO;
         }
         [NSThread sleepForTimeInterval:0.15];
     }
@@ -181,10 +189,18 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
-        BOOL ready = [strongSelf pingServerOnceWithTimeout:0.35];
+        NSString *runningVault = nil;
+        BOOL ready = [strongSelf pingServerOnceWithTimeout:0.35 outVaultPath:&runningVault];
         NSString *errDetail = nil;
 
-        if (!ready) {
+        if (ready) {
+            // Reusing an existing :4325 sidecar: sync vault_path if it differs from activeVaultPath
+            NSString *normRunning = runningVault.stringByStandardizingPath ?: @"";
+            NSString *normActive = vaultPath.stringByStandardizingPath ?: @"";
+            if (![normRunning isEqualToString:normActive]) {
+                [strongSelf pushVaultConfigSync:vaultPath];
+            }
+        } else {
             if (!pythonBin) {
                 errDetail = @"Python 3 non trovato sul sistema (cercato in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, /usr/bin).";
             } else {
@@ -202,17 +218,38 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                 NSPipe *errPipe = [NSPipe pipe];
                 task.standardError = errPipe;
 
+                // Drain stderr asynchronously with a capped buffer to prevent pipe deadlocks
+                NSMutableData *errBuf = [NSMutableData data];
+                NSLock *errLock = [[NSLock alloc] init];
+                NSFileHandle *errRead = errPipe.fileHandleForReading;
+                errRead.readabilityHandler = ^(NSFileHandle *handle) {
+                    NSData *chunk = [handle availableData];
+                    if (chunk.length == 0) {
+                        handle.readabilityHandler = nil;
+                        return;
+                    }
+                    [errLock lock];
+                    if (errBuf.length < 16384) {
+                        [errBuf appendData:chunk];
+                    }
+                    [errLock unlock];
+                };
+
                 NSError *launchErr = nil;
                 if ([task launchAndReturnError:&launchErr]) {
                     strongSelf.serverTask = task;
                     strongSelf.ownedSidecar = YES;
-                    ready = [strongSelf waitUntilServerReady:10.0];
+                    ready = [strongSelf waitUntilServerReady:10.0 forTask:task];
                     if (!ready) {
-                        NSData *errData = [errPipe.fileHandleForReading availableData];
-                        NSString *errTxt = [[NSString alloc] initWithData:errData encoding:NSUTF8StringEncoding] ?: @"";
+                        [strongSelf stopOwnedSidecar];
+                        errRead.readabilityHandler = nil;
+                        [errLock lock];
+                        NSString *errTxt = [[NSString alloc] initWithData:errBuf encoding:NSUTF8StringEncoding] ?: @"";
+                        [errLock unlock];
                         errDetail = errTxt.length > 0 ? errTxt : @"Timeout avvio server locale su 127.0.0.1:4325.";
                     }
                 } else {
+                    errRead.readabilityHandler = nil;
                     errDetail = launchErr.localizedDescription ?: @"Errore avvio sidecar Python.";
                 }
             }
@@ -227,6 +264,24 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
             }
         });
     });
+}
+
+- (void)pushVaultConfigSync:(NSString *)vaultPath {
+    NSURL *cfgURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:@"/api/config/vault"]];
+    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 1.5;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:cfgURL];
+    req.HTTPMethod = @"POST";
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"vault_path": vaultPath} options:0 error:nil];
+
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    [[session dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        dispatch_semaphore_signal(sem);
+    }] resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)));
+    [session invalidateAndCancel];
 }
 
 - (void)pushVaultConfigToSidecar:(NSString *)vaultPath {
