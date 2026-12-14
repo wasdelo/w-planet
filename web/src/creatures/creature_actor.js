@@ -2,9 +2,11 @@ import * as THREE from "three";
 import {
   createDorsalFilamentsMaterial,
   createEldenShellMaterial,
+  createPhotorealEldenGlbMaterial,
   updateEldenMaterialUniforms,
 } from "../shaders/elden_materials.js";
 import { ConstellationRig } from "../constellation.js";
+import { prepareNormalizedGlbInstance } from "./glb_loader.js";
 import {
   buildCreatureBodyGeometry,
   buildDorsalCrestsGeometry,
@@ -175,6 +177,86 @@ export class CreatureActor {
     this._roarTimer = -1;
     this._roarDuration = 2.0;
     this.nodAmount = 0;
+
+    this.isGlbActive = false;
+    this.glbRoot = null;
+    this.glbMixer = null;
+    this.glbHasAnimation = false;
+    this.glbBaseSpineFrames = null;
+    this.glbMaterials = [];
+    this.glbSwimWaveAmp = 0;
+  }
+
+  applyGlbTemplate(gltf) {
+    if (!gltf || !gltf.scene) return;
+
+    // Clean up any previous GLB root if hot-swapping
+    if (this.glbRoot) {
+      this.bodyPivot.remove(this.glbRoot);
+      for (const m of this.glbMaterials) m.dispose();
+      this.glbMaterials = [];
+      this.glbRoot = null;
+    }
+
+    // Remove procedural shell meshes when upgrading to photorealistic GLB
+    if (this.bodyMesh) {
+      this.bodyPivot.remove(this.bodyMesh);
+      this.bodyMesh = null;
+    }
+    if (this.headGroup) {
+      this.bodyPivot.remove(this.headGroup);
+      this.headGroup = null;
+    }
+    if (this.spineDorsalMesh) {
+      this.bodyPivot.remove(this.spineDorsalMesh);
+      this.spineDorsalMesh = null;
+    }
+    if (this.appendagesGroup) {
+      this.bodyPivot.remove(this.appendagesGroup);
+      this.appendagesGroup = null;
+      this.limbRigs = [];
+    }
+
+    const prepared = prepareNormalizedGlbInstance(gltf, this.profile);
+    this.glbRoot = prepared.normGroup;
+    this.glbMixer = prepared.mixer;
+    this.glbHasAnimation = prepared.hasAnimation;
+    this.glbSwimWaveAmp = prepared.hasAnimation ? 0.0 : Math.min(0.11, (this.profile.swayAmp || 0.07) * 0.9);
+    this.glbBaseSpineFrames = prepared.medialSpine;
+    this.currentSpineFrames = prepared.medialSpine.map((f) => ({
+      ...f,
+      pos: f.pos.clone(),
+      tangent: f.tangent.clone(),
+      normal: f.normal.clone(),
+      binormal: f.binormal.clone(),
+    }));
+
+    this.hitMeshes = [];
+    this.glbMaterials = [];
+    for (const mesh of prepared.meshes) {
+      const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const eldenMat = createPhotorealEldenGlbMaterial(srcMat, this.data.bertin, {
+        swimWaveAmp: this.glbSwimWaveAmp,
+        bodyLen: this.profile.length,
+        gaitSpeed: this.profile.gaitSpeed,
+      });
+      mesh.material = eldenMat;
+      mesh.userData.creatureId = this.id;
+      mesh.frustumCulled = false;
+      this.glbMaterials.push(eldenMat);
+      this.hitMeshes.push(mesh);
+    }
+    this.bodyPivot.add(this.glbRoot);
+
+    // Anchor Bertin #7 dorsal light crests along the actual GLB spine
+    const { geo: newCrestGeo } = buildDorsalCrestsGeometry(this.glbBaseSpineFrames, this.crestAngleDeg);
+    this.dorsalCrestMesh.geometry.dispose();
+    this.dorsalCrestMesh.geometry = newCrestGeo;
+    this.ownedGeometries.push(newCrestGeo);
+
+    const headBase = interpolateSpineFrame(this.glbBaseSpineFrames, 0.10, _scratchFrame);
+    this.roarRingMesh.position.set(headBase.pos.x, headBase.pos.y, headBase.pos.z + 0.15);
+    this.isGlbActive = true;
   }
 
   triggerSilentRoar() {
@@ -185,6 +267,52 @@ export class CreatureActor {
   }
 
   updateAnimation(dt, elapsed, focusFade = 1.0, highlightedStarId = null) {
+    if (this.isGlbActive && this.glbBaseSpineFrames) {
+      if (this.glbMixer && this.glbHasAnimation) {
+        this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0));
+      }
+      const len = Math.max(0.5, this.profile.length);
+      for (let i = 0; i < this.glbBaseSpineFrames.length; i++) {
+        const base = this.glbBaseSpineFrames[i];
+        const curr = this.currentSpineFrames[i];
+        const spineFrac = Math.min(1, Math.max(0, 0.5 - base.pos.z / len));
+        const waveX =
+          this.glbSwimWaveAmp > 0.0005
+            ? Math.sin(elapsed * this.profile.gaitSpeed - spineFrac * 4.6) *
+              this.glbSwimWaveAmp *
+              (0.12 + 0.88 * spineFrac)
+            : 0;
+        const nodY = base.t < 0.28 ? -this.nodAmount * ((0.28 - base.t) / 0.28) * 0.22 : 0;
+        const breathY = this.glbSwimWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 : 0;
+        curr.pos.set(base.pos.x + waveX, base.pos.y + nodY + breathY, base.pos.z);
+        curr.tangent.copy(base.tangent);
+        curr.normal.copy(base.normal);
+        curr.binormal.copy(base.binormal);
+        curr.radius = base.radius;
+      }
+      deformSpineBoundGeometry(this.dorsalCrestMesh.geometry, this.currentSpineFrames);
+      const headFrame = interpolateSpineFrame(this.currentSpineFrames, 0.10, _scratchFrame);
+
+      if (this._roarTimer >= 0) {
+        this._roarTimer += dt;
+        const p = this._roarTimer / this._roarDuration;
+        if (p >= 1.0) {
+          this._roarTimer = -1;
+          this.roarRingMesh.visible = false;
+          this.roarMat.opacity = 0.0;
+        } else {
+          this.roarRingMesh.position.set(headFrame.pos.x, headFrame.pos.y, headFrame.pos.z + 0.15);
+          this.roarRingMesh.scale.setScalar(1.0 + p * 4.5);
+          this.roarMat.opacity = (1.0 - p) * 0.85;
+        }
+      }
+
+      updateEldenMaterialUniforms(this.glbMaterials, elapsed, focusFade);
+      updateEldenMaterialUniforms(this.crestMaterial, elapsed, focusFade);
+      this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
+      return;
+    }
+
     this.currentSpineFrames = computeSpineFrames(this.profile, elapsed, this.nodAmount, undefined, this.currentSpineFrames);
     updateLoftedPositions(this.bodyMesh.geometry, this.currentSpineFrames);
 
@@ -290,6 +418,9 @@ export class CreatureActor {
   dispose() {
     for (const geo of this.ownedGeometries) {
       geo.dispose();
+    }
+    for (const mat of this.glbMaterials) {
+      mat.dispose();
     }
     this.shellMaterial.dispose();
     this.crestMaterial.dispose();

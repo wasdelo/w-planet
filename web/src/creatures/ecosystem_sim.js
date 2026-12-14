@@ -24,8 +24,12 @@ function randomTangent(normal, seed) {
 }
 
 export class EcosystemSimulator {
-  constructor(planetContext) {
+  constructor(planetContext, glbRegistry = null) {
     this.planet = planetContext;
+    this.glbRegistry = glbRegistry;
+    this._unsubGlb = glbRegistry
+      ? glbRegistry.onModelReady((species, gltf) => this.applyGlbForSpecies(species, gltf))
+      : null;
     this.group = new THREE.Group();
     this.group.name = "ecosystem-creatures";
 
@@ -111,6 +115,10 @@ export class EcosystemSimulator {
         old.dispose();
       }
       const actor = new CreatureActor(cData);
+      const cachedGlb = this.glbRegistry?.getTemplate(cData.species);
+      if (cachedGlb) {
+        actor.applyGlbTemplate(cachedGlb);
+      }
       this.actors.set(cData.id, actor);
       this.group.add(actor.group);
 
@@ -144,6 +152,14 @@ export class EcosystemSimulator {
     const rotMat = new THREE.Matrix4().makeBasis(right, up, fwd);
     actor.group.position.copy(up).multiplyScalar(st.radius);
     actor.group.quaternion.setFromRotationMatrix(rotMat);
+  }
+
+  applyGlbForSpecies(species, gltf) {
+    for (const actor of this.actors.values()) {
+      if (actor.data.species === species) {
+        actor.applyGlbTemplate(gltf);
+      }
+    }
   }
 
   getActors() {
@@ -380,6 +396,10 @@ export class EcosystemSimulator {
   }
 
   dispose() {
+    if (this._unsubGlb) {
+      this._unsubGlb();
+      this._unsubGlb = null;
+    }
     for (const actor of this.actors.values()) actor.dispose();
     this.actors.clear();
     this.states.clear();

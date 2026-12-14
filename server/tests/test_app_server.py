@@ -135,6 +135,68 @@ class AppServerTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_models_discovery_priority_and_binary_streaming(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            vault_dir = tmp_path / "vault"
+            web_dir = tmp_path / "web"
+            bundled_models = web_dir / "assets" / "models"
+            desktop_models = tmp_path / "Dinosauri GLB"
+            bundled_models.mkdir(parents=True)
+            desktop_models.mkdir(parents=True)
+            (web_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+            _write_mini_vault(vault_dir)
+
+            bundled_trex = b"glTF\x02\x00\x00\x00\x0c\x00\x00\x00bundled-trex"
+            desktop_trex = b"glTF\x02\x00\x00\x00\x0c\x00\x00\x00desktop-trex"
+            desktop_mosa = b"glTF\x02\x00\x00\x00\x0c\x00\x00\x00desktop-mosa"
+            (bundled_models / "trex.glb").write_bytes(bundled_trex)
+            (desktop_models / "trex.glb").write_bytes(desktop_trex)
+            (desktop_models / "mosasaurus.glb").write_bytes(desktop_mosa)
+            # Invalid non-glTF file or unsupported species must be ignored
+            (desktop_models / "spinosaurus.glb").write_bytes(b"NOT_A_GLB")
+            (desktop_models / "unknown_beast.glb").write_bytes(b"glTF\x02\x00\x00\x00")
+
+            server, store = create_http_server(
+                "127.0.0.1",
+                0,
+                vault_dir,
+                web_dir,
+                watch_interval=0.5,
+                models_dir=desktop_models,
+            )
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                with _get(f"http://127.0.0.1:{port}/api/models") as r:
+                    self.assertEqual(r.status, 200)
+                    data = json.loads(r.read().decode("utf-8"))
+                    models = data["models"]
+                    self.assertIn("trex", models)
+                    self.assertIn("mosasaurus", models)
+                    self.assertNotIn("spinosaurus", models)
+                    self.assertNotIn("unknown_beast", models)
+
+                with _get(f"http://127.0.0.1:{port}{models['trex']}") as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("model/gltf-binary", r.headers.get("Content-Type", ""))
+                    # Desktop folder overrides bundled asset
+                    self.assertEqual(r.read(), desktop_trex)
+
+                with _get(f"http://127.0.0.1:{port}/api/models/mosasaurus.glb") as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.read(), desktop_mosa)
+
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/api/models/spinosaurus.glb")
+                self.assertEqual(conn.getresponse().status, 404)
+                conn.close()
+            finally:
+                store.stop()
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

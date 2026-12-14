@@ -30,6 +30,21 @@ for sub in controls postprocessing shaders utils lines; do
   fi
 done
 
+mkdir -p "$VENDOR_DIR/jsm/loaders" "$VENDOR_DIR/jsm/libs" "$VENDOR_DIR/draco"
+for f in GLTFLoader.js DRACOLoader.js; do
+  if [[ -f "$PKG/examples/jsm/loaders/$f" ]]; then
+    cp "$PKG/examples/jsm/loaders/$f" "$VENDOR_DIR/jsm/loaders/$f"
+  fi
+done
+if [[ -f "$PKG/examples/jsm/libs/meshopt_decoder.module.js" ]]; then
+  cp "$PKG/examples/jsm/libs/meshopt_decoder.module.js" "$VENDOR_DIR/jsm/libs/meshopt_decoder.module.js"
+fi
+for f in draco_decoder.js draco_decoder.wasm draco_wasm_wrapper.js; do
+  if [[ -f "$PKG/examples/jsm/libs/draco/gltf/$f" ]]; then
+    cp "$PKG/examples/jsm/libs/draco/gltf/$f" "$VENDOR_DIR/draco/$f"
+  fi
+done
+
 ln -sfn ../../web/vendor/three.module.min.js "$NODE_SHIM_DIR/three.module.min.js"
 ln -sfn ../../web/vendor/jsm "$NODE_SHIM_DIR/jsm"
 

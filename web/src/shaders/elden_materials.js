@@ -274,12 +274,142 @@ export function createAtmosphereMaterial() {
   });
 }
 
+export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, opts = {}) {
+  const baseHex = bertin?.color?.hex || "#38bdf8";
+  const rimHex = bertin?.color?.rim_hex || "#f5c85c";
+  const mastery = Number.isFinite(bertin?.value?.mastery_score) ? bertin.value.mastery_score : 0.6;
+  const grain = Number.isFinite(bertin?.grain?.internal_density) ? bertin.grain.internal_density : 0.45;
+
+  const isStandard = Boolean(sourceMat && (sourceMat.isMeshStandardMaterial || sourceMat.isMeshPhysicalMaterial));
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#ffffff"),
+    map: isStandard || sourceMat?.map ? sourceMat.map : null,
+    normalMap: sourceMat?.normalMap || null,
+    normalScale: sourceMat?.normalScale ? sourceMat.normalScale.clone() : new THREE.Vector2(1.15, 1.15),
+    roughnessMap: sourceMat?.roughnessMap || null,
+    aoMap: sourceMat?.aoMap || null,
+    vertexColors: Boolean(sourceMat?.vertexColors),
+    roughness: 0.24,
+    metalness: 0.08,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const eldenUniforms = {
+    uTime: { value: 0.0 },
+    uBaseColor: { value: new THREE.Color(baseHex) },
+    uRimColor: { value: new THREE.Color(rimHex) },
+    uMasteryValue: { value: mastery },
+    uGrainDensity: { value: grain },
+    uFocusFade: { value: 1.0 },
+    uSwimWaveAmp: { value: Number.isFinite(opts.swimWaveAmp) ? opts.swimWaveAmp : 0.0 },
+    uBodyLen: { value: Number.isFinite(opts.bodyLen) ? opts.bodyLen : 4.0 },
+    uGaitSpeed: { value: Number.isFinite(opts.gaitSpeed) ? opts.gaitSpeed : 2.2 },
+  };
+  mat.userData.eldenUniforms = eldenUniforms;
+  mat.customProgramCacheKey = () => "elden-photoreal-glb-v1";
+
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, eldenUniforms);
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        uniform float uTime;
+        uniform float uSwimWaveAmp;
+        uniform float uBodyLen;
+        uniform float uGaitSpeed;
+        varying vec3 vEldenLocalPos;
+        varying vec3 vEldenWorldPos;
+        `
+      )
+      .replace(
+        "#include <begin_vertex>",
+        /* glsl */ `
+        #include <begin_vertex>
+        vEldenLocalPos = transformed;
+        `
+      )
+      .replace(
+        "#include <project_vertex>",
+        /* glsl */ `
+        if (uSwimWaveAmp > 0.0005) {
+          float eldenSpineFrac = clamp(0.5 - transformed.z / max(0.5, uBodyLen), 0.0, 1.0);
+          float eldenSway = sin(uTime * uGaitSpeed - eldenSpineFrac * 4.6) * uSwimWaveAmp * (0.12 + 0.88 * eldenSpineFrac);
+          transformed.x += eldenSway;
+          transformed.y += sin(uTime * 1.6 + eldenSpineFrac * 2.0) * 0.018;
+        }
+        #include <project_vertex>
+        vEldenWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        uniform float uTime;
+        uniform vec3 uBaseColor;
+        uniform vec3 uRimColor;
+        uniform float uMasteryValue;
+        uniform float uGrainDensity;
+        uniform float uFocusFade;
+        varying vec3 vEldenLocalPos;
+        varying vec3 vEldenWorldPos;
+        ${NOISE_GLSL}
+        `
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        /* glsl */ `
+        float eldenNdotV = abs(dot(normalize(normal), normalize(vViewPosition)));
+        float eldenFresnel = pow(1.0 - clamp(eldenNdotV, 0.0, 1.0), 2.15);
+        float eldenMicroEdge = pow(1.0 - clamp(eldenNdotV, 0.0, 1.0), 4.8);
+
+        // Preserve photorealistic scales, folds, teeth, and eyes as crystal micro-relief without opaque mud
+        float eldenSkinLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        float eldenSkinContrast = smoothstep(0.08, 0.92, eldenSkinLuma);
+
+        float eldenGrainScale = mix(1.4, 5.2, clamp(uGrainDensity, 0.0, 1.0));
+        vec3 eldenFlowPos = vEldenLocalPos * eldenGrainScale + vec3(uTime * 0.14, -uTime * 0.11, uTime * 0.09);
+        float eldenNebula = fbm3D(eldenFlowPos);
+        float eldenVeins = smoothstep(0.56 - uGrainDensity * 0.16, 0.78, eldenNebula);
+
+        float eldenRadiance = mix(0.48, 1.38, clamp(uMasteryValue, 0.0, 1.0));
+        vec3 eldenAbyssCore = mix(vec3(0.02, 0.04, 0.09), uBaseColor * 0.42, 0.34 + eldenNebula * 0.42);
+        vec3 eldenLitRelief = outgoingLight * mix(vec3(0.65), uBaseColor, 0.62);
+        vec3 eldenGoldIridescent = mix(uRimColor, vec3(1.0, 0.85, 0.45), 0.45 + 0.25 * sin(uTime * 0.7 + vEldenLocalPos.x * 2.0));
+
+        vec3 eldenCol = eldenAbyssCore * eldenRadiance;
+        eldenCol += eldenLitRelief * (0.55 + 0.65 * eldenRadiance);
+        eldenCol += uBaseColor * eldenVeins * (0.40 + 0.55 * uGrainDensity) * eldenRadiance;
+        eldenCol += eldenGoldIridescent * (eldenFresnel * 0.90 + eldenMicroEdge * 0.68) * (0.85 + 0.75 * uMasteryValue);
+
+        float eldenAlpha = clamp((0.12 + 0.16 * eldenNebula + 0.14 * eldenSkinContrast + 0.46 * eldenFresnel + 0.24 * eldenMicroEdge) * uFocusFade, 0.03, 0.88);
+        gl_FragColor = vec4(eldenCol, eldenAlpha);
+        `
+      );
+  };
+
+  return mat;
+}
+
 export function updateEldenMaterialUniforms(material, time, focusFade = undefined) {
-  if (!material || !material.uniforms) return;
-  if (material.uniforms.uTime) {
-    material.uniforms.uTime.value = time;
+  if (!material) return;
+  if (Array.isArray(material)) {
+    for (const m of material) updateEldenMaterialUniforms(m, time, focusFade);
+    return;
   }
-  if (focusFade !== undefined && material.uniforms.uFocusFade) {
-    material.uniforms.uFocusFade.value = focusFade;
+  const uniforms = material.uniforms || material.userData?.eldenUniforms;
+  if (!uniforms) return;
+  if (uniforms.uTime) {
+    uniforms.uTime.value = time;
+  }
+  if (focusFade !== undefined && uniforms.uFocusFade) {
+    uniforms.uFocusFade.value = focusFade;
   }
 }

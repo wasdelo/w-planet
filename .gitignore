@@ -6,3 +6,4 @@ macos-app/build/
 node_modules/
 .pytest_cache/
 .runtime/
+web/assets/models/*.glb

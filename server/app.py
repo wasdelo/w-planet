@@ -27,7 +27,50 @@ MIME_OVERRIDES = {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".glb": "model/gltf-binary",
+    ".wasm": "application/wasm",
 }
+
+ALLOWED_SPECIES = (
+    "trex",
+    "spinosaurus",
+    "velociraptor",
+    "brachiosaurus",
+    "triceratops",
+    "stegosaurus",
+    "mosasaurus",
+    "plesiosaurus",
+    "ichthyosaurus",
+    "pteranodon",
+    "quetzalcoatlus",
+)
+
+
+def _is_valid_glb(path: Path) -> bool:
+    try:
+        if not path.is_file():
+            return False
+        with path.open("rb") as fh:
+            return fh.read(4) == b"glTF"
+    except (OSError, PermissionError):
+        return False
+
+
+def _discover_models(search_dirs: list[Path]) -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    for directory in search_dirs:
+        try:
+            if not directory.is_dir():
+                continue
+        except (OSError, PermissionError):
+            continue
+        for sp in ALLOWED_SPECIES:
+            if sp in found:
+                continue
+            cand = directory / f"{sp}.glb"
+            if _is_valid_glb(cand):
+                found[sp] = cand
+    return found
 
 
 class PlanetStateStore:
@@ -155,7 +198,12 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
-def _make_handler(store: PlanetStateStore, web_dir: Path, port_ref: list[int]) -> type[BaseHTTPRequestHandler]:
+def _make_handler(
+    store: PlanetStateStore,
+    web_dir: Path,
+    port_ref: list[int],
+    model_dirs: list[Path],
+) -> type[BaseHTTPRequestHandler]:
     web_root = web_dir.resolve()
 
     class PrimordialHandler(BaseHTTPRequestHandler):
@@ -210,6 +258,38 @@ def _make_handler(store: PlanetStateStore, web_dir: Path, port_ref: list[int]) -
                 qs = parse_qs(parsed.query)
                 inc = qs.get("include_noise", ["0"])[0] in ("1", "true", "yes")
                 self._send_json(store.get_payload(include_noise=inc))
+                return
+
+            if path == "/api/models":
+                discovered = _discover_models(model_dirs)
+                urls: dict[str, str] = {}
+                for sp, fpath in discovered.items():
+                    try:
+                        mtime = int(fpath.stat().st_mtime)
+                    except (OSError, PermissionError):
+                        mtime = 0
+                    urls[sp] = f"/api/models/{sp}.glb?m={mtime}"
+                self._send_json({"models": urls})
+                return
+
+            if path.startswith("/api/models/") and path.endswith(".glb"):
+                sp = path[len("/api/models/") : -4]
+                if sp in ALLOWED_SPECIES:
+                    discovered = _discover_models(model_dirs)
+                    fpath = discovered.get(sp)
+                    if fpath is not None:
+                        try:
+                            data = fpath.read_bytes()
+                            self.send_response(HTTPStatus.OK)
+                            self.send_header("Content-Type", "model/gltf-binary")
+                            self.send_header("Content-Length", str(len(data)))
+                            self.send_header("Cache-Control", "no-cache")
+                            self.end_headers()
+                            self.wfile.write(data)
+                            return
+                        except (OSError, PermissionError):
+                            pass
+                self.send_error(HTTPStatus.NOT_FOUND)
                 return
 
             if path == "/api/events":
@@ -272,11 +352,14 @@ def create_http_server(
     vault_path: Path,
     web_dir: Path,
     watch_interval: float = 2.5,
+    models_dir: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, PlanetStateStore]:
     """Create the sidecar HTTP/SSE server and start its background vault watcher."""
     store = PlanetStateStore(vault_path=vault_path, watch_interval=watch_interval)
     port_ref = [port]
-    handler_cls = _make_handler(store, web_dir, port_ref)
+    override_dir = models_dir if models_dir is not None else Path.home() / "Desktop" / "Dinosauri GLB"
+    bundled_dir = web_dir / "assets" / "models"
+    handler_cls = _make_handler(store, web_dir, port_ref, [override_dir, bundled_dir])
     server = _ReusableThreadingHTTPServer((host, port), handler_cls)
     port_ref[0] = server.server_address[1]
     store.start_watcher()
@@ -295,6 +378,10 @@ def main(argv: list[str] | None = None) -> int:
         "--web-dir",
         default=str(Path(__file__).resolve().parent.parent / "web"),
     )
+    parser.add_argument(
+        "--models-dir",
+        default=os.environ.get("PRIMORDIAL_MODELS_DIR", str(Path.home() / "Desktop" / "Dinosauri GLB")),
+    )
     args = parser.parse_args(argv)
 
     server, store = create_http_server(
@@ -302,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         vault_path=Path(args.vault),
         web_dir=Path(args.web_dir),
+        models_dir=Path(args.models_dir),
     )
 
     def _shutdown_handler(_signum: int, _frame: Any) -> None:

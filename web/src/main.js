@@ -6,6 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ContemplativeCameraController, initHudController } from "./camera_hud.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
+import { GlbModelRegistry } from "./creatures/glb_loader.js";
 import { PLANET_RADIUS, createPrimordialPlanet } from "./planet.js";
 
 const canvas = document.getElementById("planet-canvas");
@@ -55,7 +56,8 @@ composer.addPass(new OutputPass());
 const planet = createPrimordialPlanet([]);
 scene.add(planet.group);
 
-const simulator = new EcosystemSimulator(planet);
+const glbRegistry = new GlbModelRegistry();
+const simulator = new EcosystemSimulator(planet, glbRegistry);
 scene.add(simulator.group);
 
 const cameraCtrl = new ContemplativeCameraController();
@@ -109,6 +111,7 @@ function connectEvents() {
   const evtSrc = new EventSource("/api/events");
   evtSrc.addEventListener("planet_updated", () => {
     fetchPlanet();
+    glbRegistry.refreshAvailableModels();
   });
   evtSrc.onerror = () => {
     // Browser automatically retries SSE connections; keep silent during reloads
@@ -156,5 +159,6 @@ function animate() {
 controls.minDistance = Math.max(2.2, PLANET_RADIUS * 0.08);
 
 fetchPlanet();
+glbRegistry.refreshAvailableModels();
 connectEvents();
 animate();
