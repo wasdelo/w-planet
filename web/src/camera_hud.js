@@ -23,6 +23,12 @@ export class ContemplativeCameraController {
     this._autoImmersionLatched = false;
     this._prevAnchor = new THREE.Vector3();
     this._hasPrevAnchor = false;
+    this._localOffsetDir = new THREE.Vector3(0.95, 0.30, 0.0).normalize();
+    this._followDistance = 16.0;
+    this._companionDistance = 16.0;
+    this._hasLateralFollow = false;
+    this._userInteracting = false;
+    this._wheelCooldown = 0;
   }
 
   selectCreature(creatureId) {
@@ -32,6 +38,8 @@ export class ContemplativeCameraController {
     this.targetShellFade = 1.0;
     this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
+    this._userInteracting = false;
+    this._wheelCooldown = 0;
   }
 
   selectStar(creatureId, starId) {
@@ -41,6 +49,9 @@ export class ContemplativeCameraController {
     this.targetShellFade = 0.18;
     this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
+    this._hasLateralFollow = false;
+    this._userInteracting = false;
+    this._wheelCooldown = 0;
   }
 
   setZoomDistance(dist) {
@@ -65,6 +76,9 @@ export class ContemplativeCameraController {
       this.selectedStarId = null;
       this.targetShellFade = 1.0;
       this._autoImmersionLatched = true;
+      if (this._hasLateralFollow) {
+        this._followDistance = Math.max(this._followDistance, this._companionDistance || 16.0);
+      }
     } else if (this.mode === "COMPANION") {
       this.resetOrbit();
     }
@@ -77,6 +91,36 @@ export class ContemplativeCameraController {
     this.targetShellFade = 1.0;
     this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
+    this._hasLateralFollow = false;
+    this._userInteracting = false;
+    this._wheelCooldown = 0;
+  }
+
+  computeCompanionDistance(actor) {
+    const scale = actor?.scaleFactor ?? actor?.data?.bertin?.size?.scale_factor ?? 1.0;
+    return 15.5 * (0.8 + 0.25 * scale);
+  }
+
+  beginUserInteraction() {
+    this._userInteracting = true;
+  }
+
+  endUserInteraction(camera, controls, actor) {
+    if (!this._userInteracting) return;
+    this._userInteracting = false;
+    if (this.mode === "COMPANION" && this._hasLateralFollow && actor?.group?.quaternion) {
+      const worldOffset = camera.position.clone().sub(controls.target);
+      const len = worldOffset.length();
+      if (len > 1e-4) {
+        this._followDistance = THREE.MathUtils.clamp(len, 2.4, 48.0);
+        const invQuat = actor.group.quaternion.clone().invert();
+        this._localOffsetDir = worldOffset.normalize().applyQuaternion(invQuat).normalize();
+      }
+    }
+  }
+
+  notifyUserWheel() {
+    this._wheelCooldown = 0.35;
   }
 
   preserveSelectionOnHotSwap(newPayload) {
@@ -95,19 +139,37 @@ export class ContemplativeCameraController {
     }
   }
 
-  focusOnActor(camera, controls, actor, desiredDistance = 9.5) {
+  focusOnActor(camera, controls, actor, desiredDistance = null) {
     if (!actor) return;
+    const dist = desiredDistance ?? this.computeCompanionDistance(actor);
     const targetPos = actor.group.position.clone();
-    const outDir = targetPos.clone().normalize();
-    const side = new THREE.Vector3().crossVectors(outDir, new THREE.Vector3(0, 1, 0));
-    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-    side.normalize();
-    const camGoal = targetPos
-      .clone()
-      .addScaledVector(outDir, desiredDistance * 0.55)
-      .addScaledVector(side, desiredDistance * 0.72);
-    controls.target.copy(targetPos);
-    camera.position.copy(camGoal);
+
+    if (actor.group.quaternion) {
+      const q = actor.group.quaternion;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
+      const sideSign = camera.position.clone().sub(targetPos).dot(right) < 0 ? -1 : 1;
+      this._localOffsetDir.set(sideSign * 0.95, 0.30, 0.0).normalize();
+      const worldOffset = this._localOffsetDir.clone().applyQuaternion(q).multiplyScalar(dist);
+      this._companionDistance = this.computeCompanionDistance(actor);
+      this._followDistance = dist;
+      this._hasLateralFollow = this.mode === "COMPANION";
+      this._userInteracting = false;
+      this._wheelCooldown = 0;
+      controls.target.copy(targetPos);
+      camera.position.copy(targetPos).add(worldOffset);
+    } else {
+      const outDir = targetPos.clone().normalize();
+      const side = new THREE.Vector3().crossVectors(outDir, new THREE.Vector3(0, 1, 0));
+      if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+      side.normalize();
+      const camGoal = targetPos
+        .clone()
+        .addScaledVector(outDir, dist * 0.55)
+        .addScaledVector(side, dist * 0.72);
+      controls.target.copy(targetPos);
+      camera.position.copy(camGoal);
+    }
+
     this._prevAnchor.copy(targetPos);
     this._hasPrevAnchor = true;
   }
@@ -137,7 +199,28 @@ export class ContemplativeCameraController {
       camera.position.add(delta);
       controls.target.add(delta);
     }
-    controls.target.lerp(anchor, Math.min(1, dt * 6.0));
+
+    if (
+      this.mode === "COMPANION" &&
+      this._hasLateralFollow &&
+      actor.group.quaternion &&
+      !this._userInteracting
+    ) {
+      if (this._wheelCooldown > 0) {
+        this._wheelCooldown = Math.max(0, this._wheelCooldown - dt);
+        this._followDistance = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target), 2.4, 48.0);
+      }
+      const desiredOffset = this._localOffsetDir
+        .clone()
+        .applyQuaternion(actor.group.quaternion)
+        .multiplyScalar(this._followDistance);
+      const desiredCamPos = anchor.clone().add(desiredOffset);
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.0));
+      controls.target.lerp(anchor, Math.min(1, dt * 8.0));
+    } else {
+      controls.target.lerp(anchor, Math.min(1, dt * 6.0));
+    }
+
     this._prevAnchor.copy(anchor);
     this._hasPrevAnchor = true;
 
@@ -431,6 +514,21 @@ export function initHudController({
 
   // Pointer & keyboard handlers
   const canvas = renderer.domElement;
+  controls.addEventListener?.("start", () => {
+    cameraCtrl.beginUserInteraction();
+  });
+  controls.addEventListener?.("end", () => {
+    const act = cameraCtrl.selectedCreatureId ? simulator.getActor(cameraCtrl.selectedCreatureId) : null;
+    cameraCtrl.endUserInteraction(camera, controls, act);
+  });
+  canvas.addEventListener(
+    "wheel",
+    () => {
+      cameraCtrl.notifyUserWheel();
+    },
+    { passive: true }
+  );
+
   canvas.addEventListener("pointerdown", (ev) => {
     pointerDownPos = { x: ev.clientX, y: ev.clientY };
   });
@@ -508,7 +606,7 @@ export function initHudController({
       const cid = creatureHits[0].object.userData.creatureId;
       cameraCtrl.selectCreature(cid);
       const act = simulator.getActor(cid);
-      if (act) cameraCtrl.focusOnActor(camera, controls, act, 9.2);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act);
       renderCard();
       return;
     }

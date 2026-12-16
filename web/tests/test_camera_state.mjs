@@ -112,3 +112,63 @@ test("stepBack from close constellation does not snap back on updateThreeCamera"
   cam.updateThreeCamera(camera, controls, mockSim, 0.016);
   assert.equal(cam.mode, "CONSTELLATION");
 });
+
+test("focusOnActor frames dinosaur laterally at increased distance and follows rotation", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController } = await import("../src/camera_hud.js");
+  const cam = new ContemplativeCameraController();
+
+  const makeBasisQuat = (upDir, fwdDir) => {
+    const up = upDir.clone().normalize();
+    const fwd = fwdDir.clone().addScaledVector(up, -fwdDir.dot(up)).normalize();
+    const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
+  };
+
+  const mockActor = {
+    scaleFactor: 1.0,
+    group: {
+      position: new THREE.Vector3(0, 29, 0),
+      quaternion: makeBasisQuat(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)),
+    },
+    constellation: { getStarWorldPosition: () => false },
+  };
+  const mockSim = { getActor: () => mockActor };
+
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+  camera.position.set(10, 40, 25);
+  const controls = { target: new THREE.Vector3(0, 0, 0) };
+
+  cam.selectCreature("c1");
+  cam.focusOnActor(camera, controls, mockActor);
+
+  const initialOffset = camera.position.clone().sub(controls.target);
+  const initialDist = initialOffset.length();
+  assert.ok(initialDist >= 14.0, `Expected lateral companion distance >= 14, got ${initialDist}`);
+
+  const initialDir = initialOffset.clone().normalize();
+  const initialFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(mockActor.group.quaternion);
+  const initialRight = new THREE.Vector3(1, 0, 0).applyQuaternion(mockActor.group.quaternion);
+  assert.ok(Math.abs(initialDir.dot(initialFwd)) < 0.05, "Initial framing must be lateral (orthogonal to forward)");
+  assert.ok(Math.abs(initialDir.dot(initialRight)) > 0.9, "Initial framing must align with actor lateral axis");
+
+  // Rotate and move dinosaur along planet surface (e.g. heading east along +X, up tilted)
+  const newUp = new THREE.Vector3(0.45, 0.89, 0).normalize();
+  const newFwd = new THREE.Vector3(0.89, -0.45, 0).normalize();
+  mockActor.group.position.copy(newUp).multiplyScalar(29);
+  mockActor.group.quaternion.copy(makeBasisQuat(newUp, newFwd));
+
+  for (let i = 0; i < 60; i++) {
+    cam.updateThreeCamera(camera, controls, mockSim, 0.05);
+  }
+
+  const followedOffset = camera.position.clone().sub(controls.target);
+  const followedDist = followedOffset.length();
+  const followedDir = followedOffset.clone().normalize();
+  const movedFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(mockActor.group.quaternion);
+  const movedRight = new THREE.Vector3(1, 0, 0).applyQuaternion(mockActor.group.quaternion);
+
+  assert.ok(Math.abs(followedDist - initialDist) < 0.5, `Expected preserved distance ~${initialDist}, got ${followedDist}`);
+  assert.ok(Math.abs(followedDir.dot(movedFwd)) < 0.08, "Followed camera must stay lateral as dinosaur turns");
+  assert.ok(Math.abs(followedDir.dot(movedRight)) > 0.88, "Followed camera must stay aligned with actor lateral flank");
+});
