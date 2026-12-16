@@ -15,35 +15,60 @@ export const TERRAIN_AMP = 2.8;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 
-// 3-continent layout: A & B connected by a narrow sinuous strait, C as a large isolated island
-export const CONTINENT_A_CENTER = new THREE.Vector3(-0.56, 0.24, 0.79).normalize();
-export const CONTINENT_B_CENTER = new THREE.Vector3(0.66, -0.14, 0.74).normalize();
-export const STRAIT_MIDPOINT = new THREE.Vector3(0.08, 0.06, 0.995).normalize();
-export const ISLAND_C_CENTER = new THREE.Vector3(-0.10, -0.16, -0.98).normalize();
+// 3-continent layout: North/South America-style A & B connected by a curved isthmus (+Z), C as a large irregular island (-Z)
+export const CONTINENT_A_CENTER = new THREE.Vector3(-0.34, 0.44, 0.83).normalize();
+export const CONTINENT_B_CENTER = new THREE.Vector3(0.26, -0.34, 0.90).normalize();
+export const STRAIT_MIDPOINT = new THREE.Vector3(-0.04, 0.03, 0.998).normalize();
+export const ISLAND_C_CENTER = new THREE.Vector3(-0.10, -0.08, -0.99).normalize();
 
-const STRAIT_P1 = new THREE.Vector3(-0.22, 0.14, 0.965).normalize();
-const STRAIT_P2 = new THREE.Vector3(0.36, -0.04, 0.932).normalize();
-const STRAIT_AB_X = STRAIT_P2.x - STRAIT_P1.x;
-const STRAIT_AB_Y = STRAIT_P2.y - STRAIT_P1.y;
-const STRAIT_AB_Z = STRAIT_P2.z - STRAIT_P1.z;
-const STRAIT_AB_LEN2 = STRAIT_AB_X * STRAIT_AB_X + STRAIT_AB_Y * STRAIT_AB_Y + STRAIT_AB_Z * STRAIT_AB_Z;
+const STRAIT_P1 = new THREE.Vector3(-0.21, 0.19, 0.96).normalize();
+const STRAIT_P2 = new THREE.Vector3(0.14, -0.14, 0.98).normalize();
 
-function _straitAngle(vx, vy, vz) {
-  const tRaw =
-    ((vx - STRAIT_P1.x) * STRAIT_AB_X +
-      (vy - STRAIT_P1.y) * STRAIT_AB_Y +
-      (vz - STRAIT_P1.z) * STRAIT_AB_Z) /
-    STRAIT_AB_LEN2;
+// Multi-lobe non-spherical continental anchors
+const NA_NORTH = new THREE.Vector3(-0.34, 0.56, 0.75).normalize();
+const NA_WEST = new THREE.Vector3(-0.60, 0.34, 0.72).normalize();
+const NA_EAST = new THREE.Vector3(-0.02, 0.45, 0.89).normalize();
+const NA_NECK = new THREE.Vector3(-0.22, 0.22, 0.95).normalize();
+const NA_GULF = new THREE.Vector3(0.06, 0.20, 0.978).normalize();
+
+const SA_NORTH = new THREE.Vector3(0.24, -0.21, 0.95).normalize();
+const SA_EAST = new THREE.Vector3(0.47, -0.34, 0.81).normalize();
+const SA_WEST = new THREE.Vector3(0.08, -0.36, 0.93).normalize();
+const SA_SOUTH = new THREE.Vector3(0.19, -0.58, 0.79).normalize();
+const SA_BAY = new THREE.Vector3(-0.12, -0.48, 0.87).normalize();
+
+const IC_WEST = new THREE.Vector3(-0.26, -0.06, -0.96).normalize();
+const IC_NE = new THREE.Vector3(0.12, 0.16, -0.98).normalize();
+const IC_SOUTH = new THREE.Vector3(-0.08, -0.32, -0.94).normalize();
+const IC_BAY = new THREE.Vector3(0.24, -0.18, -0.95).normalize();
+
+function _lobe(ux, uy, uz, c, dMin, dMax) {
+  return THREE.MathUtils.smoothstep(ux * c.x + uy * c.y + uz * c.z, dMin, dMax);
+}
+
+function _segmentAngle(vx, vy, vz, p1, p2) {
+  const abx = p2.x - p1.x;
+  const aby = p2.y - p1.y;
+  const abz = p2.z - p1.z;
+  const len2 = abx * abx + aby * aby + abz * abz;
+  const tRaw = ((vx - p1.x) * abx + (vy - p1.y) * aby + (vz - p1.z) * abz) / len2;
   const t = tRaw < 0 ? 0 : tRaw > 1 ? 1 : tRaw;
-  let cx = STRAIT_P1.x + STRAIT_AB_X * t;
-  let cy = STRAIT_P1.y + STRAIT_AB_Y * t;
-  let cz = STRAIT_P1.z + STRAIT_AB_Z * t;
+  let cx = p1.x + abx * t;
+  let cy = p1.y + aby * t;
+  let cz = p1.z + abz * t;
   const invL = 1.0 / Math.hypot(cx, cy, cz);
   cx *= invL;
   cy *= invL;
   cz *= invL;
   const dot = Math.max(-1.0, Math.min(1.0, vx * cx + vy * cy + vz * cz));
   return Math.acos(dot);
+}
+
+function _straitAngle(vx, vy, vz) {
+  return Math.min(
+    _segmentAngle(vx, vy, vz, STRAIT_P1, STRAIT_MIDPOINT),
+    _segmentAngle(vx, vy, vz, STRAIT_MIDPOINT, STRAIT_P2)
+  );
 }
 
 export function sampleBeachProfile(unitDir) {
@@ -64,28 +89,54 @@ function _smax(a, b, k = 0.08) {
 }
 
 function _sampleTerrainHeightXYZ(x, y, z) {
-  // Gentle isotropic 3D domain warp for natural organic peninsulas and bays (zero polar distortion)
-  const wx = x + 0.085 * Math.sin(y * 4.2 + z * 3.7) * Math.cos(x * 3.1 - y * 2.4);
-  const wy = y + 0.085 * Math.sin(z * 4.0 - x * 3.5) * Math.cos(y * 3.3 + z * 2.1);
-  const wz = z + 0.085 * Math.sin(x * 4.4 + y * 3.3) * Math.cos(z * 2.9 - x * 2.6);
+  // Two-octave isotropic 3D domain warp for natural irregular peninsulas, gulfs, and capes
+  const wx =
+    x +
+    0.13 * Math.sin(y * 3.8 + z * 3.4) * Math.cos(x * 2.9 - y * 2.2) +
+    0.055 * Math.sin(z * 7.6 - y * 6.9 + x * 5.2);
+  const wy =
+    y +
+    0.13 * Math.sin(z * 3.7 - x * 3.2) * Math.cos(y * 3.1 + z * 2.0) +
+    0.055 * Math.sin(x * 7.4 + z * 6.5 - y * 5.6);
+  const wz =
+    z +
+    0.13 * Math.sin(x * 4.0 + y * 3.1) * Math.cos(z * 2.7 - x * 2.4) +
+    0.055 * Math.sin(y * 7.2 - x * 6.7 + z * 5.4);
   const wInv = 1.0 / Math.hypot(wx, wy, wz);
   const ux = wx * wInv;
   const uy = wy * wInv;
   const uz = wz * wInv;
 
-  const dotA = ux * CONTINENT_A_CENTER.x + uy * CONTINENT_A_CENTER.y + uz * CONTINENT_A_CENTER.z;
-  const dotB = ux * CONTINENT_B_CENTER.x + uy * CONTINENT_B_CENTER.y + uz * CONTINENT_B_CENTER.z;
-  const dotC = ux * ISLAND_C_CENTER.x + uy * ISLAND_C_CENTER.y + uz * ISLAND_C_CENTER.z;
+  // Continent A (North America-style multi-lobe + eastern gulf carve)
+  const naLobes = _smax(
+    _smax(_lobe(ux, uy, uz, NA_NORTH, 0.78, 0.91), _lobe(ux, uy, uz, NA_WEST, 0.82, 0.93), 0.08),
+    _smax(_lobe(ux, uy, uz, NA_EAST, 0.84, 0.94), _lobe(ux, uy, uz, NA_NECK, 0.88, 0.96), 0.08),
+    0.08
+  );
+  const maskA = Math.max(0.0, naLobes - _lobe(ux, uy, uz, NA_GULF, 0.93, 0.985) * 0.55);
 
-  const maskA = THREE.MathUtils.smoothstep(dotA, 0.66, 0.79);
-  const maskB = THREE.MathUtils.smoothstep(dotB, 0.69, 0.81);
-  const maskC = THREE.MathUtils.smoothstep(dotC, 0.67, 0.81);
+  // Continent B (South America-style broad northern shoulder tapering south + SW bay carve)
+  const saLobes = _smax(
+    _smax(_lobe(ux, uy, uz, SA_NORTH, 0.82, 0.93), _lobe(ux, uy, uz, SA_EAST, 0.81, 0.92), 0.08),
+    _smax(_lobe(ux, uy, uz, SA_WEST, 0.86, 0.95), _lobe(ux, uy, uz, SA_SOUTH, 0.87, 0.96), 0.08),
+    0.08
+  );
+  const maskB = Math.max(0.0, saLobes - _lobe(ux, uy, uz, SA_BAY, 0.93, 0.985) * 0.42);
 
+  // Island C (Large elongated irregular isolated island on -Z + eastern bay carve)
+  const icLobes = _smax(
+    _smax(_lobe(ux, uy, uz, IC_WEST, 0.81, 0.92), _lobe(ux, uy, uz, IC_NE, 0.83, 0.93), 0.08),
+    _lobe(ux, uy, uz, IC_SOUTH, 0.85, 0.95),
+    0.08
+  );
+  const maskC = Math.max(0.0, icLobes - _lobe(ux, uy, uz, IC_BAY, 0.92, 0.98) * 0.48);
+
+  // Slender curved Central America-style isthmus connecting A and B
   const straitAng = _straitAngle(ux, uy, uz);
-  const maskStrait = (1.0 - THREE.MathUtils.smoothstep(straitAng, 0.06, 0.165)) * 0.66;
+  const maskStrait = (1.0 - THREE.MathUtils.smoothstep(straitAng, 0.038, 0.115)) * 0.62;
 
-  // Smooth-max blending eliminates sharp V-creases at continent/strait junctions
-  const landMask = _smax(_smax(maskA, maskB, 0.075), _smax(maskC, maskStrait, 0.075), 0.075);
+  // Smooth-max blending eliminates sharp V-creases at continent/isthmus junctions
+  const landMask = _smax(_smax(maskA, maskB, 0.06), _smax(maskC, maskStrait, 0.06), 0.06);
 
   // Isotropic 3D rocky relief & fine natural micro-undulations (no sharp abs kinks)
   const n1 = Math.sin(x * 5.4 + y * 4.8) * Math.cos(z * 5.1 - x * 3.7);
