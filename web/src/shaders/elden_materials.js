@@ -307,10 +307,13 @@ export function createOceanMaterial() {
       uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
     },
     vertexShader: /* glsl */ `
+      attribute float aDepth;
+      varying float vDepth;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
       void main() {
+        vDepth = aDepth;
         vLocalPos = position;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
@@ -321,6 +324,7 @@ export function createOceanMaterial() {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uSunDir;
+      varying float vDepth;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
@@ -335,18 +339,22 @@ export function createOceanMaterial() {
         float ripples = fbm3D(vLocalPos * 0.24 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05));
         float sunLight = smoothstep(-0.35, 0.75, dot(nWorld, sunDir));
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(0.0, dot(nWorld, halfVec)), 36.0) * 0.28 * sunLight;
+        float spec = pow(max(0.0, dot(nWorld, halfVec)), 36.0) * 0.24 * sunLight;
 
-        vec3 deepWater = vec3(0.012, 0.055, 0.19);
-        vec3 sunlitSea = vec3(0.035, 0.14, 0.38);
-        vec3 skyRim = vec3(0.14, 0.34, 0.66);
-        vec3 baseBlue = mix(deepWater, sunlitSea, 0.35 + 0.65 * sunLight);
-        vec3 col = mix(baseBlue, skyRim, fresnel * 0.52 + smoothstep(0.54, 0.86, ripples) * 0.10);
-        col *= (0.58 + 0.52 * sunLight);
-        col += vec3(0.75, 0.88, 1.0) * spec;
+        float shallowMask = 1.0 - smoothstep(0.02, 0.22, vDepth);
+        vec3 abyssWater = vec3(0.004, 0.018, 0.072);
+        vec3 sunlitDeep = vec3(0.012, 0.052, 0.165);
+        vec3 shallowCoast = vec3(0.028, 0.105, 0.265);
+        vec3 skyRim = vec3(0.08, 0.22, 0.46);
 
-        // Translucent deep dark-blue surface so marine Elden-Beast dinosaurs remain clearly visible beneath
-        float alpha = clamp(0.52 + fresnel * 0.28 + ripples * 0.04, 0.52, 0.82);
+        vec3 baseBlue = mix(mix(abyssWater, sunlitDeep, 0.30 + 0.70 * sunLight), shallowCoast, shallowMask * 0.75);
+        vec3 col = mix(baseBlue, skyRim, fresnel * 0.45 + smoothstep(0.54, 0.86, ripples) * 0.08);
+        col *= (0.58 + 0.50 * sunLight);
+        col += vec3(0.68, 0.82, 1.0) * spec;
+
+        // Visible seabed crust ONLY near coastlines; deep open ocean is dark and opaque
+        float depthAlpha = mix(0.95, 0.44, shallowMask);
+        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02, 0.42, 0.98);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -382,10 +390,10 @@ export function createAtmosphereMaterial() {
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float fresnel = pow(1.0 - clamp(dot(nWorld, viewDir), 0.0, 1.0), 2.8);
         float sunMix = smoothstep(-0.35, 0.65, dot(nWorld, normalize(uSunDir)));
-        vec3 dayAir = vec3(0.24, 0.50, 0.82);
+        vec3 dayAir = vec3(0.20, 0.45, 0.78);
         vec3 nightAir = vec3(0.05, 0.12, 0.26);
         vec3 col = mix(nightAir, dayAir, sunMix);
-        float alpha = clamp((0.035 + 0.30 * fresnel) * (0.45 + 0.55 * sunMix), 0.02, 0.34);
+        float alpha = clamp((0.025 + 0.24 * fresnel) * (0.45 + 0.55 * sunMix), 0.015, 0.28);
         gl_FragColor = vec4(col, alpha);
       }
     `,

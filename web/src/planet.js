@@ -458,13 +458,20 @@ export function createPrimordialPlanet(planktonList = []) {
 
   // 2. Translucent deep dark-blue ocean on uniform icosahedron (zero polar pinching)
   const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 5);
+  const oPos = oceanGeo.attributes.position;
+  const oDepths = new Float32Array(oPos.count);
+  for (let i = 0; i < oPos.count; i++) {
+    v.fromBufferAttribute(oPos, i).normalize();
+    oDepths[i] = THREE.MathUtils.clamp(-sampleTerrainHeight(v), 0.0, 1.0);
+  }
+  oceanGeo.setAttribute("aDepth", new THREE.BufferAttribute(oDepths, 1));
   const oceanMat = createOceanMaterial();
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.name = "spore-ocean";
   group.add(oceanMesh);
 
-  // 3. Delicate semi-transparent atmosphere (no glowing white halo)
-  const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 2.35, 64, 48);
+  // 3. Delicate semi-transparent atmosphere enclosing all 3D clouds (no glowing white halo)
+  const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 6.0, 64, 48);
   const atmoMat = createAtmosphereMaterial();
   const atmosphereMesh = new THREE.Mesh(atmoGeo, atmoMat);
   atmosphereMesh.name = "spore-atmosphere";

@@ -227,6 +227,18 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   }
   assert.ok(cloudCount === 12 && cloudRadiusSum > 0, `Expected 12 random 3D clouds, got ${cloudCount}`);
   assert.equal(planet.atmosphereMesh.material.blending, THREE.NormalBlending, "Expected semi-transparent NormalBlending atmosphere (no white additive halo)");
+  assert.ok(planet.atmosphereMesh.geometry.parameters.radius >= PLANET_RADIUS + 5.5, "Expected atmosphere shell to enclose all 3D clouds");
+
+  const depthAttr = planet.oceanMesh.geometry.attributes.aDepth;
+  assert.ok(depthAttr && depthAttr.count > 100, "Expected per-vertex aDepth attribute on oceanMesh");
+  let minDepth = Infinity;
+  let maxDepth = -Infinity;
+  for (let i = 0; i < depthAttr.count; i++) {
+    const d = depthAttr.getX(i);
+    minDepth = Math.min(minDepth, d);
+    maxDepth = Math.max(maxDepth, d);
+  }
+  assert.ok(minDepth < 0.05 && maxDepth > 0.5, `Expected ocean aDepth to span shallow (<0.05) to deep (>0.5), got [${minDepth}, ${maxDepth}]`);
 
   const rotBefore = planet.cloudGroup.rotation.y;
   planet.update(10.0);
