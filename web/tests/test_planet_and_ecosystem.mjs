@@ -396,6 +396,10 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
     "driftwood.glb",
     "coastal_rock.glb",
     "beach_grass.glb",
+    "jungle_tree.glb",
+    "tropical_shrub.glb",
+    "boulder_rock.glb",
+    "cliff_stone.glb",
   ];
   for (const fname of requiredFloraGlbs) {
     const fpath = path.join(WEB_ROOT, "assets", "models", "flora", fname);

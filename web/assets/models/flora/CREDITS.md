@@ -61,3 +61,23 @@ All 4 prehistoric tree `.glb` models in `web/assets/models/flora/` were download
     - **Author**: Nicholas-3D (`@Nicholas01`, https://sketchfab.com/Nicholas01)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/reed-plants-pack-bc77ea5218e44f2dbc23b2a4aef0c898
+
+13. **`jungle_tree.glb`** — *Jungle Tree*
+    - **Author**: KirillSeO (`@kirsula228`, https://sketchfab.com/kirsula228)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/jungle-tree-a9fabfb1742848aa802d7b3df3f34eb3
+
+14. **`tropical_shrub.glb`** — *Elephant Ear Bush*
+    - **Author**: darkmoral (`@darkmoral`, https://sketchfab.com/darkmoral)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/elephant-ear-bush-75882b72d1374270aeac76c96db2aa4e
+
+15. **`boulder_rock.glb`** — *Rock boulder (game ready asset)*
+    - **Author**: Aparicio Silva 3D (`@apariciosilva3D`, https://sketchfab.com/apariciosilva3D)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/rock-boulder-game-ready-asset-0079cb0e717c4aeebe6bca21ec21b0d9
+
+16. **`cliff_stone.glb`** — *Cliff*
+    - **Author**: DJMaesen (`@bumstrum`, https://sketchfab.com/bumstrum)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/cliff-082da1166a814c6e9c9e6c1b38159e4e

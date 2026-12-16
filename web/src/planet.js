@@ -253,24 +253,24 @@ function _buildMiniatureFloraGroup() {
   const beachGrassSpots = [];
   const driftwoodSpots = [];
   const coastalRockSpots = [];
-  const totalCandidates = 4800;
+  const totalCandidates = 9000;
   for (let i = 0; i < totalCandidates; i++) {
     const y = 1 - ((i + 0.5) / totalCandidates) * 2;
     const rProj = Math.sqrt(Math.max(0, 1 - y * y));
-    const phi = i * 2.39996323 + 0.35;
-    const dir = new THREE.Vector3(Math.cos(phi) * rProj, y, Math.sin(phi) * rProj).normalize();
+    const phi = i * 2.39996323 + 0.35 + Math.sin(i * 12.9898) * 0.04;
+    const dir = new THREE.Vector3(Math.cos(phi) * rProj, y + Math.cos(i * 78.233) * 0.015, Math.sin(phi) * rProj).normalize();
     const h = sampleTerrainHeight(dir);
     const beachW = sampleBeachWeight(dir);
-    if (h > -0.02 && h < 0.62) {
+    if (h > -0.02 && h < 0.68) {
       const lush = sampleLushBiomeWeight(dir);
       const slope = sampleTerrainGradient(dir, 0.024).length();
-      if (h > 0.11 && beachW < 0.38 && lush > 0.48 && slope < 0.72 && treeSpots.length < 220 && i % 2 === 0) {
+      if (h > 0.11 && beachW < 0.35 && lush > 0.36 && slope < 7.5 && treeSpots.length < 360) {
         treeSpots.push({ dir, h, seed: i });
-      } else if (h > 0.11 && beachW < 0.42 && lush > 0.40 && slope < 0.78 && undergrowthSpots.length < 320) {
+      } else if (h > 0.10 && beachW < 0.38 && lush > 0.28 && slope < 8.5 && undergrowthSpots.length < 520) {
         undergrowthSpots.push({ dir, h, seed: i });
-      } else if (h > 0.12 && beachW < 0.35 && lush >= 0.20 && lush <= 0.55 && mossRockSpots.length < 70 && i % 3 === 0) {
+      } else if (h > 0.12 && beachW < 0.35 && lush >= 0.18 && lush <= 0.60 && mossRockSpots.length < 130 && i % 2 === 0) {
         mossRockSpots.push({ dir, h, seed: i });
-      } else if (h > 0.14 && beachW < 0.30 && lush < 0.28 && rockSpots.length < 44 && i % 7 === 0) {
+      } else if (h > 0.13 && beachW < 0.30 && lush < 0.36 && rockSpots.length < 240 && (i * 7 + 3) % 5 < 3) {
         rockSpots.push({ dir, h, seed: i });
       } else if (h >= 0.035 && h <= 0.185 && beachW > 0.40 && slope < 8.5 && coastalPalmSpots.length < 65 && i % 2 === 0) {
         coastalPalmSpots.push({ dir, h, seed: i });
@@ -282,10 +282,10 @@ function _buildMiniatureFloraGroup() {
         coastalRockSpots.push({ dir, h, seed: i });
       }
       if (
-        treeSpots.length >= 220 &&
-        undergrowthSpots.length >= 320 &&
-        mossRockSpots.length >= 70 &&
-        rockSpots.length >= 44 &&
+        treeSpots.length >= 360 &&
+        undergrowthSpots.length >= 520 &&
+        mossRockSpots.length >= 130 &&
+        rockSpots.length >= 240 &&
         coastalPalmSpots.length >= 65 &&
         beachGrassSpots.length >= 140 &&
         driftwoodSpots.length >= 45 &&
@@ -370,12 +370,12 @@ function _buildMiniatureFloraGroup() {
   }
 
   const solidObstacles = [
-    ...treeSpots.map((s) => ({ dir: s.dir.clone(), radius: 1.15, kind: "tree" })),
-    ...coastalPalmSpots.map((s) => ({ dir: s.dir.clone(), radius: 1.05, kind: "coastal_palm" })),
-    ...mossRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.95, kind: "moss_rock" })),
-    ...rockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.75, kind: "rock" })),
-    ...coastalRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 1.05, kind: "coastal_rock" })),
-    ...driftwoodSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.85, kind: "driftwood" })),
+    ...treeSpots.filter((_, idx) => idx % 5 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.65, kind: "tree" })),
+    ...coastalPalmSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.75, kind: "coastal_palm" })),
+    ...mossRockSpots.filter((_, idx) => idx % 3 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "moss_rock" })),
+    ...rockSpots.filter((_, idx) => idx % 4 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "rock" })),
+    ...coastalRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.70, kind: "coastal_rock" })),
+    ...driftwoodSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.60, kind: "driftwood" })),
   ];
 
   return {
@@ -384,11 +384,12 @@ function _buildMiniatureFloraGroup() {
     treeSpots,
     undergrowthSpots,
     mossRockSpots,
+    rockSpots,
     coastalPalmSpots,
     beachGrassSpots,
     driftwoodSpots,
     coastalRockSpots,
-    placeholderTreeMeshes: [trunkMesh, canopyMesh, crownMesh],
+    placeholderTreeMeshes: [trunkMesh, canopyMesh, crownMesh, rockMesh],
     dispose() {
       trunkGeo.dispose();
       canopyGeo.dispose();
@@ -702,6 +703,7 @@ export function createPrimordialPlanet(planktonList = []) {
       treeSpots: flora.treeSpots,
       undergrowthSpots: flora.undergrowthSpots,
       mossRockSpots: flora.mossRockSpots,
+      inlandRockSpots: flora.rockSpots,
       coastalPalmSpots: flora.coastalPalmSpots,
       beachGrassSpots: flora.beachGrassSpots,
       driftwoodSpots: flora.driftwoodSpots,

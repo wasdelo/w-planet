@@ -9,65 +9,102 @@ export const FLORA_SPECIES_CONFIG = {
   araucaria: {
     url: "/assets/models/flora/araucaria.glb",
     layer: "tree",
-    targetHeight: 1.35,
+    targetHeight: 1.02,
     minH: 0.16,
     maxH: 0.62,
   },
   cycad: {
     url: "/assets/models/flora/cycad.glb",
     layer: "tree",
-    targetHeight: 0.82,
+    targetHeight: 0.74,
     minH: 0.08,
     maxH: 0.36,
   },
   tree_fern: {
     url: "/assets/models/flora/tree_fern.glb",
     layer: "tree",
-    targetHeight: 0.92,
+    targetHeight: 0.82,
     minH: 0.10,
     maxH: 0.42,
   },
   ancient_conifer: {
     url: "/assets/models/flora/ancient_conifer.glb",
     layer: "tree",
-    targetHeight: 1.45,
+    targetHeight: 1.06,
     minH: 0.18,
+    maxH: 0.62,
+  },
+  jungle_tree: {
+    url: "/assets/models/flora/jungle_tree.glb",
+    layer: "tree",
+    targetHeight: 0.96,
+    minH: 0.12,
     maxH: 0.62,
   },
   bush_lush: {
     url: "/assets/models/flora/bush_lush.glb",
     layer: "undergrowth",
-    targetHeight: 0.62,
+    targetHeight: 0.50,
     minH: 0.08,
     maxH: 0.56,
   },
   fern_cluster: {
     url: "/assets/models/flora/fern_cluster.glb",
     layer: "undergrowth",
-    targetHeight: 0.50,
+    targetHeight: 0.42,
     minH: 0.08,
     maxH: 0.56,
+  },
+  tropical_shrub: {
+    url: "/assets/models/flora/tropical_shrub.glb",
+    layer: "undergrowth",
+    targetHeight: 0.48,
+    minH: 0.08,
+    maxH: 0.58,
   },
   grass_clump: {
     url: "/assets/models/flora/grass_clump.glb",
     layer: "undergrowth",
-    targetHeight: 0.44,
+    targetHeight: 0.38,
     minH: 0.08,
     maxH: 0.54,
   },
   moss_rock: {
     url: "/assets/models/flora/moss_rock.glb",
     layer: "rock",
-    targetHeight: 0.58,
+    targetHeight: 0.52,
+    targetSize: 0.64,
+    normalizeByMaxDim: true,
+    embedOffset: -0.04,
     minH: 0.08,
     maxH: 0.64,
+  },
+  boulder_rock: {
+    url: "/assets/models/flora/boulder_rock.glb",
+    layer: "inland_rock",
+    targetHeight: 0.44,
+    targetSize: 0.68,
+    normalizeByMaxDim: true,
+    embedOffset: -0.05,
+    minH: 0.10,
+    maxH: 0.68,
+  },
+  cliff_stone: {
+    url: "/assets/models/flora/cliff_stone.glb",
+    layer: "inland_rock",
+    targetHeight: 0.52,
+    targetSize: 0.78,
+    normalizeByMaxDim: true,
+    embedOffset: -0.06,
+    minH: 0.14,
+    maxH: 0.68,
   },
   coastal_palm: {
     url: "/assets/models/flora/coastal_palm.glb",
     layer: "coastal_palm",
-    targetHeight: 1.35,
+    targetHeight: 1.15,
     minH: 0.035,
-    maxH: 0.145,
+    maxH: 0.185,
   },
   driftwood: {
     url: "/assets/models/flora/driftwood.glb",
@@ -92,9 +129,9 @@ export const FLORA_SPECIES_CONFIG = {
   beach_grass: {
     url: "/assets/models/flora/beach_grass.glb",
     layer: "beach_grass",
-    targetHeight: 0.46,
+    targetHeight: 0.42,
     minH: 0.04,
-    maxH: 0.155,
+    maxH: 0.195,
   },
 };
 
@@ -103,11 +140,11 @@ function _pickLayerSpecies(spot, layer, idx = 0) {
   const entries = Object.entries(FLORA_SPECIES_CONFIG).filter(([, cfg]) => cfg.layer === layer);
   const candidates = entries.filter(([, cfg]) => h >= cfg.minH && h <= cfg.maxH);
   const pool = (candidates.length > 0 ? candidates : entries).map(([k]) => k);
-  // Keep higher-poly grass_clump lighter in count (~1 in 5 undergrowth) vs bushes & ferns
-  if (layer === "undergrowth" && pool.includes("bush_lush") && pool.includes("fern_cluster")) {
-    const r = idx % 5;
-    if (r === 0 && pool.includes("grass_clump")) return "grass_clump";
-    return r % 2 === 1 ? "bush_lush" : "fern_cluster";
+  // Keep higher-poly grass_clump lighter in count (~1 in 6 undergrowth) vs bushes, ferns & shrubs
+  if (layer === "undergrowth") {
+    const dense = pool.filter((k) => k !== "grass_clump");
+    if (idx % 6 === 0 && pool.includes("grass_clump")) return "grass_clump";
+    if (dense.length > 0) return dense[idx % dense.length];
   }
   return pool[idx % pool.length];
 }
@@ -134,14 +171,17 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
   if (typeof mat.metalness === "number") {
     mat.metalness = 0.0;
   }
-  const isRockOrWood = layer === "rock" || layer === "coastal_rock" || layer === "driftwood";
+  const isRockOrWood =
+    layer === "rock" || layer === "inland_rock" || layer === "coastal_rock" || layer === "driftwood";
   if (mat.color && !isRockOrWood) {
-    if (species === "grass_clump") {
-      mat.color.multiply(new THREE.Color("#4f8622"));
+    if (species === "grass_clump" || species === "tropical_shrub" || species === "jungle_tree") {
+      mat.color.multiply(new THREE.Color("#568f24"));
+    } else if (!mat.map) {
+      mat.color.lerp(new THREE.Color("#4f8622"), 0.72);
     } else {
       const luma = mat.color.r * 0.299 + mat.color.g * 0.587 + mat.color.b * 0.114;
       if (luma < 0.35) {
-        mat.color.lerp(new THREE.Color("#d9ead3"), 0.55);
+        mat.color.lerp(new THREE.Color("#88b86a"), 0.55);
       }
     }
   }
@@ -217,12 +257,16 @@ export function loadAndPopulatePrehistoricFlora(
   const beachGrassSpots = Array.isArray(spotsInput) ? [] : spotsInput.beachGrassSpots || [];
   const driftwoodSpots = Array.isArray(spotsInput) ? [] : spotsInput.driftwoodSpots || [];
   const coastalRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.coastalRockSpots || [];
+  const inlandRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.inlandRockSpots || [];
 
   for (let i = 0; i < treeSpots.length; i++) {
     buckets[_pickLayerSpecies(treeSpots[i], "tree", i)].push(treeSpots[i]);
   }
   for (let i = 0; i < undergrowthSpots.length; i++) {
     buckets[_pickLayerSpecies(undergrowthSpots[i], "undergrowth", i)].push(undergrowthSpots[i]);
+  }
+  for (let i = 0; i < inlandRockSpots.length; i++) {
+    buckets[_pickLayerSpecies(inlandRockSpots[i], "inland_rock", i)].push(inlandRockSpots[i]);
   }
   for (const spot of mossRockSpots) {
     buckets.moss_rock.push(spot);
