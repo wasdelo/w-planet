@@ -232,6 +232,38 @@ function _loadOfflineTexture(url, isColor = true) {
   return tex;
 }
 
+function _hash01(n) {
+  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967295;
+}
+
+function _randomSphereDir(seed) {
+  const z = _hash01(seed * 3 + 17) * 2.0 - 1.0;
+  const phi = _hash01(seed * 3 + 29) * Math.PI * 2.0;
+  const rProj = Math.sqrt(Math.max(0.0, 1.0 - z * z));
+  return new THREE.Vector3(Math.cos(phi) * rProj, z, Math.sin(phi) * rProj).normalize();
+}
+
+function _offsetTangentDir(baseDir, distWorld, angleRad) {
+  const ref = Math.abs(baseDir.y) < 0.9 ? UP_Y : new THREE.Vector3(1, 0, 0);
+  const t1 = new THREE.Vector3().crossVectors(ref, baseDir).normalize();
+  const t2 = new THREE.Vector3().crossVectors(baseDir, t1).normalize();
+  const ang = distWorld / PLANET_RADIUS;
+  return baseDir
+    .clone()
+    .addScaledVector(t1, Math.cos(angleRad) * ang)
+    .addScaledVector(t2, Math.sin(angleRad) * ang)
+    .normalize();
+}
+
+function _isFarEnough(list, dir, minDot) {
+  for (let k = list.length - 1; k >= 0; k--) {
+    if (list[k].dir.dot(dir) > minDot) return false;
+  }
+  return true;
+}
+
 function _buildMiniatureFloraGroup() {
   const floraGroup = new THREE.Group();
   floraGroup.name = "spore-miniature-flora";
@@ -253,39 +285,126 @@ function _buildMiniatureFloraGroup() {
   const beachGrassSpots = [];
   const driftwoodSpots = [];
   const coastalRockSpots = [];
-  const totalCandidates = 9000;
+
+  const minDotTree = Math.cos(0.42 / PLANET_RADIUS);
+  const minDotBush = Math.cos(0.32 / PLANET_RADIUS);
+  const minDotRock = Math.cos(0.45 / PLANET_RADIUS);
+  const minDotSat = Math.cos(0.28 / PLANET_RADIUS);
+  const minDotCoast = Math.cos(0.50 / PLANET_RADIUS);
+
+  const totalCandidates = 10000;
   for (let i = 0; i < totalCandidates; i++) {
-    const y = 1 - ((i + 0.5) / totalCandidates) * 2;
-    const rProj = Math.sqrt(Math.max(0, 1 - y * y));
-    const phi = i * 2.39996323 + 0.35 + Math.sin(i * 12.9898) * 0.04;
-    const dir = new THREE.Vector3(Math.cos(phi) * rProj, y + Math.cos(i * 78.233) * 0.015, Math.sin(phi) * rProj).normalize();
+    const dir = _randomSphereDir(i + 1);
     const h = sampleTerrainHeight(dir);
     const beachW = sampleBeachWeight(dir);
     if (h > -0.02 && h < 0.68) {
       const lush = sampleLushBiomeWeight(dir);
       const slope = sampleTerrainGradient(dir, 0.024).length();
-      if (h > 0.11 && beachW < 0.35 && lush > 0.36 && slope < 7.5 && treeSpots.length < 360) {
-        treeSpots.push({ dir, h, seed: i });
-      } else if (h > 0.10 && beachW < 0.38 && lush > 0.28 && slope < 8.5 && undergrowthSpots.length < 520) {
-        undergrowthSpots.push({ dir, h, seed: i });
-      } else if (h > 0.12 && beachW < 0.35 && lush >= 0.18 && lush <= 0.60 && mossRockSpots.length < 130 && i % 2 === 0) {
-        mossRockSpots.push({ dir, h, seed: i });
-      } else if (h > 0.13 && beachW < 0.30 && lush < 0.36 && rockSpots.length < 240 && (i * 7 + 3) % 5 < 3) {
-        rockSpots.push({ dir, h, seed: i });
-      } else if (h >= 0.035 && h <= 0.185 && beachW > 0.40 && slope < 8.5 && coastalPalmSpots.length < 65 && i % 2 === 0) {
-        coastalPalmSpots.push({ dir, h, seed: i });
+      const clump =
+        0.5 +
+        0.5 *
+          Math.sin(dir.x * 11.5 + dir.y * 10.3 - dir.z * 12.1) *
+          Math.cos(dir.z * 9.8 - dir.x * 10.7 + dir.y * 11.4);
+      if (_hash01(i * 11 + 5) >= 0.25 + 0.75 * clump) continue;
+
+      if (h > 0.11 && beachW < 0.35 && lush > 0.36 && slope < 7.5 && treeSpots.length < 260) {
+        if (_isFarEnough(treeSpots, dir, minDotTree)) {
+          const anchorScale = 0.78 + _hash01(i * 13 + 1) * 0.40;
+          treeSpots.push({ dir, h, seed: i, scaleMul: anchorScale });
+          const satCount = _hash01(i * 13 + 2) > 0.45 ? 2 : 1;
+          for (let s = 0; s < satCount && treeSpots.length < 260; s++) {
+            const dist = 0.55 + _hash01(i * 17 + s * 5 + 3) * 0.90;
+            const ang = _hash01(i * 17 + s * 5 + 7) * Math.PI * 2.0;
+            const sDir = _offsetTangentDir(dir, dist, ang);
+            const sH = sampleTerrainHeight(sDir);
+            if (sH > 0.11 && sampleBeachWeight(sDir) < 0.35 && sampleLushBiomeWeight(sDir) > 0.34 && _isFarEnough(treeSpots, sDir, minDotSat)) {
+              treeSpots.push({
+                dir: sDir,
+                h: sH,
+                seed: i * 31 + s + 1,
+                scaleMul: 0.52 + _hash01(i * 19 + s * 3 + 9) * 0.30,
+              });
+            }
+          }
+        }
+      } else if (h > 0.10 && beachW < 0.38 && lush > 0.28 && slope < 8.5 && undergrowthSpots.length < 420) {
+        if (_isFarEnough(undergrowthSpots, dir, minDotBush)) {
+          undergrowthSpots.push({
+            dir,
+            h,
+            seed: i,
+            scaleMul: 0.75 + _hash01(i * 23 + 1) * 0.45,
+          });
+          if (_hash01(i * 23 + 4) > 0.45 && undergrowthSpots.length < 420) {
+            const sDir = _offsetTangentDir(dir, 0.40 + _hash01(i * 29 + 2) * 0.75, _hash01(i * 29 + 3) * Math.PI * 2.0);
+            const sH = sampleTerrainHeight(sDir);
+            if (sH > 0.10 && sampleBeachWeight(sDir) < 0.38 && sampleLushBiomeWeight(sDir) > 0.26 && _isFarEnough(undergrowthSpots, sDir, minDotSat)) {
+              undergrowthSpots.push({
+                dir: sDir,
+                h: sH,
+                seed: i * 37 + 1,
+                scaleMul: 0.65 + _hash01(i * 31 + 5) * 0.45,
+              });
+            }
+          }
+        }
+      } else if (h > 0.12 && beachW < 0.35 && lush >= 0.18 && lush <= 0.60 && mossRockSpots.length < 100) {
+        if (_isFarEnough(mossRockSpots, dir, minDotRock)) {
+          mossRockSpots.push({ dir, h, seed: i, scaleMul: 0.80 + _hash01(i * 41 + 1) * 0.42 });
+          if (_hash01(i * 41 + 2) > 0.5 && mossRockSpots.length < 100) {
+            const sDir = _offsetTangentDir(dir, 0.40 + _hash01(i * 43 + 3) * 0.70, _hash01(i * 43 + 4) * Math.PI * 2.0);
+            const sH = sampleTerrainHeight(sDir);
+            if (sH > 0.12 && _isFarEnough(mossRockSpots, sDir, minDotSat)) {
+              mossRockSpots.push({
+                dir: sDir,
+                h: sH,
+                seed: i * 47 + 2,
+                scaleMul: 0.44 + _hash01(i * 47 + 5) * 0.32,
+              });
+            }
+          }
+        }
+      } else if (h > 0.13 && beachW < 0.30 && lush < 0.36 && rockSpots.length < 180) {
+        if (_isFarEnough(rockSpots, dir, minDotRock)) {
+          rockSpots.push({ dir, h, seed: i, scaleMul: 0.80 + _hash01(i * 53 + 1) * 0.45 });
+          const satCount = _hash01(i * 53 + 2) > 0.35 ? 2 : 1;
+          for (let s = 0; s < satCount && rockSpots.length < 180; s++) {
+            const dist = 0.40 + _hash01(i * 59 + s * 5 + 3) * 0.70;
+            const ang = _hash01(i * 59 + s * 5 + 7) * Math.PI * 2.0;
+            const sDir = _offsetTangentDir(dir, dist, ang);
+            const sH = sampleTerrainHeight(sDir);
+            if (sH > 0.13 && sampleBeachWeight(sDir) < 0.32 && sampleLushBiomeWeight(sDir) < 0.40 && _isFarEnough(rockSpots, sDir, minDotSat)) {
+              rockSpots.push({
+                dir: sDir,
+                h: sH,
+                seed: i * 61 + s + 3,
+                scaleMul: 0.42 + _hash01(i * 67 + s * 3 + 5) * 0.34,
+              });
+            }
+          }
+        }
+      } else if (h >= 0.035 && h <= 0.185 && beachW > 0.40 && slope < 8.5 && coastalPalmSpots.length < 65) {
+        if (_isFarEnough(coastalPalmSpots, dir, minDotCoast)) {
+          coastalPalmSpots.push({ dir, h, seed: i, scaleMul: 0.82 + _hash01(i * 71 + 1) * 0.36 });
+        }
       } else if (h >= 0.04 && h <= 0.195 && beachW > 0.28 && beachGrassSpots.length < 140) {
-        beachGrassSpots.push({ dir, h, seed: i });
-      } else if (h >= 0.008 && h <= 0.065 && beachW > 0.38 && driftwoodSpots.length < 45 && i % 3 === 0) {
-        driftwoodSpots.push({ dir, h, seed: i });
-      } else if (h >= -0.02 && h <= 0.075 && beachW < 0.55 && coastalRockSpots.length < 65 && i % 2 === 1) {
-        coastalRockSpots.push({ dir, h, seed: i });
+        if (_isFarEnough(beachGrassSpots, dir, minDotBush)) {
+          beachGrassSpots.push({ dir, h, seed: i, scaleMul: 0.72 + _hash01(i * 73 + 1) * 0.45 });
+        }
+      } else if (h >= 0.008 && h <= 0.065 && beachW > 0.38 && driftwoodSpots.length < 45) {
+        if (_isFarEnough(driftwoodSpots, dir, minDotCoast)) {
+          driftwoodSpots.push({ dir, h, seed: i, scaleMul: 0.80 + _hash01(i * 79 + 1) * 0.38 });
+        }
+      } else if (h >= -0.02 && h <= 0.075 && beachW < 0.55 && coastalRockSpots.length < 65) {
+        if (_isFarEnough(coastalRockSpots, dir, minDotCoast)) {
+          coastalRockSpots.push({ dir, h, seed: i, scaleMul: 0.75 + _hash01(i * 83 + 1) * 0.45 });
+        }
       }
       if (
-        treeSpots.length >= 360 &&
-        undergrowthSpots.length >= 520 &&
-        mossRockSpots.length >= 130 &&
-        rockSpots.length >= 240 &&
+        treeSpots.length >= 260 &&
+        undergrowthSpots.length >= 420 &&
+        mossRockSpots.length >= 100 &&
+        rockSpots.length >= 180 &&
         coastalPalmSpots.length >= 65 &&
         beachGrassSpots.length >= 140 &&
         driftwoodSpots.length >= 45 &&

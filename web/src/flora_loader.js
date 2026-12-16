@@ -146,6 +146,9 @@ function _pickLayerSpecies(spot, layer, idx = 0) {
     if (idx % 6 === 0 && pool.includes("grass_clump")) return "grass_clump";
     if (dense.length > 0) return dense[idx % dense.length];
   }
+  if (layer === "inland_rock" && pool.includes("cliff_stone") && pool.includes("boulder_rock")) {
+    return idx % 3 === 0 ? "boulder_rock" : "cliff_stone";
+  }
   return pool[idx % pool.length];
 }
 
@@ -316,12 +319,13 @@ export function loadAndPopulatePrehistoricFlora(
           im.count = spots.length;
 
           for (let i = 0; i < spots.length; i++) {
-            const { dir, seed } = spots[i];
+            const { dir, seed, scaleMul = 1.0 } = spots[i];
             const groundR = terrainRadiusAt(dir);
-            const sc =
+            const baseSc =
               cfg.layer === "undergrowth"
                 ? 0.72 + ((seed * 0.6180339887) % 1.0) * 0.65
                 : 0.78 + ((seed * 0.6180339887) % 1.0) * 0.57;
+            const sc = baseSc * scaleMul;
             const yaw = (seed * 2.39996323) % (Math.PI * 2);
             const tiltX = (((seed * 0.381966) % 1.0) - 0.5) * 0.22;
             const tiltZ = (((seed * 0.754877) % 1.0) - 0.5) * 0.22;
@@ -331,7 +335,14 @@ export function loadAndPopulatePrehistoricFlora(
             qTilt.setFromEuler(new THREE.Euler(tiltX, 0, tiltZ));
             dummy.quaternion.copy(qAlign).multiply(qYaw).multiply(qTilt);
             dummy.position.copy(dir).multiplyScalar(groundR);
-            dummy.scale.setScalar(sc);
+            if (cfg.layer === "rock" || cfg.layer === "inland_rock" || cfg.layer === "coastal_rock") {
+              const sx = sc * (0.82 + ((seed * 0.414213) % 1.0) * 0.40);
+              const sy = sc * (0.68 + ((seed * 0.732050) % 1.0) * 0.44);
+              const sz = sc * (0.82 + ((seed * 0.236067) % 1.0) * 0.40);
+              dummy.scale.set(sx, sy, sz);
+            } else {
+              dummy.scale.setScalar(sc);
+            }
             dummy.updateMatrix();
             im.setMatrixAt(i, dummy.matrix);
           }
