@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { generateRandomCloudSpots, loadAndPopulate3DClouds } from "./cloud_loader.js";
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
 import {
   HEIGHT_GRID_H,
@@ -214,82 +215,38 @@ function _buildMiniatureFloraGroup() {
   };
 }
 
-function _buildSporeCloudsGroup(cloudTex = null, swirlTex = null) {
+function _buildSporeCloudsGroup(cloudTex = null) {
   const cloudGroup = new THREE.Group();
   cloudGroup.name = "spore-orbital-clouds";
 
-  let swirlGeo = null;
-  let swirlMat = null;
-  let swirlMesh = null;
-  if (swirlTex) {
-    swirlGeo = new THREE.SphereGeometry(PLANET_RADIUS + 3.05, 48, 32);
-    swirlMat = new THREE.MeshBasicMaterial({
-      map: swirlTex,
-      transparent: true,
-      opacity: 0.26,
-      depthWrite: false,
-    });
-    swirlMesh = new THREE.Mesh(swirlGeo, swirlMat);
-    swirlMesh.name = "custom-planet-cloud-shell";
-    cloudGroup.add(swirlMesh);
-  }
-
+  const cloudSpots = generateRandomCloudSpots(12, PLANET_RADIUS);
   const puffGeo = new THREE.PlaneGeometry(1, 1);
   const cloudMat = createSporeCloudMaterial(cloudTex);
-  const clusterCount = 24;
-  const puffsPerCluster = 6;
-  const totalPuffs = clusterCount * puffsPerCluster;
-
-  const cloudMesh = new THREE.InstancedMesh(puffGeo, cloudMat, totalPuffs);
-  cloudMesh.count = totalPuffs;
+  const cloudMesh = new THREE.InstancedMesh(puffGeo, cloudMat, cloudSpots.length);
+  cloudMesh.count = cloudSpots.length;
 
   const dummy = new THREE.Object3D();
-  const t1 = new THREE.Vector3();
-  const t2 = new THREE.Vector3();
-
-  let ptr = 0;
-  for (let c = 0; c < clusterCount; c++) {
-    const y = 1 - ((c + 0.5) / clusterCount) * 2;
-    const rProj = Math.sqrt(Math.max(0, 1 - y * y));
-    const phi = c * 2.39996323 + 0.9;
-    const dir = new THREE.Vector3(Math.cos(phi) * rProj, y, Math.sin(phi) * rProj).normalize();
-    const ref = Math.abs(dir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-    t1.crossVectors(ref, dir).normalize();
-    t2.crossVectors(dir, t1).normalize();
-    const altBase = PLANET_RADIUS + 3.45 + ((c * 0.6180339) % 1.0) * 0.85;
-
-    for (let p = 0; p < puffsPerCluster; p++) {
-      const ang = (p / puffsPerCluster) * Math.PI * 2 + c * 0.7;
-      const spread = p === 0 ? 0.0 : 1.05 + ((p * 0.37) % 1.0) * 1.45;
-      const puffDir = dir
-        .clone()
-        .addScaledVector(t1, (Math.cos(ang) * spread) / altBase)
-        .addScaledVector(t2, (Math.sin(ang) * spread * 0.72) / altBase)
-        .normalize();
-      const puffR = altBase + (p === 0 ? 0.14 : -0.08 + (p % 2) * 0.14);
-
-      dummy.quaternion.identity();
-      dummy.position.copy(puffDir).multiplyScalar(puffR);
-
-      const width = p === 0 ? 5.2 : 3.2 + ((p * 0.43 + c * 0.19) % 1.0) * 2.4;
-      const height = p === 0 ? 3.5 : 2.2 + ((p * 0.31) % 1.0) * 1.5;
-      dummy.scale.set(width, height, 1.0);
-      dummy.updateMatrix();
-      cloudMesh.setMatrixAt(ptr++, dummy.matrix);
-    }
+  for (let i = 0; i < cloudSpots.length; i++) {
+    const spot = cloudSpots[i];
+    dummy.quaternion.identity();
+    dummy.position.copy(spot.dir).multiplyScalar(spot.radius);
+    dummy.scale.set(4.5 * spot.scale, 2.8 * spot.scale, 1.0);
+    dummy.updateMatrix();
+    cloudMesh.setMatrixAt(i, dummy.matrix);
   }
   cloudMesh.instanceMatrix.needsUpdate = true;
   cloudGroup.add(cloudMesh);
+
+  const cloudLoaderHandle = loadAndPopulate3DClouds(cloudGroup, cloudSpots, cloudMesh);
 
   return {
     cloudGroup,
     cloudMat,
     dispose() {
+      cloudLoaderHandle.dispose();
       puffGeo.dispose();
       cloudMat.dispose();
       cloudMesh.dispose();
-      if (swirlGeo) swirlGeo.dispose();
-      if (swirlMat) swirlMat.dispose();
     },
   };
 }
@@ -395,7 +352,6 @@ export function createPrimordialPlanet(planktonList = []) {
 
   const albedoTex = _loadOfflineTexture("/assets/textures/custom_planet_albedo.jpg", true);
   const normalTex = _loadOfflineTexture("/assets/textures/custom_planet_normal.png", false);
-  const swirlCloudTex = _loadOfflineTexture("/assets/textures/custom_planet_clouds.png", true);
   const cloudTex = _loadOfflineTexture("/assets/textures/spore_cloud_puff.png", true);
   const galaxyTex = _loadOfflineTexture("/assets/textures/spore_galaxy.png", true);
 
@@ -496,8 +452,8 @@ export function createPrimordialPlanet(planktonList = []) {
   oceanMesh.name = "spore-ocean";
   group.add(oceanMesh);
 
-  // 3. Soft sky-blue Spore atmospheric halo
-  const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 4.8, 48, 36);
+  // 3. Delicate semi-transparent atmosphere (no glowing white halo)
+  const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 2.35, 64, 48);
   const atmoMat = createAtmosphereMaterial();
   const atmosphereMesh = new THREE.Mesh(atmoGeo, atmoMat);
   atmosphereMesh.name = "spore-atmosphere";
@@ -513,8 +469,8 @@ export function createPrimordialPlanet(planktonList = []) {
   );
   group.add(flora.floraGroup);
 
-  // 5. Drifting fluffy cotton-smoke clouds + subtle Sketchfab swirling cloud veil
-  const clouds = _buildSporeCloudsGroup(cloudTex, swirlCloudTex);
+  // 5. 12 randomly scattered 3D Sketchfab clouds
+  const clouds = _buildSporeCloudsGroup(cloudTex);
   group.add(clouds.cloudGroup);
 
   // 6. Diagonal Milky Way galactic nebula & star clusters (NO rings)
@@ -607,7 +563,6 @@ export function createPrimordialPlanet(planktonList = []) {
       terrainMat.dispose();
       if (albedoTex) albedoTex.dispose();
       if (normalTex) normalTex.dispose();
-      if (swirlCloudTex) swirlCloudTex.dispose();
       if (cloudTex) cloudTex.dispose();
       if (galaxyTex) galaxyTex.dispose();
       oceanGeo.dispose();

@@ -257,8 +257,8 @@ export function createAtmosphereMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    side: THREE.BackSide,
-    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    blending: THREE.NormalBlending,
     uniforms: {
       uTime: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
@@ -280,14 +280,13 @@ export function createAtmosphereMaterial() {
       void main() {
         vec3 nWorld = normalize(vNormalWorld);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        // BackSide sphere: ndotv = 0 at outer edge -> fades cleanly to 0 with no hard bubble rim
-        float ndotv = clamp(dot(nWorld, -viewDir), 0.0, 1.0);
-        float outerFade = smoothstep(0.0, 0.42, ndotv);
-        float innerDrop = 1.0 - smoothstep(0.46, 0.92, ndotv);
-        float rim = pow(outerFade * innerDrop, 1.35) * 1.45;
-        float sunBias = 0.58 + 0.48 * clamp(dot(normalize(vWorldPos), normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 skyBlue = mix(vec3(0.18, 0.44, 0.86), vec3(0.46, 0.74, 0.98), outerFade);
-        gl_FragColor = vec4(skyBlue * rim * 0.82 * sunBias, clamp(rim * 0.62 * sunBias, 0.0, 0.80));
+        float fresnel = pow(1.0 - clamp(dot(nWorld, viewDir), 0.0, 1.0), 2.8);
+        float sunMix = smoothstep(-0.35, 0.65, dot(nWorld, normalize(uSunDir)));
+        vec3 dayAir = vec3(0.24, 0.50, 0.82);
+        vec3 nightAir = vec3(0.05, 0.12, 0.26);
+        vec3 col = mix(nightAir, dayAir, sunMix);
+        float alpha = clamp((0.035 + 0.30 * fresnel) * (0.45 + 0.55 * sunMix), 0.02, 0.34);
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });

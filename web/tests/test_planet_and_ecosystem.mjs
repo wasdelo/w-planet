@@ -220,7 +220,8 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
       cloudCount++;
     }
   }
-  assert.ok(cloudCount >= 40 && cloudRadiusSum > 0, `Expected volumetric cloud puffs, got ${cloudCount}`);
+  assert.ok(cloudCount === 12 && cloudRadiusSum > 0, `Expected 12 random 3D clouds, got ${cloudCount}`);
+  assert.equal(planet.atmosphereMesh.material.blending, THREE.NormalBlending, "Expected semi-transparent NormalBlending atmosphere (no white additive halo)");
 
   const rotBefore = planet.cloudGroup.rotation.y;
   planet.update(10.0);
@@ -286,6 +287,17 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   }
   const floraLoaderSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "flora_loader.js"), "utf8");
   assert.equal(/https?:\/\//.test(floraLoaderSrc), false, "flora_loader.js must remain 100% offline with zero remote URLs");
+
+  // Verify clouds_pack.glb exists with valid glTF header and cloud_loader is 100% offline
+  const cloudsGlb = path.join(WEB_ROOT, "assets", "models", "clouds", "clouds_pack.glb");
+  assert.ok(fs.existsSync(cloudsGlb), "Missing web/assets/models/clouds/clouds_pack.glb");
+  const cfd = fs.openSync(cloudsGlb, "r");
+  const chdr = Buffer.alloc(4);
+  fs.readSync(cfd, chdr, 0, 4, 0);
+  fs.closeSync(cfd);
+  assert.equal(chdr.toString("ascii"), "glTF", "Invalid glTF magic header in clouds_pack.glb");
+  const cloudLoaderSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "cloud_loader.js"), "utf8");
+  assert.equal(/https?:\/\//.test(cloudLoaderSrc), false, "cloud_loader.js must remain 100% offline with zero remote URLs");
 
   planet.dispose();
 });
