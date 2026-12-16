@@ -422,7 +422,13 @@ test("land dinosaurs stay above solid terrain and avoid solid obstacles over 120
     sim.step(0.05, step * 0.05);
     for (const actor of sim.getActors()) {
       const st = sim.getState(actor.id);
-      const terrainR = PLANET_RADIUS + sampleTerrainHeight(st.unitDir) * TERRAIN_AMP;
+      const h = sampleTerrainHeight(st.unitDir);
+      const minExpectedH = actor.data.species === "spinosaurus" ? 0.11 : 0.15;
+      assert.ok(
+        h >= minExpectedH,
+        `Land dinosaur ${actor.id} got too close to coast at step ${step}: h=${h} < ${minExpectedH}`
+      );
+      const terrainR = PLANET_RADIUS + h * TERRAIN_AMP;
       assert.ok(
         st.radius >= terrainR - 1e-4,
         `Land dinosaur ${actor.id} sank below terrain at step ${step}: radius=${st.radius} < terrainR=${terrainR}`

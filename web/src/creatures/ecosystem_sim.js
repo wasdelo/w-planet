@@ -57,11 +57,15 @@ export class EcosystemSimulator {
     this.group.add(this.bridgeMesh);
   }
 
+  _minLandHeight(creature) {
+    return creature.species === "spinosaurus" ? 0.12 : 0.16;
+  }
+
   _pickInitialDirection(creature, idx) {
     const realm = creature.realm;
     const sp = creature.species;
-    const wantMin = sp === "spinosaurus" ? 0.01 : realm === "land" ? 0.14 : realm === "ocean" ? -1.0 : -1.0;
-    const wantMax = sp === "spinosaurus" ? 0.16 : realm === "land" ? 1.0 : realm === "ocean" ? -0.22 : 1.0;
+    const wantMin = sp === "spinosaurus" ? 0.15 : realm === "land" ? 0.24 : realm === "ocean" ? -1.0 : -1.0;
+    const wantMax = sp === "spinosaurus" ? 0.26 : realm === "land" ? 1.0 : realm === "ocean" ? -0.22 : 1.0;
 
     const matches = [];
     for (const d of SPHERE_CANDIDATES) {
@@ -263,14 +267,14 @@ export class EcosystemSimulator {
             const tB = pushDir.clone().negate().addScaledVector(sb.unitDir, pushDir.dot(sb.unitDir));
             if (tA.lengthSq() > 1e-6) {
               const candA = sa.unitDir.clone().addScaledVector(tA.normalize(), corrA).normalize();
-              const minLandA = a.data.species === "spinosaurus" ? -0.025 : -0.01;
+              const minLandA = this._minLandHeight(a.data);
               if (a.data.realm !== "land" || sampleTerrainHeight(candA) > minLandA) {
                 sa.unitDir.copy(candA);
               }
             }
             if (tB.lengthSq() > 1e-6) {
               const candB = sb.unitDir.clone().addScaledVector(tB.normalize(), corrB).normalize();
-              const minLandB = b.data.species === "spinosaurus" ? -0.025 : -0.01;
+              const minLandB = this._minLandHeight(b.data);
               if (b.data.realm !== "land" || sampleTerrainHeight(candB) > minLandB) {
                 sb.unitDir.copy(candB);
               }
@@ -335,16 +339,19 @@ export class EcosystemSimulator {
       const obstacles = actor.data.realm === "land" ? this.planet?.solidObstacles || [] : [];
       const dinoR = 1.15 * (actor.scaleFactor || 1.0);
       if (actor.data.realm === "land") {
+        const lookAhead = st.unitDir.clone().addScaledVector(st.forwardDir, 0.16).normalize();
+        const hAhead = sampleTerrainHeight(lookAhead);
         if (actor.data.species === "spinosaurus") {
-          // Coastal affinity: stay near h = 0.06 (-0.01 .. 0.22)
-          const err = 0.06 - h;
+          // Upper coastal hills: stay near h = 0.19 (0.12 .. 0.28), clear of beaches & shoreline
+          const err = 0.19 - h;
           force.addScaledVector(grad, err * 14.0);
+          if (h < 0.14 || hAhead < 0.13) {
+            force.addScaledVector(grad, 11.0);
+          }
         } else {
-          // Keep terrestrial creatures on dry land
-          const lookAhead = st.unitDir.clone().addScaledVector(st.forwardDir, 0.10).normalize();
-          const hAhead = sampleTerrainHeight(lookAhead);
-          if (h < 0.08 || hAhead < 0.06) {
-            force.addScaledVector(grad, 9.5);
+          // Keep terrestrial creatures comfortably inland away from coastlines
+          if (h < 0.22 || hAhead < 0.20) {
+            force.addScaledVector(grad, 12.0);
           }
         }
         // Soft repulsion from solid terrestrial/coastal props (trees, palms, rocks, driftwood)
@@ -381,7 +388,7 @@ export class EcosystemSimulator {
 
       // Hard safety guard so land/ocean creatures never accidentally cross forbidden thresholds
       const nextH = sampleTerrainHeight(nextUnit);
-      const minLandH = actor.data.species === "spinosaurus" ? -0.025 : -0.01;
+      const minLandH = this._minLandHeight(actor.data);
       const safeToAdvance =
         actor.data.realm === "sky" ||
         (actor.data.realm === "land" && nextH > minLandH && (actor.data.species !== "spinosaurus" || nextH <= 0.28)) ||
