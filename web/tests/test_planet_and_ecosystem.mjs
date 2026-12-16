@@ -398,3 +398,47 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
 
   planet.dispose();
 });
+
+test("land dinosaurs stay above solid terrain and avoid solid obstacles over 120 steps", async () => {
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const { createPrimordialPlanet, PLANET_RADIUS, TERRAIN_AMP, sampleTerrainHeight } = await import("../src/planet.js");
+
+  const planet = createPrimordialPlanet([]);
+  assert.ok(Array.isArray(planet.solidObstacles) && planet.solidObstacles.length > 15, `Expected populated planet.solidObstacles, got ${planet.solidObstacles?.length}`);
+
+  const sim = new EcosystemSimulator(planet);
+  sim.syncPayload({
+    creatures: [
+      makeCreature("l1", "land", "trex", true),
+      makeCreature("l2", "land", "triceratops", false),
+      makeCreature("l3", "land", "brachiosaurus", false),
+      makeCreature("l4", "land", "spinosaurus", true),
+    ],
+    inter_creature_bridges: [],
+    pair_affinities: [],
+  });
+
+  for (let step = 0; step < 120; step++) {
+    sim.step(0.05, step * 0.05);
+    for (const actor of sim.getActors()) {
+      const st = sim.getState(actor.id);
+      const terrainR = PLANET_RADIUS + sampleTerrainHeight(st.unitDir) * TERRAIN_AMP;
+      assert.ok(
+        st.radius >= terrainR - 1e-4,
+        `Land dinosaur ${actor.id} sank below terrain at step ${step}: radius=${st.radius} < terrainR=${terrainR}`
+      );
+      const dinoR = 1.15 * (actor.scaleFactor || 1.0);
+      for (const obs of planet.solidObstacles) {
+        const worldDist = st.unitDir.distanceTo(obs.dir) * st.radius;
+        const minClear = obs.radius + dinoR - 0.05;
+        assert.ok(
+          worldDist >= minClear,
+          `Land dinosaur ${actor.id} clipped solid ${obs.kind} at step ${step}: dist=${worldDist} < ${minClear}`
+        );
+      }
+    }
+  }
+
+  sim.dispose();
+  planet.dispose();
+});

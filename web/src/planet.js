@@ -311,8 +311,18 @@ function _buildMiniatureFloraGroup() {
     floraGroup.add(m);
   }
 
+  const solidObstacles = [
+    ...treeSpots.map((s) => ({ dir: s.dir.clone(), radius: 1.15, kind: "tree" })),
+    ...coastalPalmSpots.map((s) => ({ dir: s.dir.clone(), radius: 1.05, kind: "coastal_palm" })),
+    ...mossRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.95, kind: "moss_rock" })),
+    ...rockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.75, kind: "rock" })),
+    ...coastalRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 1.05, kind: "coastal_rock" })),
+    ...driftwoodSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.85, kind: "driftwood" })),
+  ];
+
   return {
     floraGroup,
+    solidObstacles,
     treeSpots,
     undergrowthSpots,
     mossRockSpots,
@@ -654,6 +664,7 @@ export function createPrimordialPlanet(planktonList = []) {
     oceanMesh,
     atmosphereMesh,
     floraGroup: flora.floraGroup,
+    solidObstacles: flora.solidObstacles,
     cloudGroup: clouds.cloudGroup,
     galaxyGroup: galaxy.galaxyGroup,
     get planktonMesh() {
