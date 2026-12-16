@@ -92,6 +92,22 @@ export function sampleTerrainHeight(unitDir) {
   return THREE.MathUtils.clamp(h, -1.0, 1.0);
 }
 
+export function sampleLushBiomeWeight(unitDir) {
+  const h = sampleTerrainHeight(unitDir);
+  if (h < 0.04) return 0.0;
+  const x = unitDir.x;
+  const y = unitDir.y;
+  const z = unitDir.z;
+  // Isotropic 3D biome noise (zero polar distortion)
+  const n1 = Math.sin(x * 3.8 - y * 3.1 + z * 2.7) * Math.cos(z * 3.5 + x * 2.4 - y * 2.9);
+  const n2 = Math.sin(y * 7.2 + z * 6.4 - x * 5.8) * 0.35;
+  const macro = (n1 + n2) * 0.5 + 0.5;
+  const elevGate = 1.0 - THREE.MathUtils.smoothstep(h, 0.44, 0.72) * 0.75;
+  const coastGate = THREE.MathUtils.smoothstep(h, 0.03, 0.12);
+  const raw = macro * (0.65 + 0.35 * elevGate) * coastGate;
+  return THREE.MathUtils.smoothstep(raw, 0.26, 0.54);
+}
+
 export function classifyBiome(unitDir) {
   const h = sampleTerrainHeight(unitDir);
   if (h >= 0.14) return "land";
@@ -137,23 +153,35 @@ function _buildMiniatureFloraGroup() {
   const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.90, metalness: 0.04 });
 
   const treeSpots = [];
+  const undergrowthSpots = [];
+  const mossRockSpots = [];
   const rockSpots = [];
-  const totalCandidates = 1100;
+  const totalCandidates = 3600;
   for (let i = 0; i < totalCandidates; i++) {
     const y = 1 - ((i + 0.5) / totalCandidates) * 2;
     const rProj = Math.sqrt(Math.max(0, 1 - y * y));
     const phi = i * 2.39996323 + 0.35;
     const dir = new THREE.Vector3(Math.cos(phi) * rProj, y, Math.sin(phi) * rProj).normalize();
     const h = sampleTerrainHeight(dir);
-    if (h > 0.14 && h < 0.54) {
+    if (h > 0.08 && h < 0.62) {
+      const lush = sampleLushBiomeWeight(dir);
       const slope = sampleTerrainGradient(dir, 0.024).length();
-      if (slope < 0.65) {
-        if (i % 6 === 0 && rockSpots.length < 44) {
-          rockSpots.push({ dir, h, seed: i });
-        } else if (treeSpots.length < 196) {
-          treeSpots.push({ dir, h, seed: i });
-        }
-        if (treeSpots.length >= 196 && rockSpots.length >= 44) break;
+      if (lush > 0.48 && slope < 0.72 && treeSpots.length < 220 && i % 2 === 0) {
+        treeSpots.push({ dir, h, seed: i });
+      } else if (lush > 0.40 && slope < 0.78 && undergrowthSpots.length < 320) {
+        undergrowthSpots.push({ dir, h, seed: i });
+      } else if (lush >= 0.20 && lush <= 0.55 && mossRockSpots.length < 70 && i % 3 === 0) {
+        mossRockSpots.push({ dir, h, seed: i });
+      } else if (lush < 0.28 && rockSpots.length < 44 && i % 7 === 0) {
+        rockSpots.push({ dir, h, seed: i });
+      }
+      if (
+        treeSpots.length >= 220 &&
+        undergrowthSpots.length >= 320 &&
+        mossRockSpots.length >= 70 &&
+        rockSpots.length >= 44
+      ) {
+        break;
       }
     }
   }
@@ -234,6 +262,8 @@ function _buildMiniatureFloraGroup() {
   return {
     floraGroup,
     treeSpots,
+    undergrowthSpots,
+    mossRockSpots,
     placeholderTreeMeshes: [trunkMesh, canopyMesh, crownMesh],
     dispose() {
       trunkGeo.dispose();
@@ -395,6 +425,7 @@ export function createPrimordialPlanet(planktonList = []) {
   const terrainGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 6);
   const posAttr = terrainGeo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
+  const lushWeights = new Float32Array(posAttr.count);
   const v = new THREE.Vector3();
 
   const cSeabedDeep = new THREE.Color("#0f3d7a");
@@ -415,6 +446,7 @@ export function createPrimordialPlanet(planktonList = []) {
   for (let i = 0; i < posAttr.count; i++) {
     v.fromBufferAttribute(posAttr, i).normalize();
     const h = sampleTerrainHeight(v);
+    lushWeights[i] = sampleLushBiomeWeight(v);
     const radius = PLANET_RADIUS + h * TERRAIN_AMP;
     posAttr.setXYZ(i, v.x * radius, v.y * radius, v.z * radius);
 
@@ -449,6 +481,7 @@ export function createPrimordialPlanet(planktonList = []) {
     colors[i * 3 + 2] = tmpColor.b;
   }
   terrainGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  terrainGeo.setAttribute("aLush", new THREE.BufferAttribute(lushWeights, 1));
   terrainGeo.computeVertexNormals();
 
   const terrainMat = createTriplanarPlanetMaterial(albedoTex, normalTex);
@@ -477,11 +510,15 @@ export function createPrimordialPlanet(planktonList = []) {
   atmosphereMesh.name = "spore-atmosphere";
   group.add(atmosphereMesh);
 
-  // 4. Radial miniature Spore trees & boulders + async 3D Sketchfab prehistoric flora
+  // 4. Radial miniature Spore trees & boulders + async 3D Sketchfab prehistoric flora (8 species)
   const flora = _buildMiniatureFloraGroup();
   const floraLoaderHandle = loadAndPopulatePrehistoricFlora(
     flora.floraGroup,
-    flora.treeSpots,
+    {
+      treeSpots: flora.treeSpots,
+      undergrowthSpots: flora.undergrowthSpots,
+      mossRockSpots: flora.mossRockSpots,
+    },
     (dir) => PLANET_RADIUS + sampleTerrainHeight(dir) * TERRAIN_AMP,
     flora.placeholderTreeMeshes
   );

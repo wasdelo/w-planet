@@ -167,6 +167,7 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
     STRAIT_MIDPOINT,
     ISLAND_C_CENTER,
     sampleTerrainHeight,
+    sampleLushBiomeWeight,
     createPrimordialPlanet,
   } = await import("../src/planet.js");
   assert.ok(TERRAIN_AMP >= 2.0, `Expected 3D terrain amplitude >= 2.0, got ${TERRAIN_AMP}`);
@@ -182,6 +183,29 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
 
   const planet = createPrimordialPlanet([]);
   assert.equal(planet.terrainMesh.geometry.type, "IcosahedronGeometry", "Expected uniform IcosahedronGeometry (zero polar pinching)");
+  assert.ok(planet.terrainMesh.geometry.attributes.aLush, "Expected per-vertex aLush attribute on terrainMesh");
+
+  // Verify balanced lush-green vs rocky-amber biome distribution on land
+  let landSamples = 0;
+  let lushLandSamples = 0;
+  let maxLush = 0;
+  let minLushOnLand = 1;
+  for (let i = 0; i < 600; i++) {
+    const y = 1 - ((i + 0.5) / 600) * 2;
+    const rp = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = i * 2.39996323;
+    const dir = new THREE.Vector3(Math.cos(phi) * rp, y, Math.sin(phi) * rp);
+    if (sampleTerrainHeight(dir) > 0.12) {
+      landSamples++;
+      const lw = sampleLushBiomeWeight(dir);
+      maxLush = Math.max(maxLush, lw);
+      minLushOnLand = Math.min(minLushOnLand, lw);
+      if (lw > 0.45) lushLandSamples++;
+    }
+  }
+  const lushFrac = lushLandSamples / Math.max(1, landSamples);
+  assert.ok(maxLush > 0.6 && minLushOnLand < 0.3, `Expected both lush (>0.6) and rocky (<0.3) land, got [${minLushOnLand}, ${maxLush}]`);
+  assert.ok(lushFrac >= 0.25 && lushFrac <= 0.75, `Expected balanced lush land fraction (25%-75%), got ${(lushFrac * 100).toFixed(1)}%`);
 
   assert.ok(planet.terrainMesh, "Missing terrainMesh");
   assert.ok(planet.oceanMesh, "Missing oceanMesh");
@@ -291,8 +315,17 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
     assert.ok(fs.existsSync(cpath), `Missing extracted/baked custom planet texture: ${cname}`);
   }
 
-  // Verify all 4 downloaded prehistoric tree GLB files exist with valid glTF headers and flora_loader is 100% offline
-  const requiredFloraGlbs = ["araucaria.glb", "cycad.glb", "tree_fern.glb", "ancient_conifer.glb"];
+  // Verify all 8 downloaded prehistoric tree & undergrowth GLB files exist with valid glTF headers and flora_loader is 100% offline
+  const requiredFloraGlbs = [
+    "araucaria.glb",
+    "cycad.glb",
+    "tree_fern.glb",
+    "ancient_conifer.glb",
+    "bush_lush.glb",
+    "fern_cluster.glb",
+    "grass_clump.glb",
+    "moss_rock.glb",
+  ];
   for (const fname of requiredFloraGlbs) {
     const fpath = path.join(WEB_ROOT, "assets", "models", "flora", fname);
     assert.ok(fs.existsSync(fpath), `Missing prehistoric flora GLB: ${fpath}`);

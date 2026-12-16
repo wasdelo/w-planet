@@ -8,41 +8,77 @@ const UP_Y = new THREE.Vector3(0, 1, 0);
 export const FLORA_SPECIES_CONFIG = {
   araucaria: {
     url: "/assets/models/flora/araucaria.glb",
-    targetHeight: 1.45,
-    minH: 0.20,
-    maxH: 0.56,
+    layer: "tree",
+    targetHeight: 1.35,
+    minH: 0.16,
+    maxH: 0.62,
   },
   cycad: {
     url: "/assets/models/flora/cycad.glb",
-    targetHeight: 0.85,
-    minH: 0.09,
-    maxH: 0.30,
+    layer: "tree",
+    targetHeight: 0.82,
+    minH: 0.08,
+    maxH: 0.36,
   },
   tree_fern: {
     url: "/assets/models/flora/tree_fern.glb",
-    targetHeight: 0.95,
+    layer: "tree",
+    targetHeight: 0.92,
     minH: 0.10,
-    maxH: 0.34,
+    maxH: 0.42,
   },
   ancient_conifer: {
     url: "/assets/models/flora/ancient_conifer.glb",
-    targetHeight: 1.55,
-    minH: 0.22,
+    layer: "tree",
+    targetHeight: 1.45,
+    minH: 0.18,
+    maxH: 0.62,
+  },
+  bush_lush: {
+    url: "/assets/models/flora/bush_lush.glb",
+    layer: "undergrowth",
+    targetHeight: 0.62,
+    minH: 0.08,
     maxH: 0.56,
+  },
+  fern_cluster: {
+    url: "/assets/models/flora/fern_cluster.glb",
+    layer: "undergrowth",
+    targetHeight: 0.50,
+    minH: 0.08,
+    maxH: 0.56,
+  },
+  grass_clump: {
+    url: "/assets/models/flora/grass_clump.glb",
+    layer: "undergrowth",
+    targetHeight: 0.44,
+    minH: 0.08,
+    maxH: 0.54,
+  },
+  moss_rock: {
+    url: "/assets/models/flora/moss_rock.glb",
+    layer: "rock",
+    targetHeight: 0.58,
+    minH: 0.08,
+    maxH: 0.64,
   },
 };
 
-function _pickFloraSpecies(spot) {
-  const { h, seed } = spot;
-  const candidates = [];
-  for (const [key, cfg] of Object.entries(FLORA_SPECIES_CONFIG)) {
-    if (h >= cfg.minH && h <= cfg.maxH) candidates.push(key);
+function _pickLayerSpecies(spot, layer, idx = 0) {
+  const { h } = spot;
+  const entries = Object.entries(FLORA_SPECIES_CONFIG).filter(([, cfg]) => cfg.layer === layer);
+  const candidates = entries.filter(([, cfg]) => h >= cfg.minH && h <= cfg.maxH);
+  const pool = (candidates.length > 0 ? candidates : entries).map(([k]) => k);
+  // Keep higher-poly grass_clump lighter in count (~1 in 5 undergrowth) vs bushes & ferns
+  if (layer === "undergrowth" && pool.includes("bush_lush") && pool.includes("fern_cluster")) {
+    const r = idx % 5;
+    if (r === 0 && pool.includes("grass_clump")) return "grass_clump";
+    return r % 2 === 1 ? "bush_lush" : "fern_cluster";
   }
-  const pool = candidates.length > 0 ? candidates : Object.keys(FLORA_SPECIES_CONFIG);
-  return pool[Math.abs(seed) % pool.length];
+  return pool[idx % pool.length];
 }
 
-function _normalizeFloraMaterial(srcMat) {
+function _normalizeFloraMaterial(srcMat, layer, species = "") {
   if (!srcMat) {
     return new THREE.MeshStandardMaterial({
       color: "#3f6e22",
@@ -53,12 +89,10 @@ function _normalizeFloraMaterial(srcMat) {
   }
   const mat = srcMat.clone();
   mat.side = THREE.DoubleSide;
-  if (mat.transparent || mat.alphaMap || mat.map) {
-    if (mat.transparent || mat.alphaMap) {
-      mat.alphaTest = Math.max(mat.alphaTest || 0, 0.35);
-      mat.transparent = false;
-      mat.depthWrite = true;
-    }
+  if (mat.transparent || mat.alphaMap) {
+    mat.alphaTest = Math.max(mat.alphaTest || 0, 0.35);
+    mat.transparent = false;
+    mat.depthWrite = true;
   }
   if (typeof mat.roughness === "number") {
     mat.roughness = Math.max(mat.roughness, 0.74);
@@ -66,19 +100,25 @@ function _normalizeFloraMaterial(srcMat) {
   if (typeof mat.metalness === "number") {
     mat.metalness = 0.0;
   }
-  if (mat.color) {
-    const luma = mat.color.r * 0.299 + mat.color.g * 0.587 + mat.color.b * 0.114;
-    if (luma < 0.35) {
-      mat.color.lerp(new THREE.Color("#d9ead3"), 0.55);
+  if (mat.color && layer !== "rock") {
+    if (species === "grass_clump") {
+      mat.color.multiply(new THREE.Color("#4f8622"));
+    } else {
+      const luma = mat.color.r * 0.299 + mat.color.g * 0.587 + mat.color.b * 0.114;
+      if (luma < 0.35) {
+        mat.color.lerp(new THREE.Color("#d9ead3"), 0.55);
+      }
     }
   }
-  mat.emissive = new THREE.Color("#182c0e");
-  mat.emissiveIntensity = 0.28;
+  if (layer !== "rock") {
+    mat.emissive = new THREE.Color("#182c0e");
+    mat.emissiveIntensity = 0.28;
+  }
   mat.needsUpdate = true;
   return mat;
 }
 
-function _extractNormalizedSubmeshes(root, cfg) {
+function _extractNormalizedSubmeshes(root, cfg, species) {
   root.updateMatrixWorld(true);
   const rawBox = new THREE.Box3().setFromObject(root);
   const rawSize = new THREE.Vector3();
@@ -86,13 +126,12 @@ function _extractNormalizedSubmeshes(root, cfg) {
   const height = Math.max(0.001, rawSize.y);
   const scale = cfg.targetHeight / height;
 
-  // Center X/Z around 0 and sink min.y to -0.08 so trunks sit firmly in sloped crust
   const centerX = (rawBox.min.x + rawBox.max.x) * 0.5;
   const centerZ = (rawBox.min.z + rawBox.max.z) * 0.5;
   const minY = rawBox.min.y;
 
   const normMatrix = new THREE.Matrix4()
-    .makeTranslation(0, -0.08, 0)
+    .makeTranslation(0, -0.07, 0)
     .multiply(new THREE.Matrix4().makeScale(scale, scale, scale))
     .multiply(new THREE.Matrix4().makeTranslation(-centerX, -minY, -centerZ));
 
@@ -105,7 +144,7 @@ function _extractNormalizedSubmeshes(root, cfg) {
     geom.computeVertexNormals();
 
     const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    const mat = _normalizeFloraMaterial(rawMat);
+    const mat = _normalizeFloraMaterial(rawMat, cfg.layer, species);
     parts.push({ geometry: geom, material: mat });
   });
   return parts;
@@ -113,7 +152,7 @@ function _extractNormalizedSubmeshes(root, cfg) {
 
 export function loadAndPopulatePrehistoricFlora(
   floraGroup,
-  treeSpots,
+  spotsInput,
   terrainRadiusAt,
   placeholderMeshes = []
 ) {
@@ -132,15 +171,20 @@ export function loadAndPopulatePrehistoricFlora(
   loader.setDRACOLoader(draco);
   loader.setMeshoptDecoder(MeshoptDecoder);
 
-  const buckets = {
-    araucaria: [],
-    cycad: [],
-    tree_fern: [],
-    ancient_conifer: [],
-  };
-  for (const spot of treeSpots) {
-    const sp = _pickFloraSpecies(spot);
-    buckets[sp].push(spot);
+  const buckets = Object.fromEntries(Object.keys(FLORA_SPECIES_CONFIG).map((k) => [k, []]));
+
+  const treeSpots = Array.isArray(spotsInput) ? spotsInput : spotsInput.treeSpots || [];
+  const undergrowthSpots = Array.isArray(spotsInput) ? [] : spotsInput.undergrowthSpots || [];
+  const mossRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.mossRockSpots || [];
+
+  for (let i = 0; i < treeSpots.length; i++) {
+    buckets[_pickLayerSpecies(treeSpots[i], "tree", i)].push(treeSpots[i]);
+  }
+  for (let i = 0; i < undergrowthSpots.length; i++) {
+    buckets[_pickLayerSpecies(undergrowthSpots[i], "undergrowth", i)].push(undergrowthSpots[i]);
+  }
+  for (const spot of mossRockSpots) {
+    buckets.moss_rock.push(spot);
   }
 
   const dummy = new THREE.Object3D();
@@ -156,7 +200,7 @@ export function loadAndPopulatePrehistoricFlora(
       cfg.url,
       (gltf) => {
         if (disposed) return;
-        const parts = _extractNormalizedSubmeshes(gltf.scene, cfg);
+        const parts = _extractNormalizedSubmeshes(gltf.scene, cfg, species);
         if (parts.length === 0) return;
 
         if (!placeholdersHidden) {
@@ -177,10 +221,13 @@ export function loadAndPopulatePrehistoricFlora(
           for (let i = 0; i < spots.length; i++) {
             const { dir, seed } = spots[i];
             const groundR = terrainRadiusAt(dir);
-            const sc = 0.78 + ((seed * 0.6180339887) % 1.0) * 0.57;
-            const yaw = ((seed * 2.39996323) % (Math.PI * 2));
-            const tiltX = (((seed * 0.381966) % 1.0) - 0.5) * 0.20; // ±6°
-            const tiltZ = (((seed * 0.754877) % 1.0) - 0.5) * 0.20;
+            const sc =
+              cfg.layer === "undergrowth"
+                ? 0.72 + ((seed * 0.6180339887) % 1.0) * 0.65
+                : 0.78 + ((seed * 0.6180339887) % 1.0) * 0.57;
+            const yaw = (seed * 2.39996323) % (Math.PI * 2);
+            const tiltX = (((seed * 0.381966) % 1.0) - 0.5) * 0.22;
+            const tiltZ = (((seed * 0.754877) % 1.0) - 0.5) * 0.22;
 
             qAlign.setFromUnitVectors(UP_Y, dir);
             qYaw.setFromAxisAngle(UP_Y, yaw);

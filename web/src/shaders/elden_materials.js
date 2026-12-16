@@ -230,8 +230,10 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         "#include <common>",
         /* glsl */ `
         #include <common>
+        attribute float aLush;
         varying vec3 vSporeLocalPos;
         varying vec3 vSporeLocalNormal;
+        varying float vSporeLush;
         `
       )
       .replace(
@@ -240,6 +242,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         #include <begin_vertex>
         vSporeLocalPos = position;
         vSporeLocalNormal = normal;
+        vSporeLush = aLush;
         `
       );
 
@@ -254,6 +257,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         uniform float uSporeScale;
         varying vec3 vSporeLocalPos;
         varying vec3 vSporeLocalNormal;
+        varying float vSporeLush;
         `
       )
       .replace(
@@ -269,7 +273,20 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         vec3 sporeColY = texture2D(uSporeAlbedo, sporeUvY).rgb;
         vec3 sporeColZ = texture2D(uSporeAlbedo, sporeUvZ).rgb;
         vec3 sporeTriAlbedo = sporeColX * sporeBlend.x + sporeColY * sporeBlend.y + sporeColZ * sporeBlend.z;
-        diffuseColor.rgb *= sporeTriAlbedo;
+
+        // Blend realistic verdant mossy/meadow zones (~50%) while keeping rocky amber zones crisp
+        float sporeLuma = dot(sporeTriAlbedo, vec3(0.299, 0.587, 0.114));
+        float sporeTone = smoothstep(0.08, 0.65, sporeLuma);
+        vec3 sporeLushDeep = vec3(0.06, 0.18, 0.04);
+        vec3 sporeLushMid = vec3(0.16, 0.38, 0.09);
+        vec3 sporeLushSun = vec3(0.32, 0.52, 0.14);
+        vec3 sporeLushCol = mix(
+          mix(sporeLushDeep, sporeLushMid, smoothstep(0.0, 0.55, sporeTone)),
+          sporeLushSun,
+          smoothstep(0.50, 1.0, sporeTone)
+        );
+        vec3 sporeFinalAlbedo = mix(sporeTriAlbedo, sporeLushCol, smoothstep(0.18, 0.82, vSporeLush));
+        diffuseColor.rgb *= sporeFinalAlbedo;
         `
       )
       .replace(

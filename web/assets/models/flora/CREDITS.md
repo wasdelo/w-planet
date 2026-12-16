@@ -21,3 +21,23 @@ All 4 prehistoric tree `.glb` models in `web/assets/models/flora/` were download
    - **Author**: PuzzledPapaya (`@PuzzledPapaya`, https://sketchfab.com/PuzzledPapaya)
    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
    - **Source**: https://sketchfab.com/3d-models/ginkgo-tree-springsummer-2aa9348064c243f8b1f67ba73707c45e
+
+5. **`bush_lush.glb`** — *Cliff Shrub For Terrain*
+   - **Author**: Natural_Disbuster (`@lemedesign`, https://sketchfab.com/lemedesign)
+   - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+   - **Source**: https://sketchfab.com/3d-models/cliff-shrub-for-terrain-7a0f2bf2982c4ff8bacc67856fdbfae2
+
+6. **`fern_cluster.glb`** — *Fern*
+   - **Author**: zvanstone (`@zvanstone`, https://sketchfab.com/zvanstone)
+   - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+   - **Source**: https://sketchfab.com/3d-models/fern-0773992894ef4747b94f03e6eb69d620
+
+7. **`grass_clump.glb`** — *Tuft Of Grass*
+   - **Author**: rk8359041 (`@rk8359041`, https://sketchfab.com/rk8359041)
+   - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+   - **Source**: https://sketchfab.com/3d-models/tuft-of-grass-92ef3a61d1244e8186b4129b56e2c83d
+
+8. **`moss_rock.glb`** — *N081j Mossy Rock*
+   - **Author**: bimage (`@bimage`, https://sketchfab.com/bimage)
+   - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+   - **Source**: https://sketchfab.com/3d-models/n081j-mossy-rock-b4b1a69a14be4db284f6ccde5c9f340f
