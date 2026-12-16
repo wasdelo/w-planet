@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createCoreStarMaterial } from "./shaders/elden_materials.js";
 
 export class ConstellationRig {
-  constructor(stars = [], internalLinks = [], bertinColor = {}) {
+  constructor(stars = [], internalLinks = [], bertinColor = {}, bertinOrientation = {}) {
     this.group = new THREE.Group();
     this.group.name = "constellation-rig";
     this.stars = stars;
@@ -10,12 +10,16 @@ export class ConstellationRig {
     this.starRecords = [];
     this.starById = new Map();
     this.starMeshes = [];
+    const flowDeg = Number.isFinite(bertinOrientation?.flow_angle_deg) ? bertinOrientation.flow_angle_deg : 52.5;
+    this.flowAngleRad = THREE.MathUtils.degToRad(flowDeg);
 
     const rimHex = bertinColor?.rim_hex || "#bae6fd";
     const baseHex = bertinColor?.hex || "#38bdf8";
 
-    const coreGeo = new THREE.SphereGeometry(0.13, 14, 14);
-    const normalGeo = new THREE.SphereGeometry(0.062, 10, 10);
+    this.coreRadius = 0.105;
+    this.normalRadius = 0.052;
+    const coreGeo = new THREE.SphereGeometry(this.coreRadius, 14, 14);
+    const normalGeo = new THREE.SphereGeometry(this.normalRadius, 10, 10);
     this.coreMat = createCoreStarMaterial("#fde68a");
     this.starMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(rimHex),
@@ -65,27 +69,39 @@ export class ConstellationRig {
     }
 
     const lastIdx = spineFrames.length - 1;
+    const validRange = spineFrames.validRange || { minT: 0.18, maxT: 0.78 };
     for (const rec of this.starRecords) {
       const st = rec.data;
-      const idx = Math.min(lastIdx, Math.max(0, Math.round((st.spine_t ?? 0.5) * lastIdx)));
+      const rawT = Math.min(1.0, Math.max(0.0, st.spine_t ?? 0.5));
+      const mappedT = validRange.minT + rawT * (validRange.maxT - validRange.minT);
+      const idx = Math.min(lastIdx, Math.max(0, Math.round(mappedT * lastIdx)));
       const seg = spineFrames[idx];
+      const segRx = seg.rx ?? seg.radius ?? 0.12;
+      const segRy = seg.ry ?? seg.radius ?? 0.12;
+      const minAxis = Math.min(segRx, segRy);
       if (st.is_core_hub) {
         rec.localPos.copy(seg.pos);
-        const pulse = 1.0 + 0.14 * Math.sin(time * 2.6);
+        const maxCoreScale = Math.min(1.12, Math.max(0.45, (minAxis * 0.65) / this.coreRadius));
+        const pulse = Math.min(maxCoreScale, 0.95 + 0.12 * Math.sin(time * 2.6));
         rec.mesh.scale.setScalar(pulse);
       } else {
-        // Strictly bounded within 0.85 * seg.radius so stars never poke out of the translucent shell
-        const safeR = Math.min(0.84, Math.max(0.0, st.radial_r ?? 0.4)) * seg.radius * 0.88;
-        const ang = (st.radial_angle ?? 0) + Math.sin(time * 0.8 + idx) * 0.08;
+        const maxScale = Math.min(1.0, Math.max(0.45, (minAxis * 0.55) / this.normalRadius));
+        const desiredScale = highlightedStarId === st.id ? Math.min(1.45, maxScale * 1.35) : maxScale;
+        const actualStarR = this.normalRadius * desiredScale;
+        const availX = Math.max(0.0, segRx * 0.72 - actualStarR);
+        const availY = Math.max(0.0, segRy * 0.72 - actualStarR);
+        const radialFrac = Math.min(0.85, Math.max(0.0, st.radial_r ?? 0.4));
+        const ang = (st.radial_angle ?? 0) + this.flowAngleRad + Math.sin(time * 0.65 + idx) * 0.06;
         const cos = Math.cos(ang);
         const sin = Math.sin(ang);
+        const offX = cos * radialFrac * availX;
+        const offY = sin * radialFrac * availY;
         rec.localPos.set(
-          seg.pos.x + (seg.binormal.x * cos + seg.normal.x * sin) * safeR,
-          seg.pos.y + (seg.binormal.y * cos + seg.normal.y * sin) * safeR,
-          seg.pos.z + (seg.binormal.z * cos + seg.normal.z * sin) * safeR
+          seg.pos.x + seg.binormal.x * offX + seg.normal.x * offY,
+          seg.pos.y + seg.binormal.y * offX + seg.normal.y * offY,
+          seg.pos.z + seg.binormal.z * offX + seg.normal.z * offY
         );
-        const scale = highlightedStarId === st.id ? 1.65 : 1.0;
-        rec.mesh.scale.setScalar(scale);
+        rec.mesh.scale.setScalar(desiredScale);
       }
       rec.mesh.position.copy(rec.localPos);
     }
@@ -100,7 +116,7 @@ export class ConstellationRig {
       const a = this.starById.get(aId).localPos;
       const b = this.starById.get(bId).localPos;
       mid.addVectors(a, b).multiplyScalar(0.5);
-      mid.y += 0.06;
+      mid.y += 0.015;
       pPrev.copy(a);
       for (let s = 1; s <= segsPerLink; s++) {
         const u = s / segsPerLink;

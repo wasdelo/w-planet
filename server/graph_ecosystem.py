@@ -690,8 +690,8 @@ def build_planet_payload(
             is_hybrid_gold = True
         hex_col, rim_hex = _color_for_domain(domain, is_hybrid_gold)
 
-        # Bertin #7: Orientamento -> crest angle 15..85 deg
-        crest_angle_deg = round(15.0 + cl["vitality"] * 70.0, 2)
+        # Bertin #7: Orientamento -> internal cosmic nebula flow angle 15..90 deg
+        flow_angle_deg = round(15.0 + cl["vitality"] * 75.0, 2)
 
         # Build stars anchored deterministically along body segments
         hub_path = cl["hub_path"]
@@ -709,7 +709,7 @@ def build_planet_payload(
                 spine_t, radial_r, radial_angle = 0.42, 0.0, 0.0
             else:
                 frac = s_idx / max(1, len(ordered_stars) - 1)
-                spine_t = round(0.10 + frac * 0.80, 4)
+                spine_t = round(0.18 + frac * 0.60, 4)
                 radial_r = round(0.20 + 0.50 * ((s_idx * 0.61803398875) % 1.0), 4)
                 radial_angle = round((s_idx * 2.399963229728653) % (2.0 * math.pi), 4)
             stars.append(
@@ -774,7 +774,7 @@ def build_planet_payload(
                     },
                     "orientation": {
                         "vitality": cl["vitality"],
-                        "crest_angle_deg": crest_angle_deg,
+                        "flow_angle_deg": flow_angle_deg,
                     },
                 },
                 "stars": stars,

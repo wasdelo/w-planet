@@ -7,7 +7,7 @@ export const BERTIN_VARIABLES = [
   { key: "color", label: "4. Colore", desc: "Tinta della nebulosa interna dall'area tematica (oro puro per ibridi)." },
   { key: "value", label: "5. Valore", desc: "Luminosità e radianza dalla padronanza SRS / consolidamento medio." },
   { key: "grain", label: "6. Grana", desc: "Densità e finezza della polvere cosmica interna dalla densità di legami." },
-  { key: "orientation", label: "7. Orientamento", desc: "Apertura delle creste dorsali di luce (15°–85°) dalla vitalità recente." },
+  { key: "orientation", label: "7. Orientamento", desc: "Angolo dei flussi stellari interni (15°–90°) dalla vitalità recente." },
 ];
 
 const REALM_IT = { sky: "Cielo", land: "Terraferma", ocean: "Oceano" };
@@ -346,7 +346,7 @@ export function initHudController({
       ["Dimensione · Concetti", `${b.size.concept_count} stelle`, Math.min(1, b.size.concept_count / 20)],
       ["Valore · Padronanza", `${Math.round(b.value.mastery_score * 100)}%`, b.value.mastery_score],
       ["Grana · Densità interna", `${Math.round(b.grain.internal_density * 100)}%`, b.grain.internal_density],
-      ["Orientamento · Vitalità", `${Math.round(b.orientation.crest_angle_deg)}°`, b.orientation.vitality],
+      ["Orientamento · Flusso stellare", `${Math.round(b.orientation.flow_angle_deg ?? 55)}°`, b.orientation.vitality],
     ];
     cardEl.innerHTML = `
       <div class="card-eyebrow">${escapeHtml(REALM_IT[creature.realm] || creature.realm)} · ${escapeHtml(creature.species_label)}</div>

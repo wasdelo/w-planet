@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import {
-  createDorsalFilamentsMaterial,
   createEldenShellMaterial,
   createPhotorealEldenGlbMaterial,
   updateEldenMaterialUniforms,
@@ -9,7 +8,6 @@ import { ConstellationRig } from "../constellation.js";
 import { prepareNormalizedGlbInstance } from "./glb_loader.js";
 import {
   buildCreatureBodyGeometry,
-  buildDorsalCrestsGeometry,
   computeSpineFrames,
   deformSpineBoundGeometry,
   getSpeciesProfile,
@@ -19,6 +17,7 @@ import {
 
 const _tmpMatrix = new THREE.Matrix4();
 const _tmpQuat = new THREE.Quaternion();
+const _tmpVec = new THREE.Vector3();
 const _pitchAxis = new THREE.Vector3(1, 0, 0);
 const _negBinormal = new THREE.Vector3();
 const _negTangent = new THREE.Vector3();
@@ -38,7 +37,6 @@ export class CreatureActor {
     this.id = creatureData.id;
     this.data = creatureData;
     this.profile = getSpeciesProfile(creatureData.species);
-    this.crestAngleDeg = creatureData?.bertin?.orientation?.crest_angle_deg ?? 55;
     this.scaleFactor = creatureData?.bertin?.size?.scale_factor ?? 1.0;
 
     this.group = new THREE.Group();
@@ -50,7 +48,7 @@ export class CreatureActor {
     this.group.add(this.bodyPivot);
 
     this.currentSpineFrames = computeSpineFrames(this.profile, 0, 0);
-    const { bodyGeo, rigParts, restFrames } = buildCreatureBodyGeometry(this.profile, this.crestAngleDeg, {
+    const { bodyGeo, rigParts, restFrames } = buildCreatureBodyGeometry(this.profile, 55, {
       buildMergedAppendages: false,
     });
     this.restSpineFrames = restFrames;
@@ -141,19 +139,12 @@ export class CreatureActor {
       });
     }
 
-    // Dorsal Elden Beast light filaments oriented by Bertin #7 (Orientation) & bound to spine sway
-    const { geo: crestGeo } = buildDorsalCrestsGeometry(this.restSpineFrames, this.crestAngleDeg);
-    this.crestMaterial = createDorsalFilamentsMaterial(creatureData.bertin);
-    this.dorsalCrestMesh = new THREE.Mesh(crestGeo, this.crestMaterial);
-    this.dorsalCrestMesh.userData.creatureId = this.id;
-    this.bodyPivot.add(this.dorsalCrestMesh);
-    this.ownedGeometries.push(crestGeo);
-
-    // Inner star constellation
+    // Inner star constellation (Bertin #7 Orientation tilts internal constellation alignment)
     this.constellation = new ConstellationRig(
       creatureData.stars || [],
       creatureData.internal_links || [],
-      creatureData.bertin?.color || {}
+      creatureData.bertin?.color || {},
+      creatureData.bertin?.orientation || {}
     );
     this.bodyPivot.add(this.constellation.group);
 
@@ -185,6 +176,8 @@ export class CreatureActor {
     this.glbBaseSpineFrames = null;
     this.glbMaterials = [];
     this.glbSwimWaveAmp = 0;
+    this.glbTorsoBone = null;
+    this.glbTorsoRestPos = null;
   }
 
   applyGlbTemplate(gltf) {
@@ -223,6 +216,8 @@ export class CreatureActor {
     this.glbHasAnimation = prepared.hasAnimation;
     this.glbSwimWaveAmp = prepared.hasAnimation ? 0.0 : Math.min(0.11, (this.profile.swayAmp || 0.07) * 0.9);
     this.glbBaseSpineFrames = prepared.medialSpine;
+    this.glbTorsoBone = prepared.torsoBone || null;
+    this.glbTorsoRestPos = prepared.torsoRestPos ? prepared.torsoRestPos.clone() : null;
     this.currentSpineFrames = prepared.medialSpine.map((f) => ({
       ...f,
       pos: f.pos.clone(),
@@ -230,6 +225,7 @@ export class CreatureActor {
       normal: f.normal.clone(),
       binormal: f.binormal.clone(),
     }));
+    this.currentSpineFrames.validRange = prepared.medialSpine.validRange || null;
 
     this.hitMeshes = [];
     this.glbMaterials = [];
@@ -248,12 +244,6 @@ export class CreatureActor {
     }
     this.bodyPivot.add(this.glbRoot);
 
-    // Anchor Bertin #7 dorsal light crests along the actual GLB spine
-    const { geo: newCrestGeo } = buildDorsalCrestsGeometry(this.glbBaseSpineFrames, this.crestAngleDeg);
-    this.dorsalCrestMesh.geometry.dispose();
-    this.dorsalCrestMesh.geometry = newCrestGeo;
-    this.ownedGeometries.push(newCrestGeo);
-
     const headBase = interpolateSpineFrame(this.glbBaseSpineFrames, 0.10, _scratchFrame);
     this.roarRingMesh.position.set(headBase.pos.x, headBase.pos.y, headBase.pos.z + 0.15);
     this.isGlbActive = true;
@@ -271,6 +261,17 @@ export class CreatureActor {
       if (this.glbMixer && this.glbHasAnimation) {
         this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0));
       }
+      let boneDx = 0;
+      let boneDy = 0;
+      let boneDz = 0;
+      if (this.glbTorsoBone && this.glbTorsoRestPos && this.glbHasAnimation) {
+        this.glbRoot.updateMatrixWorld(true);
+        this.glbTorsoBone.getWorldPosition(_tmpVec);
+        this.glbRoot.worldToLocal(_tmpVec);
+        boneDx = Math.max(-0.35, Math.min(0.35, _tmpVec.x - this.glbTorsoRestPos.x));
+        boneDy = Math.max(-0.35, Math.min(0.35, _tmpVec.y - this.glbTorsoRestPos.y));
+        boneDz = Math.max(-0.35, Math.min(0.35, _tmpVec.z - this.glbTorsoRestPos.z));
+      }
       const len = Math.max(0.5, this.profile.length);
       for (let i = 0; i < this.glbBaseSpineFrames.length; i++) {
         const base = this.glbBaseSpineFrames[i];
@@ -284,13 +285,14 @@ export class CreatureActor {
             : 0;
         const nodY = base.t < 0.28 ? -this.nodAmount * ((0.28 - base.t) / 0.28) * 0.22 : 0;
         const breathY = this.glbSwimWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 : 0;
-        curr.pos.set(base.pos.x + waveX, base.pos.y + nodY + breathY, base.pos.z);
+        curr.pos.set(base.pos.x + waveX + boneDx, base.pos.y + nodY + breathY + boneDy, base.pos.z + boneDz);
         curr.tangent.copy(base.tangent);
         curr.normal.copy(base.normal);
         curr.binormal.copy(base.binormal);
+        curr.rx = base.rx;
+        curr.ry = base.ry;
         curr.radius = base.radius;
       }
-      deformSpineBoundGeometry(this.dorsalCrestMesh.geometry, this.currentSpineFrames);
       const headFrame = interpolateSpineFrame(this.currentSpineFrames, 0.10, _scratchFrame);
 
       if (this._roarTimer >= 0) {
@@ -308,7 +310,6 @@ export class CreatureActor {
       }
 
       updateEldenMaterialUniforms(this.glbMaterials, elapsed, focusFade);
-      updateEldenMaterialUniforms(this.crestMaterial, elapsed, focusFade);
       this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
       return;
     }
@@ -316,8 +317,7 @@ export class CreatureActor {
     this.currentSpineFrames = computeSpineFrames(this.profile, elapsed, this.nodAmount, undefined, this.currentSpineFrames);
     updateLoftedPositions(this.bodyMesh.geometry, this.currentSpineFrames);
 
-    // Deform spine-bound dorsal crests + species sails/plates/flukes along swaying spine
-    deformSpineBoundGeometry(this.dorsalCrestMesh.geometry, this.currentSpineFrames);
+    // Deform species sails/plates/flukes along swaying spine
     if (this.spineDorsalMesh) {
       deformSpineBoundGeometry(this.spineDorsalMesh.geometry, this.currentSpineFrames);
     }
@@ -403,7 +403,6 @@ export class CreatureActor {
     }
 
     updateEldenMaterialUniforms(this.shellMaterial, elapsed, focusFade);
-    updateEldenMaterialUniforms(this.crestMaterial, elapsed, focusFade);
     this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
   }
 
@@ -423,7 +422,6 @@ export class CreatureActor {
       mat.dispose();
     }
     this.shellMaterial.dispose();
-    this.crestMaterial.dispose();
     this.roarMat.dispose();
     this.constellation.dispose();
   }

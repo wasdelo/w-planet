@@ -138,7 +138,7 @@ function animate() {
   currentShellFade = THREE.MathUtils.lerp(currentShellFade, cameraCtrl.targetShellFade, Math.min(1, dt * 6.0));
   const fadeForId = (id) => {
     if (activeBertinKey === "orientation") {
-      // Slightly dim shell to emphasize Bertin #7 dorsal light filaments
+      // Slightly dim shell to emphasize Bertin #7 internal angled cosmic streams
       return 0.45;
     }
     if (cameraCtrl.mode === "CONSTELLATION" && id === cameraCtrl.selectedCreatureId) {

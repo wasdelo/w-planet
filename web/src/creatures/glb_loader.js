@@ -127,11 +127,48 @@ function _sampleWorldVertices(rootObj, maxTotalSamples = 6000) {
   return { points, box, meshes };
 }
 
+function _raySliceInterval(raycaster, origin, dir, meshes, axis, refCoord) {
+  raycaster.set(origin, dir);
+  const hits = raycaster.intersectObjects(meshes, false);
+  if (!hits || hits.length < 2) return null;
+
+  // Deduplicate nearly-coincident hits (e.g. double-sided seam vertices)
+  const coords = [];
+  for (const h of hits) {
+    const c = h.point[axis];
+    if (coords.length === 0 || Math.abs(c - coords[coords.length - 1]) > 0.004) {
+      coords.push(c);
+    }
+  }
+  if (coords.length < 2) return null;
+
+  // Pair entry/exit intervals and pick the one containing or closest to refCoord
+  let best = null;
+  let bestDist = Infinity;
+  for (let k = 0; k + 1 < coords.length; k += 2) {
+    const a = coords[k];
+    const b = coords[k + 1];
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    if (hi - lo < 0.04) continue;
+    const dist = refCoord >= lo && refCoord <= hi ? 0 : Math.min(Math.abs(refCoord - lo), Math.abs(refCoord - hi));
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = { lo, hi };
+    }
+  }
+  return best;
+}
+
 export function extractGlbMedialSpine(normGroup, segs = 56, profile = {}) {
-  const { points, box } = _sampleWorldVertices(normGroup, 8000);
+  const { points, box, meshes } = _sampleWorldVertices(normGroup, 8000);
   const zMin = box.isEmpty() ? -(profile.length || 3.8) * 0.5 : box.min.z;
   const zMax = box.isEmpty() ? (profile.length || 3.8) * 0.5 : box.max.z;
   const zSpan = Math.max(1e-4, zMax - zMin);
+  const yBoxMin = box.isEmpty() ? 0 : box.min.y;
+  const yBoxMax = box.isEmpty() ? 1.6 : box.max.y;
+  const xBoxMin = box.isEmpty() ? -1.5 : box.min.x;
+  const yBoxSpan = Math.max(1e-4, yBoxMax - yBoxMin);
 
   const bins = Array.from({ length: segs }, () => []);
   for (const p of points) {
@@ -140,32 +177,92 @@ export function extractGlbMedialSpine(normGroup, segs = 56, profile = {}) {
     bins[idx].push(p);
   }
 
+  // Temporarily ensure DoubleSide during raycasting so exit faces are always detected
+  const savedSides = [];
+  for (const m of meshes) {
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats) {
+      if (mat) {
+        savedSides.push([mat, mat.side]);
+        mat.side = THREE.DoubleSide;
+      }
+    }
+  }
+
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+  const rayRight = new THREE.Vector3(1, 0, 0);
+
   const rawFrames = new Array(segs);
-  const fallbackY = profile.realm === "land" ? (box.isEmpty() ? 0.8 : (box.min.y + box.max.y) * 0.5) : 0.0;
+  const fallbackY = profile.realm === "land" ? (box.isEmpty() ? 0.8 : (yBoxMin + yBoxMax) * 0.55) : 0.0;
+  const isWinged = (profile?.wingSpan || 0) > 0;
+  const isLand = (profile?.realm || "land") === "land";
 
   for (let i = 0; i < segs; i++) {
     const t = i / (segs - 1);
     const z = lerp(zMax, zMin, t);
-    const bin = bins[i];
+    let bin = bins[i];
+
+    // Filter out outstretched wingtips and lower legs when estimating torso center
+    if (bin.length >= 6) {
+      if (isWinged) {
+        const central = bin.filter((pt) => Math.abs(pt.x) < Math.max(0.55, (profile.length || 3.0) * 0.28));
+        if (central.length >= 4) bin = central;
+      }
+      if (isLand) {
+        const upper = bin.filter((pt) => pt.y >= yBoxMin + yBoxSpan * 0.36);
+        if (upper.length >= 4) bin = upper;
+      }
+    }
+
     let cx = 0;
     let cy = fallbackY;
-    let rx = 0.14;
-    let ry = 0.14;
+    let rx = 0.08;
+    let ry = 0.08;
+    let validInterior = false;
+
     if (bin.length >= 3) {
       const xs = bin.map((pt) => pt.x).sort((a, b) => a - b);
       const ys = bin.map((pt) => pt.y).sort((a, b) => a - b);
       const mid = Math.floor(bin.length * 0.5);
       cx = xs[mid];
       cy = ys[mid];
-      const qLo = Math.floor(bin.length * 0.20);
-      const qHi = Math.min(bin.length - 1, Math.floor(bin.length * 0.80));
-      rx = Math.max(0.08, Math.min(0.65, (xs[qHi] - xs[qLo]) * 0.65));
-      ry = Math.max(0.08, Math.min(0.65, (ys[qHi] - ys[qLo]) * 0.65));
+      const qLo = Math.floor(bin.length * 0.30);
+      const qHi = Math.min(bin.length - 1, Math.floor(bin.length * 0.70));
+      rx = Math.max(0.05, Math.min(0.35, (xs[qHi] - xs[qLo]) * 0.42));
+      ry = Math.max(0.05, Math.min(0.35, (ys[qHi] - ys[qLo]) * 0.42));
+      if (bin.length >= 6 && rx >= 0.08 && ry >= 0.08) {
+        validInterior = true;
+      }
     }
-    rawFrames[i] = { t, x: cx, y: cy, z, rx, ry };
+
+    if (meshes.length > 0 && bin.length >= 3) {
+      rayOrigin.set(cx, yBoxMax + 1.0, z);
+      const yInt = _raySliceInterval(raycaster, rayOrigin, rayDown, meshes, "y", cy);
+      if (yInt) {
+        cy = 0.5 * (yInt.lo + yInt.hi);
+        ry = 0.5 * (yInt.hi - yInt.lo);
+      }
+      rayOrigin.set(xBoxMin - 1.0, cy, z);
+      const xInt = _raySliceInterval(raycaster, rayOrigin, rayRight, meshes, "x", cx);
+      if (xInt) {
+        cx = 0.5 * (xInt.lo + xInt.hi);
+        rx = 0.5 * (xInt.hi - xInt.lo);
+      }
+      if (yInt && xInt) {
+        validInterior = rx >= 0.065 && ry >= 0.065;
+      }
+    }
+
+    rawFrames[i] = { t, x: cx, y: cy, z, rx, ry, validInterior };
   }
 
-  // Smooth bin centers & radii horizontally across empty/sparse bins
+  for (const [mat, origSide] of savedSides) {
+    mat.side = origSide;
+  }
+
+  // Smooth bin centers & radii conservatively so interior bounds stay inside the mesh
   const frames = new Array(segs);
   for (let i = 0; i < segs; i++) {
     let sx = 0;
@@ -173,9 +270,9 @@ export function extractGlbMedialSpine(normGroup, segs = 56, profile = {}) {
     let srx = 0;
     let sry = 0;
     let wSum = 0;
-    for (let k = -2; k <= 2; k++) {
+    for (let k = -1; k <= 1; k++) {
       const j = clamp(i + k, 0, segs - 1);
-      const w = bins[j].length > 0 ? 3 - Math.abs(k) : 0.25;
+      const w = bins[j].length > 0 ? 2 - Math.abs(k) : 0.25;
       sx += rawFrames[j].x * w;
       sy += rawFrames[j].y * w;
       srx += rawFrames[j].rx * w;
@@ -184,20 +281,45 @@ export function extractGlbMedialSpine(normGroup, segs = 56, profile = {}) {
     }
     const cx = sx / wSum;
     const cy = sy / wSum;
-    const rx = Math.max(0.08, srx / wSum);
-    const ry = Math.max(0.08, sry / wSum);
+    const rx = Math.max(0.04, Math.min(rawFrames[i].rx * 1.05, srx / wSum));
+    const ry = Math.max(0.04, Math.min(rawFrames[i].ry * 1.05, sry / wSum));
     frames[i] = {
       t: rawFrames[i].t,
       pos: new THREE.Vector3(cx, cy, rawFrames[i].z),
       rx,
       ry,
       radius: Math.min(rx, ry),
+      validInterior: rawFrames[i].validInterior,
       tangent: new THREE.Vector3(),
       binormal: new THREE.Vector3(),
       normal: new THREE.Vector3(),
       halfLen: zSpan * 0.5,
     };
   }
+
+  // Find largest contiguous valid torso range [minT, maxT]
+  let bestStart = -1;
+  let bestEnd = -1;
+  let curStart = -1;
+  for (let i = 0; i < segs; i++) {
+    if (frames[i].validInterior) {
+      if (curStart < 0) curStart = i;
+      if (i - curStart > bestEnd - bestStart) {
+        bestStart = curStart;
+        bestEnd = i;
+      }
+    } else {
+      curStart = -1;
+    }
+  }
+  const validRange =
+    bestStart >= 0 && bestEnd - bestStart >= 6
+      ? {
+          minT: clamp(frames[bestStart].t, 0.12, 0.45),
+          maxT: clamp(frames[bestEnd].t, 0.52, 0.84),
+        }
+      : { minT: 0.20, maxT: 0.74 };
+  frames.validRange = validRange;
 
   for (let i = 0; i < segs; i++) {
     const prev = frames[i > 0 ? i - 1 : 0].pos;
@@ -272,11 +394,23 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
   const medialSpine = extractGlbMedialSpine(normGroup, 56, profile);
 
   const meshes = [];
+  let torsoBone = null;
+  const torsoRe = /(hips|pelvis|spine|chest|torso|body|root)/i;
   clonedScene.traverse((obj) => {
     if (obj.isMesh) {
       meshes.push(obj);
+      if (!torsoBone && obj.isSkinnedMesh && obj.skeleton?.bones?.length) {
+        torsoBone =
+          obj.skeleton.bones.find((b) => torsoRe.test(String(b.name || ""))) || obj.skeleton.bones[0];
+      }
     }
   });
+  let torsoRestPos = null;
+  if (torsoBone) {
+    torsoRestPos = new THREE.Vector3();
+    torsoBone.getWorldPosition(torsoRestPos);
+    normGroup.worldToLocal(torsoRestPos);
+  }
 
   return {
     normGroup,
@@ -287,6 +421,8 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
     medialSpine,
     meshes,
     scale,
+    torsoBone,
+    torsoRestPos,
   };
 }
 

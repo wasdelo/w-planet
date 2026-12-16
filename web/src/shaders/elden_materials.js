@@ -48,6 +48,8 @@ export function createEldenShellMaterial(bertin = {}) {
   const rimHex = bertin?.color?.rim_hex || "#f5c85c";
   const mastery = Number.isFinite(bertin?.value?.mastery_score) ? bertin.value.mastery_score : 0.5;
   const grain = Number.isFinite(bertin?.grain?.internal_density) ? bertin.grain.internal_density : 0.4;
+  const flowAngleDeg = Number.isFinite(bertin?.orientation?.flow_angle_deg) ? bertin.orientation.flow_angle_deg : 52.5;
+  const flowAngleRad = THREE.MathUtils.degToRad(flowAngleDeg);
 
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -60,6 +62,7 @@ export function createEldenShellMaterial(bertin = {}) {
       uRimColor: { value: new THREE.Color(rimHex) },
       uMasteryValue: { value: mastery },
       uGrainDensity: { value: grain },
+      uFlowAngle: { value: flowAngleRad },
       uFocusFade: { value: 1.0 },
     },
     vertexShader: /* glsl */ `
@@ -81,6 +84,7 @@ export function createEldenShellMaterial(bertin = {}) {
       uniform vec3 uRimColor;
       uniform float uMasteryValue;
       uniform float uGrainDensity;
+      uniform float uFlowAngle;
       uniform float uFocusFade;
 
       varying vec3 vWorldPos;
@@ -102,9 +106,16 @@ export function createEldenShellMaterial(bertin = {}) {
         float keyDiffuse = 0.5 + 0.5 * dot(nWorld, keyLight);
         float contraRim = pow(clamp(dot(nWorld, rimLight) * 0.5 + 0.5, 0.0, 1.0), 2.0);
 
-        // Bertin Grain controls cosmic dust granularity & filament frequency inside body
+        // Bertin Grain controls cosmic dust granularity; Bertin Orientation (uFlowAngle) tilts internal nebula streams
         float grainScale = mix(1.4, 5.2, clamp(uGrainDensity, 0.0, 1.0));
-        vec3 flowPos = vLocalPos * grainScale + vec3(uTime * 0.14, -uTime * 0.11, uTime * 0.09);
+        float fc = cos(uFlowAngle);
+        float fs = sin(uFlowAngle);
+        vec2 rotXY = mat2(fc, -fs, fs, fc) * vLocalPos.xy;
+        rotXY.x *= 0.55;
+        rotXY.y *= 1.45;
+        vec3 orientedLocal = vec3(rotXY, vLocalPos.z);
+        vec3 flowDir = vec3(fc * 0.16, fs * 0.16, 0.08);
+        vec3 flowPos = orientedLocal * grainScale + flowDir * uTime;
         float nebula = fbm3D(flowPos);
         float veins = smoothstep(0.56 - uGrainDensity * 0.16, 0.78, nebula);
 
@@ -625,6 +636,8 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
   const rimHex = bertin?.color?.rim_hex || "#f5c85c";
   const mastery = Number.isFinite(bertin?.value?.mastery_score) ? bertin.value.mastery_score : 0.6;
   const grain = Number.isFinite(bertin?.grain?.internal_density) ? bertin.grain.internal_density : 0.45;
+  const flowAngleDeg = Number.isFinite(bertin?.orientation?.flow_angle_deg) ? bertin.orientation.flow_angle_deg : 52.5;
+  const flowAngleRad = THREE.MathUtils.degToRad(flowAngleDeg);
 
   const isStandard = Boolean(sourceMat && (sourceMat.isMeshStandardMaterial || sourceMat.isMeshPhysicalMaterial));
   const mat = new THREE.MeshStandardMaterial({
@@ -648,13 +661,14 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
     uRimColor: { value: new THREE.Color(rimHex) },
     uMasteryValue: { value: mastery },
     uGrainDensity: { value: grain },
+    uFlowAngle: { value: flowAngleRad },
     uFocusFade: { value: 1.0 },
     uSwimWaveAmp: { value: Number.isFinite(opts.swimWaveAmp) ? opts.swimWaveAmp : 0.0 },
     uBodyLen: { value: Number.isFinite(opts.bodyLen) ? opts.bodyLen : 4.0 },
     uGaitSpeed: { value: Number.isFinite(opts.gaitSpeed) ? opts.gaitSpeed : 2.2 },
   };
   mat.userData.eldenUniforms = eldenUniforms;
-  mat.customProgramCacheKey = () => "elden-photoreal-glb-v1";
+  mat.customProgramCacheKey = () => "elden-photoreal-glb-v2";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, eldenUniforms);
@@ -703,6 +717,7 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
         uniform vec3 uRimColor;
         uniform float uMasteryValue;
         uniform float uGrainDensity;
+        uniform float uFlowAngle;
         uniform float uFocusFade;
         varying vec3 vEldenLocalPos;
         varying vec3 vEldenWorldPos;
@@ -721,7 +736,14 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
         float eldenSkinContrast = smoothstep(0.08, 0.92, eldenSkinLuma);
 
         float eldenGrainScale = mix(1.4, 5.2, clamp(uGrainDensity, 0.0, 1.0));
-        vec3 eldenFlowPos = vEldenLocalPos * eldenGrainScale + vec3(uTime * 0.14, -uTime * 0.11, uTime * 0.09);
+        float eldenFc = cos(uFlowAngle);
+        float eldenFs = sin(uFlowAngle);
+        vec2 eldenRotXY = mat2(eldenFc, -eldenFs, eldenFs, eldenFc) * vEldenLocalPos.xy;
+        eldenRotXY.x *= 0.55;
+        eldenRotXY.y *= 1.45;
+        vec3 eldenOrientedLocal = vec3(eldenRotXY, vEldenLocalPos.z);
+        vec3 eldenFlowDir = vec3(eldenFc * 0.16, eldenFs * 0.16, 0.08);
+        vec3 eldenFlowPos = eldenOrientedLocal * eldenGrainScale + eldenFlowDir * uTime;
         float eldenNebula = fbm3D(eldenFlowPos);
         float eldenVeins = smoothstep(0.56 - uGrainDensity * 0.16, 0.78, eldenNebula);
 

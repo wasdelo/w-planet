@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
 
-function makeSampleCreatureData(species, crestAngleDeg = 60, nStars = 10) {
+function makeSampleCreatureData(species, flowAngleDeg = 60, nStars = 10) {
   const stars = [];
   for (let i = 0; i < nStars; i++) {
     stars.push({
@@ -45,7 +45,7 @@ function makeSampleCreatureData(species, crestAngleDeg = 60, nStars = 10) {
       color: { domain: "AI", hex: "#38bdf8", rim_hex: "#bae6fd", is_hybrid_gold: false },
       value: { mastery_score: 0.75, avg_padronanza: 3.8 },
       grain: { internal_density: 0.45, internal_edges: internal_links.length },
-      orientation: { vitality: 0.65, crest_angle_deg: crestAngleDeg },
+      orientation: { vitality: 0.65, flow_angle_deg: flowAngleDeg },
     },
     stars,
     internal_links,
@@ -124,13 +124,16 @@ test("constellation stars stay inside animated body across all 11 species", asyn
       assert.ok(frames.length >= 48);
 
       const tmpPos = new THREE.Vector3();
+      const vr = frames.validRange || { minT: 0.18, maxT: 0.78 };
       for (const st of actor.data.stars) {
         const ok = actor.constellation.getStarLocalPosition(st.id, tmpPos);
         assert.ok(ok, `Missing star ${st.id}`);
-        const frameIdx = Math.min(frames.length - 1, Math.max(0, Math.round(st.spine_t * (frames.length - 1))));
+        const mappedT = vr.minT + st.spine_t * (vr.maxT - vr.minT);
+        const frameIdx = Math.min(frames.length - 1, Math.max(0, Math.round(mappedT * (frames.length - 1))));
         const seg = frames[frameIdx];
         const dist = tmpPos.distanceTo(seg.pos);
-        assert.ok(dist <= seg.radius * 0.96 + 1e-4, `${sp} star ${st.id} escaped segment radius (${dist} > ${seg.radius})`);
+        const maxR = Math.max(seg.rx ?? seg.radius, seg.ry ?? seg.radius);
+        assert.ok(dist <= maxR * 0.96 + 1e-4, `${sp} star ${st.id} escaped segment radius (${dist} > ${maxR})`);
         if (st.is_core_hub) {
           assert.ok(dist < 0.05, `${sp} core hub must sit at spine chest center`);
         }
@@ -206,21 +209,33 @@ test("articulated limbs, wings, jaws, and spine-bound dorsal features animate sm
   }
 });
 
-test("bertin orientation modulates dorsal crest angle", async () => {
+test("bertin orientation updates internal nebula flow angle without dorsal crests or geometry changes", async () => {
   const { CreatureActor } = await import("../src/creatures/creature_actor.js");
-  const lowCrest = new CreatureActor(makeSampleCreatureData("trex", 20, 6));
-  const highCrest = new CreatureActor(makeSampleCreatureData("trex", 80, 6));
+  const lowFlow = new CreatureActor(makeSampleCreatureData("trex", 20, 6));
+  const highFlow = new CreatureActor(makeSampleCreatureData("trex", 85, 6));
 
-  lowCrest.updateAnimation(0.016, 0.0, 1.0);
-  highCrest.updateAnimation(0.016, 0.0, 1.0);
+  assert.equal(lowFlow.dorsalCrestMesh, undefined, "Expected zero dorsal crest mesh on creature");
+  assert.equal(highFlow.dorsalCrestMesh, undefined, "Expected zero dorsal crest mesh on creature");
 
-  const boxLow = new THREE.Box3().setFromObject(lowCrest.dorsalCrestMesh);
-  const boxHigh = new THREE.Box3().setFromObject(highCrest.dorsalCrestMesh);
-  // Higher crest angle lifts dorsal filaments upward (+Y), increasing vertical span
-  assert.ok(boxHigh.max.y > boxLow.max.y + 0.15, `Expected high crest (${boxHigh.max.y}) > low crest (${boxLow.max.y})`);
+  lowFlow.updateAnimation(0.016, 0.0, 1.0);
+  highFlow.updateAnimation(0.016, 0.0, 1.0);
 
-  lowCrest.dispose();
-  highCrest.dispose();
+  const boxLow = new THREE.Box3().setFromObject(lowFlow.bodyMesh);
+  const boxHigh = new THREE.Box3().setFromObject(highFlow.bodyMesh);
+  assert.ok(Math.abs(boxHigh.max.y - boxLow.max.y) < 1e-4, "Orientation must not alter outer 3D model geometry");
+
+  const uLow = lowFlow.shellMaterial.uniforms.uFlowAngle.value;
+  const uHigh = highFlow.shellMaterial.uniforms.uFlowAngle.value;
+  assert.ok(uHigh > uLow + 0.8, `Expected uFlowAngle to increase with flow_angle_deg (${uLow} vs ${uHigh})`);
+
+  const starLow = new THREE.Vector3();
+  const starHigh = new THREE.Vector3();
+  lowFlow.constellation.getStarLocalPosition("star-1", starLow);
+  highFlow.constellation.getStarLocalPosition("star-1", starHigh);
+  assert.ok(starLow.distanceTo(starHigh) > 1e-3, "Expected constellation orientation to respond to flow_angle_deg");
+
+  lowFlow.dispose();
+  highFlow.dispose();
 });
 
 test("silent roar ring expands and fades", async () => {

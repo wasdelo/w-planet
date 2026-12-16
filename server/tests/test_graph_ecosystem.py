@@ -246,8 +246,8 @@ class GraphEcosystemTests(unittest.TestCase):
             self.assertLessEqual(br["grain"]["internal_density"], 1.0)
             self.assertGreaterEqual(br["orientation"]["vitality"], 0.0)
             self.assertLessEqual(br["orientation"]["vitality"], 1.0)
-            self.assertGreaterEqual(br["orientation"]["crest_angle_deg"], 15.0)
-            self.assertLessEqual(br["orientation"]["crest_angle_deg"], 85.0)
+            self.assertGreaterEqual(br["orientation"]["flow_angle_deg"], 15.0)
+            self.assertLessEqual(br["orientation"]["flow_angle_deg"], 90.0)
             core_hubs = [s for s in cr["stars"] if s["is_core_hub"]]
             self.assertEqual(len(core_hubs), 1)
             for s in cr["stars"]:

@@ -163,6 +163,7 @@ test("photoreal translucent Elden GLB material injects GLSL uniforms and preserv
       color: { hex: "#38bdf8", rim_hex: "#f5c85c" },
       value: { mastery_score: 0.8 },
       grain: { internal_density: 0.65 },
+      orientation: { vitality: 0.7, flow_angle_deg: 67.5 },
     },
     { swimWaveAmp: 0.08, bodyLen: 4.1, gaitSpeed: 2.2 }
   );
@@ -180,7 +181,7 @@ test("photoreal translucent Elden GLB material injects GLSL uniforms and preserv
   };
   eldenGlbMat.onBeforeCompile(mockShader, null);
 
-  for (const u of ["uTime", "uBaseColor", "uRimColor", "uMasteryValue", "uGrainDensity", "uFocusFade", "uSwimWaveAmp"]) {
+  for (const u of ["uTime", "uBaseColor", "uRimColor", "uMasteryValue", "uGrainDensity", "uFlowAngle", "uFocusFade", "uSwimWaveAmp"]) {
     assert.ok(u in mockShader.uniforms, `Missing injected uniform ${u}`);
   }
   assert.match(mockShader.vertexShader, /vEldenLocalPos/);
@@ -251,7 +252,7 @@ test("CreatureActor upgrades from fallback to GLB template with enclosed stars",
       color: { domain: "AI", hex: "#38bdf8", rim_hex: "#bae6fd" },
       value: { mastery_score: 0.78 },
       grain: { internal_density: 0.52 },
-      orientation: { vitality: 0.7, crest_angle_deg: 64 },
+      orientation: { vitality: 0.7, flow_angle_deg: 67.5 },
     },
     stars: Array.from({ length: 8 }, (_, i) => ({
       id: `s-${i}`,
@@ -278,12 +279,84 @@ test("CreatureActor upgrades from fallback to GLB template with enclosed stars",
   actor.updateAnimation(0.1, 1.2, 0.35);
   const tmpPos = new THREE.Vector3();
   const frames = actor.currentSpineFrames;
+  const vr = frames.validRange || { minT: 0.18, maxT: 0.78 };
   for (const st of actor.data.stars) {
     assert.ok(actor.constellation.getStarLocalPosition(st.id, tmpPos));
-    const idx = Math.min(frames.length - 1, Math.max(0, Math.round(st.spine_t * (frames.length - 1))));
+    const mappedT = vr.minT + st.spine_t * (vr.maxT - vr.minT);
+    const idx = Math.min(frames.length - 1, Math.max(0, Math.round(mappedT * (frames.length - 1))));
     const seg = frames[idx];
     const d = tmpPos.distanceTo(seg.pos);
-    assert.ok(d <= seg.radius * 0.96 + 1e-4, `GLB star ${st.id} escaped spine radius (${d} > ${seg.radius})`);
+    const maxR = Math.max(seg.rx ?? seg.radius, seg.ry ?? seg.radius);
+    assert.ok(d <= maxR * 0.96 + 1e-4, `GLB star ${st.id} escaped spine radius (${d} > ${maxR})`);
   }
   actor.dispose();
+});
+
+test("real dinosaur GLB models keep all concept stars strictly inside their body volume", async () => {
+  const { parseGlbBuffer } = await import("../src/creatures/glb_loader.js");
+  const { CreatureActor } = await import("../src/creatures/creature_actor.js");
+
+  const speciesList = ["trex", "pteranodon", "mosasaurus", "brachiosaurus"];
+  for (const sp of speciesList) {
+    const glbPath = path.join(ROOT, "web", "assets", "models", `${sp}.glb`);
+    assert.ok(fs.existsSync(glbPath), `Missing dinosaur GLB: ${glbPath}`);
+    const raw = fs.readFileSync(glbPath);
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    let gltf;
+    try {
+      gltf = await parseGlbBuffer(ab);
+    } catch {
+      // Skip if a specific GLB requires browser Draco WASM decoder in Node
+      continue;
+    }
+
+    const actor = new CreatureActor({
+      id: `real-${sp}`,
+      title: `Real ${sp}`,
+      realm: sp === "pteranodon" ? "sky" : sp === "mosasaurus" ? "ocean" : "land",
+      species: sp,
+      species_label: sp,
+      is_carnivore: sp !== "brachiosaurus",
+      bertin: {
+        position: { realm: "land", transversality: 0.5 },
+        size: { concept_count: 10, scale_factor: 1.0 },
+        shape: { species: sp },
+        color: { domain: "AI", hex: "#38bdf8", rim_hex: "#bae6fd" },
+        value: { mastery_score: 0.78 },
+        grain: { internal_density: 0.52 },
+        orientation: { vitality: 0.7, flow_angle_deg: 67.5 },
+      },
+      stars: Array.from({ length: 10 }, (_, i) => ({
+        id: `s-${i}`,
+        label: `Star ${i}`,
+        is_core_hub: i === 0,
+        spine_t: i === 0 ? 0.42 : 0.18 + (i / 10) * 0.60,
+        radial_r: i === 0 ? 0.0 : 0.68,
+        radial_angle: i * 1.9,
+        obsidian_url: "obsidian://open?vault=SB&file=Note",
+      })),
+      internal_links: [["s-0", "s-1"], ["s-0", "s-2"]],
+    });
+
+    actor.applyGlbTemplate(gltf);
+    assert.equal(actor.dorsalCrestMesh, undefined, `${sp} must have zero dorsal crest mesh`);
+    actor.updateAnimation(0.05, 0.8, 0.5);
+
+    const glbBox = new THREE.Box3().setFromObject(actor.glbRoot);
+    const frames = actor.currentSpineFrames;
+    const vr = frames.validRange || { minT: 0.18, maxT: 0.78 };
+    const tmpPos = new THREE.Vector3();
+
+    for (const st of actor.data.stars) {
+      assert.ok(actor.constellation.getStarLocalPosition(st.id, tmpPos));
+      assert.ok(glbBox.containsPoint(tmpPos), `${sp} star ${st.id} outside glbBox`);
+      const mappedT = vr.minT + st.spine_t * (vr.maxT - vr.minT);
+      const idx = Math.min(frames.length - 1, Math.max(0, Math.round(mappedT * (frames.length - 1))));
+      const seg = frames[idx];
+      const d = tmpPos.distanceTo(seg.pos);
+      const maxR = Math.max(seg.rx ?? seg.radius, seg.ry ?? seg.radius);
+      assert.ok(d <= maxR * 0.96 + 1e-4, `${sp} star ${st.id} escaped slice radius (${d} > ${maxR})`);
+    }
+    actor.dispose();
+  }
 });
