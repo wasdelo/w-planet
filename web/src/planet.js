@@ -1,6 +1,12 @@
 import * as THREE from "three";
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
 import {
+  HEIGHT_GRID_H,
+  HEIGHT_GRID_Q,
+  HEIGHT_GRID_W,
+  PLANET_MODEL_NORM,
+} from "./planet_heightfield_data.js";
+import {
   createAtmosphereMaterial,
   createGalacticNebulaMaterial,
   createGalacticStarMaterial,
@@ -9,7 +15,7 @@ import {
 } from "./shaders/elden_materials.js";
 
 export const PLANET_RADIUS = 28.0;
-export const TERRAIN_AMP = 3.2;
+export const TERRAIN_AMP = PLANET_MODEL_NORM.terrainAmp;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 export const VOLCANO_SITES = [
@@ -18,55 +24,35 @@ export const VOLCANO_SITES = [
   new THREE.Vector3(0.28, -0.58, -0.76).normalize(),
 ];
 
-const VOLCANO_BASES = VOLCANO_SITES.map((site) => {
-  const ref = Math.abs(site.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-  const u = new THREE.Vector3().crossVectors(ref, site).normalize();
-  const v = new THREE.Vector3().crossVectors(site, u).normalize();
-  return { site, u, v };
-});
-
 export function sampleTerrainHeight(unitDir) {
-  const x = unitDir.x;
-  const y = unitDir.y;
-  const z = unitDir.z;
-  // Domain warp so continents and bays are organic and winding (no boxy sin/cos pools)
-  const wx = x + 0.24 * Math.sin(y * 3.1 + z * 2.7);
-  const wy = y + 0.24 * Math.sin(z * 2.9 - x * 2.5);
-  const wz = z + 0.24 * Math.sin(x * 3.3 + y * 2.4);
+  const theta = Math.acos(THREE.MathUtils.clamp(unitDir.y, -1.0, 1.0));
+  let phi = Math.atan2(unitDir.z, -unitDir.x);
+  if (phi < 0) phi += Math.PI * 2.0;
 
-  const n1 = Math.sin(wx * 2.2 + wy * 1.6) * Math.cos(wz * 2.0 - wx * 1.1);
-  const n2 = Math.sin(wy * 4.3 - wz * 3.5) * Math.cos(wx * 3.9 + wy * 1.7) * 0.48;
-  const n3 = Math.sin(wz * 7.4 + wx * 5.8 - wy * 4.9) * 0.20;
-  // Crisp ridged multifractal detail for real 3D continental ridges
-  const ridge = (1.0 - Math.abs(Math.sin(wx * 5.2 - wy * 4.6 + wz * 3.9))) * 0.16 - 0.08;
-  let h = (n1 + n2 + n3) * 0.65 + ridge;
+  const u = phi / (Math.PI * 2.0);
+  const v = theta / Math.PI;
 
-  // Sculpted sandy coastal taper (thin beach lip) + steeper continental bank
-  if (h > -0.06 && h < 0.07) {
-    h = -0.06 + (h + 0.06) * 0.62;
-  } else if (h >= 0.07) {
-    h = 0.0206 + (h - 0.07) * 1.18;
-  }
+  const gx = u * HEIGHT_GRID_W - 0.5;
+  const gy = v * HEIGHT_GRID_H - 0.5;
 
-  // Prominent 3D volcanic cones with smooth land-skirt blend, radial erosion ridges & caldera crater
-  if (h > 0.02) {
-    const landGate = THREE.MathUtils.smoothstep(h, 0.02, 0.22);
-    for (const vb of VOLCANO_BASES) {
-      const dot = x * vb.site.x + y * vb.site.y + z * vb.site.z;
-      if (dot > 0.945) {
-        const cone = (dot - 0.945) / 0.055;
-        const skirt = THREE.MathUtils.smoothstep(cone, 0.0, 0.25);
-        const du = x * vb.u.x + y * vb.u.y + z * vb.u.z;
-        const dv = x * vb.v.x + y * vb.v.y + z * vb.v.z;
-        const az = Math.atan2(dv, du);
-        const radialRidge = Math.sin(az * 12.0) * 0.032 * cone * (1.0 - cone);
-        const rim = Math.pow(cone, 1.35) * 0.62;
-        const crater = cone > 0.78 ? -Math.pow((cone - 0.78) / 0.22, 1.6) * 0.24 : 0;
-        h += (rim + radialRidge + crater) * skirt * landGate;
-      }
-    }
-  }
-  return THREE.MathUtils.clamp(h, -1.0, 1.0);
+  const ix0 = Math.floor(gx);
+  const iy0 = Math.floor(gy);
+  const fx = gx - ix0;
+  const fy = gy - iy0;
+
+  const x0 = ((ix0 % HEIGHT_GRID_W) + HEIGHT_GRID_W) % HEIGHT_GRID_W;
+  const x1 = (x0 + 1) % HEIGHT_GRID_W;
+  const y0 = Math.max(0, Math.min(HEIGHT_GRID_H - 1, iy0));
+  const y1 = Math.max(0, Math.min(HEIGHT_GRID_H - 1, iy0 + 1));
+
+  const h00 = HEIGHT_GRID_Q[y0 * HEIGHT_GRID_W + x0] / 127.0;
+  const h10 = HEIGHT_GRID_Q[y0 * HEIGHT_GRID_W + x1] / 127.0;
+  const h01 = HEIGHT_GRID_Q[y1 * HEIGHT_GRID_W + x0] / 127.0;
+  const h11 = HEIGHT_GRID_Q[y1 * HEIGHT_GRID_W + x1] / 127.0;
+
+  const hx0 = h00 + (h10 - h00) * fx;
+  const hx1 = h01 + (h11 - h01) * fx;
+  return THREE.MathUtils.clamp(hx0 + (hx1 - hx0) * fy, -1.0, 1.0);
 }
 
 export function classifyBiome(unitDir) {
@@ -228,9 +214,25 @@ function _buildMiniatureFloraGroup() {
   };
 }
 
-function _buildSporeCloudsGroup(cloudTex = null) {
+function _buildSporeCloudsGroup(cloudTex = null, swirlTex = null) {
   const cloudGroup = new THREE.Group();
   cloudGroup.name = "spore-orbital-clouds";
+
+  let swirlGeo = null;
+  let swirlMat = null;
+  let swirlMesh = null;
+  if (swirlTex) {
+    swirlGeo = new THREE.SphereGeometry(PLANET_RADIUS + 3.05, 48, 32);
+    swirlMat = new THREE.MeshBasicMaterial({
+      map: swirlTex,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    });
+    swirlMesh = new THREE.Mesh(swirlGeo, swirlMat);
+    swirlMesh.name = "custom-planet-cloud-shell";
+    cloudGroup.add(swirlMesh);
+  }
 
   const puffGeo = new THREE.PlaneGeometry(1, 1);
   const cloudMat = createSporeCloudMaterial(cloudTex);
@@ -286,6 +288,8 @@ function _buildSporeCloudsGroup(cloudTex = null) {
       puffGeo.dispose();
       cloudMat.dispose();
       cloudMesh.dispose();
+      if (swirlGeo) swirlGeo.dispose();
+      if (swirlMat) swirlMat.dispose();
     },
   };
 }
@@ -389,9 +393,9 @@ export function createPrimordialPlanet(planktonList = []) {
   const group = new THREE.Group();
   group.name = "primordial-planet-group";
 
-  const albedoTex = _loadOfflineTexture("/assets/textures/spore_albedo.png", true);
-  const normalTex = _loadOfflineTexture("/assets/textures/spore_normal.png", false);
-  const roughTex = _loadOfflineTexture("/assets/textures/spore_roughness.png", false);
+  const albedoTex = _loadOfflineTexture("/assets/textures/custom_planet_albedo.jpg", true);
+  const normalTex = _loadOfflineTexture("/assets/textures/custom_planet_normal.png", false);
+  const swirlCloudTex = _loadOfflineTexture("/assets/textures/custom_planet_clouds.png", true);
   const cloudTex = _loadOfflineTexture("/assets/textures/spore_cloud_puff.png", true);
   const galaxyTex = _loadOfflineTexture("/assets/textures/spore_galaxy.png", true);
 
@@ -476,11 +480,10 @@ export function createPrimordialPlanet(planktonList = []) {
   const terrainMat = new THREE.MeshStandardMaterial({
     map: albedoTex,
     normalMap: normalTex,
-    normalScale: new THREE.Vector2(2.2, 2.2),
-    roughnessMap: roughTex,
+    normalScale: new THREE.Vector2(2.0, 2.0),
     vertexColors: !albedoTex,
-    roughness: 0.88,
-    metalness: 0.02,
+    roughness: 0.84,
+    metalness: 0.04,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = "spore-terrain";
@@ -510,8 +513,8 @@ export function createPrimordialPlanet(planktonList = []) {
   );
   group.add(flora.floraGroup);
 
-  // 5. Drifting fluffy cotton-smoke clouds
-  const clouds = _buildSporeCloudsGroup(cloudTex);
+  // 5. Drifting fluffy cotton-smoke clouds + subtle Sketchfab swirling cloud veil
+  const clouds = _buildSporeCloudsGroup(cloudTex, swirlCloudTex);
   group.add(clouds.cloudGroup);
 
   // 6. Diagonal Milky Way galactic nebula & star clusters (NO rings)
@@ -604,7 +607,7 @@ export function createPrimordialPlanet(planktonList = []) {
       terrainMat.dispose();
       if (albedoTex) albedoTex.dispose();
       if (normalTex) normalTex.dispose();
-      if (roughTex) roughTex.dispose();
+      if (swirlCloudTex) swirlCloudTex.dispose();
       if (cloudTex) cloudTex.dispose();
       if (galaxyTex) galaxyTex.dispose();
       oceanGeo.dispose();

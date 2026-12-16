@@ -8,3 +8,4 @@ node_modules/
 .runtime/
 web/assets/models/*.glb
 web/assets/models/flora/*.glb
+web/assets/models/planet/*.glb

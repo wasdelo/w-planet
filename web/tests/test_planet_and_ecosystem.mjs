@@ -159,18 +159,22 @@ test("plankton instanced mesh matches payload count", async () => {
 });
 
 test("spore planet builds lush terrain, drifting clouds, galactic backdrop, miniature flora, and no rings", async () => {
-  const { PLANET_RADIUS, TERRAIN_AMP, VOLCANO_SITES, sampleTerrainHeight, createPrimordialPlanet } = await import("../src/planet.js");
-  assert.ok(TERRAIN_AMP >= 3.0, `Expected pronounced 3D terrain amplitude >= 3.0, got ${TERRAIN_AMP}`);
+  const { PLANET_RADIUS, TERRAIN_AMP, sampleTerrainHeight, createPrimordialPlanet } = await import("../src/planet.js");
+  assert.ok(TERRAIN_AMP >= 2.0, `Expected 3D terrain amplitude >= 2.0, got ${TERRAIN_AMP}`);
 
-  // Verify 3D volcano peaks rise significantly
-  let maxVolcanoH = -1;
-  for (const site of VOLCANO_SITES) {
-    // Check rim slightly offset from crater center (~3.5 deg)
-    const perp = new THREE.Vector3(1, 0, 0).cross(site).normalize();
-    const rimDir = site.clone().addScaledVector(perp, 0.09).normalize();
-    maxVolcanoH = Math.max(maxVolcanoH, sampleTerrainHeight(rimDir));
+  // Verify baked Sketchfab custom_planet heightfield spans submerged ocean basins and elevated continents
+  let minH = Infinity;
+  let maxH = -Infinity;
+  for (let i = 0; i < 400; i++) {
+    const y = 1 - ((i + 0.5) / 400) * 2;
+    const rp = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = i * 2.39996323;
+    const h = sampleTerrainHeight(new THREE.Vector3(Math.cos(phi) * rp, y, Math.sin(phi) * rp));
+    minH = Math.min(minH, h);
+    maxH = Math.max(maxH, h);
   }
-  assert.ok(maxVolcanoH >= 0.55, `Expected 3D volcano rim peak >= 0.55, got ${maxVolcanoH}`);
+  assert.ok(minH < -0.15, `Expected submerged ocean basins < -0.15, got minH=${minH}`);
+  assert.ok(maxH > 0.25, `Expected elevated land > 0.25, got maxH=${maxH}`);
 
   const planet = createPrimordialPlanet([]);
 
@@ -254,6 +258,20 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   }
   const planetSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "planet.js"), "utf8");
   assert.equal(/https?:\/\//.test(planetSrc), false, "planet.js must remain 100% offline with zero remote URLs");
+
+  // Verify custom_planet.glb and extracted/baked planet textures exist
+  const planetGlb = path.join(WEB_ROOT, "assets", "models", "planet", "custom_planet.glb");
+  assert.ok(fs.existsSync(planetGlb), "Missing web/assets/models/planet/custom_planet.glb");
+  const pfd = fs.openSync(planetGlb, "r");
+  const phdr = Buffer.alloc(4);
+  fs.readSync(pfd, phdr, 0, 4, 0);
+  fs.closeSync(pfd);
+  assert.equal(phdr.toString("ascii"), "glTF", "Invalid glTF magic header in custom_planet.glb");
+
+  for (const cname of ["custom_planet_albedo.jpg", "custom_planet_normal.png", "custom_planet_clouds.png"]) {
+    const cpath = path.join(WEB_ROOT, "assets", "textures", cname);
+    assert.ok(fs.existsSync(cpath), `Missing extracted/baked custom planet texture: ${cname}`);
+  }
 
   // Verify all 4 downloaded prehistoric tree GLB files exist with valid glTF headers and flora_loader is 100% offline
   const requiredFloraGlbs = ["araucaria.glb", "cycad.glb", "tree_fern.glb", "ancient_conifer.glb"];

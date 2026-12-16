@@ -237,16 +237,16 @@ export function createOceanMaterial() {
         vec3 halfVec = normalize(sunDir + viewDir);
         float spec = pow(max(0.0, dot(nWorld, halfVec)), 36.0) * 0.28 * sunLight;
 
-        vec3 deepWater = vec3(0.09, 0.33, 0.78);
-        vec3 sunlitSea = vec3(0.20, 0.50, 0.92);
-        vec3 skyRim = vec3(0.50, 0.80, 0.98);
+        vec3 deepWater = vec3(0.012, 0.055, 0.19);
+        vec3 sunlitSea = vec3(0.035, 0.14, 0.38);
+        vec3 skyRim = vec3(0.14, 0.34, 0.66);
         vec3 baseBlue = mix(deepWater, sunlitSea, 0.35 + 0.65 * sunLight);
-        vec3 col = mix(baseBlue, skyRim, fresnel * 0.48 + smoothstep(0.54, 0.86, ripples) * 0.10);
-        col *= (0.56 + 0.50 * sunLight);
-        col += vec3(1.0, 0.98, 0.92) * spec;
+        vec3 col = mix(baseBlue, skyRim, fresnel * 0.52 + smoothstep(0.54, 0.86, ripples) * 0.10);
+        col *= (0.58 + 0.52 * sunLight);
+        col += vec3(0.75, 0.88, 1.0) * spec;
 
-        // Translucent cerulean surface so marine Elden-Beast dinosaurs remain clearly visible beneath
-        float alpha = clamp(0.46 + fresnel * 0.28 + ripples * 0.04, 0.44, 0.74);
+        // Translucent deep dark-blue surface so marine Elden-Beast dinosaurs remain clearly visible beneath
+        float alpha = clamp(0.52 + fresnel * 0.28 + ripples * 0.04, 0.52, 0.82);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -286,8 +286,8 @@ export function createAtmosphereMaterial() {
         float innerDrop = 1.0 - smoothstep(0.46, 0.92, ndotv);
         float rim = pow(outerFade * innerDrop, 1.35) * 1.45;
         float sunBias = 0.58 + 0.48 * clamp(dot(normalize(vWorldPos), normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 skyBlue = mix(vec3(0.30, 0.62, 0.98), vec3(0.62, 0.86, 1.0), outerFade);
-        gl_FragColor = vec4(skyBlue * rim * 0.85 * sunBias, clamp(rim * 0.65 * sunBias, 0.0, 0.82));
+        vec3 skyBlue = mix(vec3(0.18, 0.44, 0.86), vec3(0.46, 0.74, 0.98), outerFade);
+        gl_FragColor = vec4(skyBlue * rim * 0.82 * sunBias, clamp(rim * 0.62 * sunBias, 0.0, 0.80));
       }
     `,
   });
