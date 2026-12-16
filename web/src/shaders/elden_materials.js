@@ -367,15 +367,26 @@ export function createOceanMaterial() {
       uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
     },
     vertexShader: /* glsl */ `
+      uniform float uTime;
       attribute float aDepth;
       varying float vDepth;
+      varying float vWaveHeight;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
       void main() {
         vDepth = aDepth;
-        vLocalPos = position;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec3 dir = normalize(position);
+        float w1 = sin(dot(dir, vec3(0.76, 0.38, 0.52)) * 18.0 + uTime * 1.15) * 0.055;
+        float w2 = sin(dot(dir, vec3(-0.48, 0.72, 0.50)) * 31.0 - uTime * 1.55) * 0.038;
+        float w3 = sin(dot(dir, vec3(0.32, -0.64, 0.70)) * 48.0 + uTime * 2.05) * 0.024;
+        float w4 = sin(dot(dir, vec3(-0.82, -0.24, 0.52)) * 68.0 - uTime * 2.45) * 0.014;
+        float coastDamp = smoothstep(0.0, 0.10, aDepth);
+        float waveH = (w1 + w2 + w3 + w4) * coastDamp;
+        vWaveHeight = waveH;
+        vec3 displaced = position + normal * waveH;
+        vLocalPos = displaced;
+        vec4 wp = modelMatrix * vec4(displaced, 1.0);
         vWorldPos = wp.xyz;
         vNormalWorld = normalize(mat3(modelMatrix) * normal);
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -385,21 +396,38 @@ export function createOceanMaterial() {
       uniform float uTime;
       uniform vec3 uSunDir;
       varying float vDepth;
+      varying float vWaveHeight;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
 
       ${NOISE_GLSL}
 
+      float oceanWaveField(vec3 p, float t) {
+        float wBroad = fbm3D(p * 0.24 + vec3(t * 0.055, -t * 0.038, t * 0.048));
+        float wMed = fbm3D(p * 0.58 + vec3(-t * 0.085, t * 0.062, -t * 0.072));
+        float wFine = fbm3D(p * 1.30 + vec3(t * 0.115, t * 0.092, -t * 0.105));
+        return wBroad * 0.52 + wMed * 0.32 + wFine * 0.16;
+      }
+
       void main() {
         vec3 nWorld = normalize(vNormalWorld);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec3 sunDir = normalize(uSunDir);
-        float fresnel = pow(1.0 - max(0.0, dot(nWorld, viewDir)), 2.6);
-        float ripples = fbm3D(vLocalPos * 0.24 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05));
-        float sunLight = smoothstep(-0.35, 0.75, dot(nWorld, sunDir));
+
+        float eps = 0.18;
+        float ripples = oceanWaveField(vLocalPos, uTime);
+        float rx = oceanWaveField(vLocalPos + vec3(eps, 0.0, 0.0), uTime) - ripples;
+        float ry = oceanWaveField(vLocalPos + vec3(0.0, eps, 0.0), uTime) - ripples;
+        float rz = oceanWaveField(vLocalPos + vec3(0.0, 0.0, eps), uTime) - ripples;
+        vec3 grad = vec3(rx, ry, rz) / eps;
+        grad -= nWorld * dot(grad, nWorld);
+        vec3 waveNormal = normalize(nWorld - grad * 0.18);
+
+        float fresnel = pow(1.0 - max(0.0, dot(waveNormal, viewDir)), 2.6);
+        float sunLight = smoothstep(-0.35, 0.75, dot(waveNormal, sunDir));
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(0.0, dot(nWorld, halfVec)), 36.0) * 0.24 * sunLight;
+        float spec = pow(max(0.0, dot(waveNormal, halfVec)), 40.0) * 0.28 * sunLight;
 
         float shallowMask = 1.0 - smoothstep(0.02, 0.22, vDepth);
         vec3 abyssWater = vec3(0.004, 0.018, 0.072);
@@ -407,8 +435,9 @@ export function createOceanMaterial() {
         vec3 shallowCoast = vec3(0.028, 0.105, 0.265);
         vec3 skyRim = vec3(0.08, 0.22, 0.46);
 
+        float crestTint = smoothstep(0.02, 0.11, vWaveHeight) * 0.12 + smoothstep(0.54, 0.84, ripples) * 0.09;
         vec3 baseBlue = mix(mix(abyssWater, sunlitDeep, 0.30 + 0.70 * sunLight), shallowCoast, shallowMask * 0.75);
-        vec3 col = mix(baseBlue, skyRim, fresnel * 0.45 + smoothstep(0.54, 0.86, ripples) * 0.08);
+        vec3 col = mix(baseBlue, skyRim, fresnel * 0.45 + crestTint);
         col *= (0.58 + 0.50 * sunLight);
         col += vec3(0.68, 0.82, 1.0) * spec;
 

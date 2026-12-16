@@ -565,7 +565,7 @@ export function createPrimordialPlanet(planktonList = []) {
   group.add(terrainMesh);
 
   // 2. Translucent deep dark-blue ocean on uniform icosahedron (zero polar pinching)
-  const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 5);
+  const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 6);
   const oPos = oceanGeo.attributes.position;
   const oDepths = new Float32Array(oPos.count);
   for (let i = 0; i < oPos.count; i++) {
