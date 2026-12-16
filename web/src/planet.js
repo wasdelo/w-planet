@@ -104,10 +104,10 @@ function _sampleTerrainHeightXYZ(x, y, z) {
   const hSea = -0.78 + shelf + ridge * (0.28 - beachScale * 0.14);
 
   const tLand = THREE.MathUtils.clamp((landMask - shoreStart) / (1.0 - shoreStart), 0.0, 1.0);
-  const coastExp = 1.38 + beachScale * 0.45;
-  const gentleSlope = Math.pow(tLand, coastExp) * 0.74;
-  const hillBoost = THREE.MathUtils.smoothstep(tLand, 0.28, 0.85) * 0.16;
-  const beachSmooth = THREE.MathUtils.smoothstep(tLand, 0.02, 0.36);
+  const coastExp = 1.85 + beachScale * 0.65;
+  const gentleSlope = Math.pow(tLand, coastExp) * 0.72;
+  const hillBoost = THREE.MathUtils.smoothstep(tLand, 0.38, 0.90) * 0.19;
+  const beachSmooth = THREE.MathUtils.smoothstep(tLand, 0.04, 0.48);
   const ridgeWeight = (0.12 + 0.88 * beachSmooth) * (1.0 - beachScale * 0.35 * (1.0 - beachSmooth));
   const hLand = -0.18 + beachScale * 0.04 + gentleSlope + hillBoost + (ridge + n3) * ridgeWeight;
 
@@ -123,12 +123,12 @@ export function sampleTerrainHeight(unitDir) {
 export function sampleBeachWeight(unitDir) {
   const h = sampleTerrainHeight(unitDir);
   const { beachScale } = sampleBeachProfile(unitDir);
-  const hMax = 0.045 + beachScale * 0.135;
-  const hMin = -0.14 - beachScale * 0.06;
+  const hMax = 0.075 + beachScale * 0.165;
+  const hMin = -0.15 - beachScale * 0.06;
   if (h < hMin || h > hMax + 0.05) return 0.0;
-  const upFade = 1.0 - THREE.MathUtils.smoothstep(h, hMax * 0.65, hMax + 0.04);
+  const upFade = 1.0 - THREE.MathUtils.smoothstep(h, hMax * 0.60, hMax + 0.05);
   const downFade = THREE.MathUtils.smoothstep(h, hMin, -0.02);
-  const coveBias = 0.35 + 0.65 * beachScale;
+  const coveBias = 0.42 + 0.58 * beachScale;
   return THREE.MathUtils.clamp(upFade * downFade * coveBias, 0.0, 1.0);
 }
 
@@ -144,7 +144,7 @@ export function sampleLushBiomeWeight(unitDir) {
   const macro = (n1 + n2) * 0.5 + 0.5;
   const elevGate = 1.0 - THREE.MathUtils.smoothstep(h, 0.44, 0.72) * 0.75;
   const { beachScale } = sampleBeachProfile(unitDir);
-  const beachTop = 0.04 + beachScale * 0.10;
+  const beachTop = 0.07 + beachScale * 0.13;
   const coastGate = THREE.MathUtils.smoothstep(h, beachTop * 0.65, beachTop + 0.08);
   const raw = macro * (0.65 + 0.35 * elevGate) * coastGate;
   return THREE.MathUtils.smoothstep(raw, 0.26, 0.54);
@@ -221,9 +221,9 @@ function _buildMiniatureFloraGroup() {
         mossRockSpots.push({ dir, h, seed: i });
       } else if (h > 0.14 && beachW < 0.30 && lush < 0.28 && rockSpots.length < 44 && i % 7 === 0) {
         rockSpots.push({ dir, h, seed: i });
-      } else if (h >= 0.035 && h <= 0.145 && beachW > 0.40 && slope < 8.5 && coastalPalmSpots.length < 65 && i % 2 === 0) {
+      } else if (h >= 0.035 && h <= 0.185 && beachW > 0.40 && slope < 8.5 && coastalPalmSpots.length < 65 && i % 2 === 0) {
         coastalPalmSpots.push({ dir, h, seed: i });
-      } else if (h >= 0.04 && h <= 0.155 && beachW > 0.28 && beachGrassSpots.length < 140) {
+      } else if (h >= 0.04 && h <= 0.195 && beachW > 0.28 && beachGrassSpots.length < 140) {
         beachGrassSpots.push({ dir, h, seed: i });
       } else if (h >= 0.008 && h <= 0.065 && beachW > 0.38 && driftwoodSpots.length < 45 && i % 3 === 0) {
         driftwoodSpots.push({ dir, h, seed: i });

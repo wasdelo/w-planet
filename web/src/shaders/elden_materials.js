@@ -231,7 +231,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
     uSporeScale: { value: 0.055 },
   };
   mat.userData.sporeUniforms = sporeUniforms;
-  mat.customProgramCacheKey = () => "spore-triplanar-planet-v3";
+  mat.customProgramCacheKey = () => "spore-triplanar-planet-v4";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sporeUniforms);
@@ -326,7 +326,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         float sporeSubmergedMask = 1.0 - smoothstep(-0.04, 0.005, vSporeHeight);
         vec3 sporeBeachCol = mix(sporeDrySand, sporeWetSand, sporeWetMask);
         sporeBeachCol = mix(sporeBeachCol, sporeShoalSand, sporeSubmergedMask * 0.85);
-        vec3 sporeFinalAlbedo = mix(sporeInlandCol, sporeBeachCol, smoothstep(0.12, 0.72, vSporeBeach));
+        vec3 sporeFinalAlbedo = mix(sporeInlandCol, sporeBeachCol, smoothstep(0.08, 0.62, vSporeBeach));
 
         diffuseColor.rgb *= sporeFinalAlbedo;
         `
