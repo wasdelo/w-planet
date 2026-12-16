@@ -231,7 +231,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
     uSporeScale: { value: 0.055 },
   };
   mat.userData.sporeUniforms = sporeUniforms;
-  mat.customProgramCacheKey = () => "spore-triplanar-planet-v2";
+  mat.customProgramCacheKey = () => "spore-triplanar-planet-v3";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sporeUniforms);
@@ -291,7 +291,16 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         vec3 sporeColX = texture2D(uSporeAlbedo, sporeUvX).rgb;
         vec3 sporeColY = texture2D(uSporeAlbedo, sporeUvY).rgb;
         vec3 sporeColZ = texture2D(uSporeAlbedo, sporeUvZ).rgb;
-        vec3 sporeTriAlbedo = sporeColX * sporeBlend.x + sporeColY * sporeBlend.y + sporeColZ * sporeBlend.z;
+        vec3 sporeTriAlbedoBase = sporeColX * sporeBlend.x + sporeColY * sporeBlend.y + sporeColZ * sporeBlend.z;
+
+        // Secondary fine-grain triplanar detail layer for close-up terrain richness
+        float sporeDetailScale = uSporeScale * 2.7;
+        vec3 sporeDetX = texture2D(uSporeAlbedo, vSporeLocalPos.zy * sporeDetailScale).rgb;
+        vec3 sporeDetY = texture2D(uSporeAlbedo, vSporeLocalPos.xz * sporeDetailScale).rgb;
+        vec3 sporeDetZ = texture2D(uSporeAlbedo, vSporeLocalPos.xy * sporeDetailScale).rgb;
+        vec3 sporeDetAlbedo = sporeDetX * sporeBlend.x + sporeDetY * sporeBlend.y + sporeDetZ * sporeBlend.z;
+        float sporeDetLuma = dot(sporeDetAlbedo, vec3(0.299, 0.587, 0.114));
+        vec3 sporeTriAlbedo = sporeTriAlbedoBase * (0.86 + 0.28 * sporeDetLuma);
 
         // Blend realistic verdant mossy/meadow zones (~50%) while keeping rocky amber zones crisp
         float sporeLuma = dot(sporeTriAlbedo, vec3(0.299, 0.587, 0.114));
@@ -347,8 +356,17 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
             sporeNX.y * sporeNBlend.x + sporeNZ.y * sporeNBlend.z,
             sporeNX.x * sporeNBlend.x + sporeNY.y * sporeNBlend.y
           );
-          vec3 sporeViewBump = normalize((viewMatrix * vec4(sporeWorldBump, 0.0)).xyz);
-          normal = normalize(normal + sporeViewBump * 0.42);
+          float sporeFineNScale = uSporeScale * 2.7;
+          vec3 sporeFNX = texture2D(uSporeNormal, vSporeLocalPos.zy * sporeFineNScale).xyz * 2.0 - 1.0;
+          vec3 sporeFNY = texture2D(uSporeNormal, vSporeLocalPos.xz * sporeFineNScale).xyz * 2.0 - 1.0;
+          vec3 sporeFNZ = texture2D(uSporeNormal, vSporeLocalPos.xy * sporeFineNScale).xyz * 2.0 - 1.0;
+          vec3 sporeFineBump = vec3(
+            sporeFNY.x * sporeNBlend.y + sporeFNZ.x * sporeNBlend.z,
+            sporeFNX.y * sporeNBlend.x + sporeFNZ.y * sporeNBlend.z,
+            sporeFNX.x * sporeNBlend.x + sporeFNY.y * sporeNBlend.y
+          );
+          vec3 sporeViewBump = normalize((viewMatrix * vec4(sporeWorldBump + sporeFineBump * 0.55, 0.0)).xyz);
+          normal = normalize(normal + sporeViewBump * 0.44);
         }
         `
       );

@@ -58,11 +58,12 @@ export function sampleBeachProfile(unitDir) {
   return { beachScale, beachWidth };
 }
 
-export function sampleTerrainHeight(unitDir) {
-  const x = unitDir.x;
-  const y = unitDir.y;
-  const z = unitDir.z;
+function _smax(a, b, k = 0.08) {
+  const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+  return Math.max(a, b) + h * h * k * 0.25;
+}
 
+function _sampleTerrainHeightXYZ(x, y, z) {
   // Gentle isotropic 3D domain warp for natural organic peninsulas and bays (zero polar distortion)
   const wx = x + 0.085 * Math.sin(y * 4.2 + z * 3.7) * Math.cos(x * 3.1 - y * 2.4);
   const wy = y + 0.085 * Math.sin(z * 4.0 - x * 3.5) * Math.cos(y * 3.3 + z * 2.1);
@@ -83,34 +84,40 @@ export function sampleTerrainHeight(unitDir) {
   const straitAng = _straitAngle(ux, uy, uz);
   const maskStrait = (1.0 - THREE.MathUtils.smoothstep(straitAng, 0.06, 0.165)) * 0.66;
 
-  const landMask = Math.max(maskA, maskB, maskC, maskStrait);
+  // Smooth-max blending eliminates sharp V-creases at continent/strait junctions
+  const landMask = _smax(_smax(maskA, maskB, 0.075), _smax(maskC, maskStrait, 0.075), 0.075);
 
-  // Isotropic 3D rocky relief & ocean floor variation
+  // Isotropic 3D rocky relief & fine natural micro-undulations (no sharp abs kinks)
   const n1 = Math.sin(x * 5.4 + y * 4.8) * Math.cos(z * 5.1 - x * 3.7);
-  const n2 = (1.0 - Math.abs(Math.sin(x * 9.2 - y * 8.1 + z * 7.4))) * 0.35;
+  const s2 = Math.sin(x * 9.2 - y * 8.1 + z * 7.4);
+  const n2 = (1.0 - Math.sqrt(s2 * s2 + 0.025)) * 0.35;
+  const n3 = Math.sin(x * 16.5 + y * 14.2 - z * 15.8) * Math.cos(z * 13.4 - x * 12.1 + y * 14.9) * 0.042;
   const ridge = n1 * 0.14 + n2 * 0.22;
 
-  const { beachScale } = sampleBeachProfile(unitDir);
+  const b1 = Math.sin(x * 3.1 + y * 2.6 - z * 3.4) * Math.cos(z * 2.9 - x * 2.3 + y * 3.2);
+  const b2 = Math.sin(y * 5.7 - z * 4.9 + x * 4.3) * 0.35;
+  const beachScale = THREE.MathUtils.smoothstep((b1 + b2) * 0.5 + 0.5, 0.22, 0.78);
   const shoreStart = 0.12 - beachScale * 0.04;
 
-  let h;
-  if (landMask < shoreStart) {
-    // Deep dark-blue ocean basins -> gentle continental shelf
-    const t = landMask / shoreStart;
-    const shelf = Math.pow(t, 1.45) * (0.58 + beachScale * 0.08);
-    h = -0.78 + shelf + ridge * (0.28 - beachScale * 0.14);
-  } else {
-    // Gradual coastal beach apron -> rolling continent interior
-    const t = (landMask - shoreStart) / (1.0 - shoreStart);
-    const coastExp = 1.38 + beachScale * 0.45;
-    const gentleSlope = Math.pow(t, coastExp) * 0.74;
-    const hillBoost = THREE.MathUtils.smoothstep(t, 0.28, 0.85) * 0.16;
-    const beachSmooth = THREE.MathUtils.smoothstep(t, 0.02, 0.36);
-    const ridgeWeight = (0.12 + 0.88 * beachSmooth) * (1.0 - beachScale * 0.35 * (1.0 - beachSmooth));
-    h = -0.18 + beachScale * 0.04 + gentleSlope + hillBoost + ridge * ridgeWeight;
-  }
+  const tSea = THREE.MathUtils.clamp(landMask / shoreStart, 0.0, 1.0);
+  const shelf = Math.pow(tSea, 1.45) * (0.58 + beachScale * 0.08);
+  const hSea = -0.78 + shelf + ridge * (0.28 - beachScale * 0.14);
 
+  const tLand = THREE.MathUtils.clamp((landMask - shoreStart) / (1.0 - shoreStart), 0.0, 1.0);
+  const coastExp = 1.38 + beachScale * 0.45;
+  const gentleSlope = Math.pow(tLand, coastExp) * 0.74;
+  const hillBoost = THREE.MathUtils.smoothstep(tLand, 0.28, 0.85) * 0.16;
+  const beachSmooth = THREE.MathUtils.smoothstep(tLand, 0.02, 0.36);
+  const ridgeWeight = (0.12 + 0.88 * beachSmooth) * (1.0 - beachScale * 0.35 * (1.0 - beachSmooth));
+  const hLand = -0.18 + beachScale * 0.04 + gentleSlope + hillBoost + (ridge + n3) * ridgeWeight;
+
+  const shoreBlend = THREE.MathUtils.smoothstep(landMask, shoreStart - 0.03, shoreStart + 0.03);
+  const h = hSea * (1.0 - shoreBlend) + hLand * shoreBlend;
   return THREE.MathUtils.clamp(h, -1.0, 1.0);
+}
+
+export function sampleTerrainHeight(unitDir) {
+  return _sampleTerrainHeightXYZ(unitDir.x, unitDir.y, unitDir.z);
 }
 
 export function sampleBeachWeight(unitDir) {
@@ -487,9 +494,10 @@ export function createPrimordialPlanet(planktonList = []) {
   const cloudTex = _loadOfflineTexture("/assets/textures/spore_cloud_puff.png", true);
   const galaxyTex = _loadOfflineTexture("/assets/textures/spore_galaxy.png", true);
 
-  // 1. Uniform-triangle IcosahedronGeometry (zero polar pinching/stretching) + Triplanar texturing
-  const terrainGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 6);
+  // 1. High-detail uniform-triangle IcosahedronGeometry (zero polar pinching/stretching) + smooth analytical normals
+  const terrainGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 52);
   const posAttr = terrainGeo.attributes.position;
+  const normAttr = terrainGeo.attributes.normal;
   const colors = new Float32Array(posAttr.count * 3);
   const lushWeights = new Float32Array(posAttr.count);
   const heights = new Float32Array(posAttr.count);
@@ -557,15 +565,65 @@ export function createPrimordialPlanet(planktonList = []) {
   terrainGeo.setAttribute("aLush", new THREE.BufferAttribute(lushWeights, 1));
   terrainGeo.setAttribute("aHeight", new THREE.BufferAttribute(heights, 1));
   terrainGeo.setAttribute("aBeach", new THREE.BufferAttribute(beachWeights, 1));
-  terrainGeo.computeVertexNormals();
+
+  // Smooth analytical surface normals across every vertex (eliminates flat-triangle faceting)
+  const epsN = 0.012;
+  const invEpsN = 1.0 / epsN;
+  const slopeScale = TERRAIN_AMP / PLANET_RADIUS;
+  for (let i = 0; i < posAttr.count; i++) {
+    v.fromBufferAttribute(posAttr, i).normalize();
+    const vx = v.x;
+    const vy = v.y;
+    const vz = v.z;
+    const h0 = heights[i];
+
+    // Tangent basis (t1, t2) without heap allocations
+    let t1x, t1y, t1z;
+    if (Math.abs(vy) < 0.9) {
+      t1x = vz;
+      t1y = 0.0;
+      t1z = -vx;
+    } else {
+      t1x = 0.0;
+      t1y = -vz;
+      t1z = vy;
+    }
+    const t1Inv = 1.0 / Math.hypot(t1x, t1y, t1z);
+    t1x *= t1Inv;
+    t1y *= t1Inv;
+    t1z *= t1Inv;
+
+    const t2x = vy * t1z - vz * t1y;
+    const t2y = vz * t1x - vx * t1z;
+    const t2z = vx * t1y - vy * t1x;
+
+    let p1x = vx + t1x * epsN;
+    let p1y = vy + t1y * epsN;
+    let p1z = vz + t1z * epsN;
+    const p1Inv = 1.0 / Math.hypot(p1x, p1y, p1z);
+    const dh1 = (_sampleTerrainHeightXYZ(p1x * p1Inv, p1y * p1Inv, p1z * p1Inv) - h0) * invEpsN;
+
+    let p2x = vx + t2x * epsN;
+    let p2y = vy + t2y * epsN;
+    let p2z = vz + t2z * epsN;
+    const p2Inv = 1.0 / Math.hypot(p2x, p2y, p2z);
+    const dh2 = (_sampleTerrainHeightXYZ(p2x * p2Inv, p2y * p2Inv, p2z * p2Inv) - h0) * invEpsN;
+
+    let nx = vx - (t1x * dh1 + t2x * dh2) * slopeScale;
+    let ny = vy - (t1y * dh1 + t2y * dh2) * slopeScale;
+    let nz = vz - (t1z * dh1 + t2z * dh2) * slopeScale;
+    const nInv = 1.0 / Math.hypot(nx, ny, nz);
+    normAttr.setXYZ(i, nx * nInv, ny * nInv, nz * nInv);
+  }
+  normAttr.needsUpdate = true;
 
   const terrainMat = createTriplanarPlanetMaterial(albedoTex, normalTex);
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = "spore-terrain";
   group.add(terrainMesh);
 
-  // 2. Translucent deep dark-blue ocean on uniform icosahedron (zero polar pinching)
-  const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 6);
+  // 2. Translucent deep dark-blue ocean on high-detail uniform icosahedron (zero polar pinching)
+  const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 36);
   const oPos = oceanGeo.attributes.position;
   const oDepths = new Float32Array(oPos.count);
   for (let i = 0; i < oPos.count; i++) {

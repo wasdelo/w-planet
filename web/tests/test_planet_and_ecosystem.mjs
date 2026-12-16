@@ -251,6 +251,30 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   assert.ok(lushFrac >= 0.25 && lushFrac <= 0.75, `Expected balanced lush land fraction (25%-75%), got ${(lushFrac * 100).toFixed(1)}%`);
 
   assert.ok(planet.terrainMesh, "Missing terrainMesh");
+  const tPos = planet.terrainMesh.geometry.attributes.position;
+  const tNorm = planet.terrainMesh.geometry.attributes.normal;
+  assert.ok(tPos && tPos.count >= 100000, `Expected high-detail terrain mesh (>= 100k vertices), got ${tPos?.count}`);
+  assert.ok(tNorm && tNorm.count === tPos.count, "Expected smooth analytical normals matching terrain vertices");
+  const seenVerts = new Map();
+  let sharedChecked = 0;
+  for (let i = 0; i < Math.min(tPos.count, 4000); i++) {
+    const nx = tNorm.getX(i);
+    const ny = tNorm.getY(i);
+    const nz = tNorm.getZ(i);
+    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz), "Non-finite terrain normal");
+    const nLen = Math.hypot(nx, ny, nz);
+    assert.ok(Math.abs(nLen - 1.0) < 1e-3, `Expected unit terrain normal, got ${nLen}`);
+    const key = `${tPos.getX(i).toFixed(3)},${tPos.getY(i).toFixed(3)},${tPos.getZ(i).toFixed(3)}`;
+    if (seenVerts.has(key)) {
+      const prev = seenVerts.get(key);
+      const dot = prev.nx * nx + prev.ny * ny + prev.nz * nz;
+      assert.ok(dot > 0.9999, `Shared vertex must have smooth analytical normal, got dot=${dot}`);
+      sharedChecked++;
+    } else {
+      seenVerts.set(key, { nx, ny, nz });
+    }
+  }
+  assert.ok(sharedChecked > 10, "Expected shared vertices checked for smooth analytical normals");
   assert.ok(planet.oceanMesh, "Missing oceanMesh");
   assert.ok(planet.atmosphereMesh, "Missing atmosphereMesh");
   assert.ok(planet.cloudGroup, "Missing cloudGroup");
