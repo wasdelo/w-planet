@@ -46,6 +46,18 @@ function _straitAngle(vx, vy, vz) {
   return Math.acos(dot);
 }
 
+export function sampleBeachProfile(unitDir) {
+  const x = unitDir.x;
+  const y = unitDir.y;
+  const z = unitDir.z;
+  const b1 = Math.sin(x * 3.1 + y * 2.6 - z * 3.4) * Math.cos(z * 2.9 - x * 2.3 + y * 3.2);
+  const b2 = Math.sin(y * 5.7 - z * 4.9 + x * 4.3) * 0.35;
+  const raw = (b1 + b2) * 0.5 + 0.5;
+  const beachScale = THREE.MathUtils.smoothstep(raw, 0.22, 0.78);
+  const beachWidth = 0.055 + beachScale * 0.135;
+  return { beachScale, beachWidth };
+}
+
 export function sampleTerrainHeight(unitDir) {
   const x = unitDir.x;
   const y = unitDir.y;
@@ -78,18 +90,39 @@ export function sampleTerrainHeight(unitDir) {
   const n2 = (1.0 - Math.abs(Math.sin(x * 9.2 - y * 8.1 + z * 7.4))) * 0.35;
   const ridge = n1 * 0.14 + n2 * 0.22;
 
+  const { beachScale } = sampleBeachProfile(unitDir);
+  const shoreStart = 0.12 - beachScale * 0.04;
+
   let h;
-  if (landMask < 0.22) {
-    // Deep dark-blue ocean basins
-    const t = landMask / 0.22;
-    h = -0.78 + t * 0.66 + ridge * 0.35;
+  if (landMask < shoreStart) {
+    // Deep dark-blue ocean basins -> gentle continental shelf
+    const t = landMask / shoreStart;
+    const shelf = Math.pow(t, 1.45) * (0.58 + beachScale * 0.08);
+    h = -0.78 + shelf + ridge * (0.28 - beachScale * 0.14);
   } else {
-    // Coastal shelf -> rolling continent interior
-    const t = (landMask - 0.22) / 0.78;
-    h = -0.10 + Math.pow(t, 0.82) * 0.72 + ridge * (0.45 + 0.55 * t);
+    // Gradual coastal beach apron -> rolling continent interior
+    const t = (landMask - shoreStart) / (1.0 - shoreStart);
+    const coastExp = 1.38 + beachScale * 0.45;
+    const gentleSlope = Math.pow(t, coastExp) * 0.74;
+    const hillBoost = THREE.MathUtils.smoothstep(t, 0.28, 0.85) * 0.16;
+    const beachSmooth = THREE.MathUtils.smoothstep(t, 0.02, 0.36);
+    const ridgeWeight = (0.12 + 0.88 * beachSmooth) * (1.0 - beachScale * 0.35 * (1.0 - beachSmooth));
+    h = -0.18 + beachScale * 0.04 + gentleSlope + hillBoost + ridge * ridgeWeight;
   }
 
   return THREE.MathUtils.clamp(h, -1.0, 1.0);
+}
+
+export function sampleBeachWeight(unitDir) {
+  const h = sampleTerrainHeight(unitDir);
+  const { beachScale } = sampleBeachProfile(unitDir);
+  const hMax = 0.045 + beachScale * 0.135;
+  const hMin = -0.14 - beachScale * 0.06;
+  if (h < hMin || h > hMax + 0.05) return 0.0;
+  const upFade = 1.0 - THREE.MathUtils.smoothstep(h, hMax * 0.65, hMax + 0.04);
+  const downFade = THREE.MathUtils.smoothstep(h, hMin, -0.02);
+  const coveBias = 0.35 + 0.65 * beachScale;
+  return THREE.MathUtils.clamp(upFade * downFade * coveBias, 0.0, 1.0);
 }
 
 export function sampleLushBiomeWeight(unitDir) {
@@ -103,7 +136,9 @@ export function sampleLushBiomeWeight(unitDir) {
   const n2 = Math.sin(y * 7.2 + z * 6.4 - x * 5.8) * 0.35;
   const macro = (n1 + n2) * 0.5 + 0.5;
   const elevGate = 1.0 - THREE.MathUtils.smoothstep(h, 0.44, 0.72) * 0.75;
-  const coastGate = THREE.MathUtils.smoothstep(h, 0.03, 0.12);
+  const { beachScale } = sampleBeachProfile(unitDir);
+  const beachTop = 0.04 + beachScale * 0.10;
+  const coastGate = THREE.MathUtils.smoothstep(h, beachTop * 0.65, beachTop + 0.08);
   const raw = macro * (0.65 + 0.35 * elevGate) * coastGate;
   return THREE.MathUtils.smoothstep(raw, 0.26, 0.54);
 }
@@ -156,30 +191,47 @@ function _buildMiniatureFloraGroup() {
   const undergrowthSpots = [];
   const mossRockSpots = [];
   const rockSpots = [];
-  const totalCandidates = 3600;
+  const coastalPalmSpots = [];
+  const beachGrassSpots = [];
+  const driftwoodSpots = [];
+  const coastalRockSpots = [];
+  const totalCandidates = 4800;
   for (let i = 0; i < totalCandidates; i++) {
     const y = 1 - ((i + 0.5) / totalCandidates) * 2;
     const rProj = Math.sqrt(Math.max(0, 1 - y * y));
     const phi = i * 2.39996323 + 0.35;
     const dir = new THREE.Vector3(Math.cos(phi) * rProj, y, Math.sin(phi) * rProj).normalize();
     const h = sampleTerrainHeight(dir);
-    if (h > 0.08 && h < 0.62) {
+    const beachW = sampleBeachWeight(dir);
+    if (h > -0.02 && h < 0.62) {
       const lush = sampleLushBiomeWeight(dir);
       const slope = sampleTerrainGradient(dir, 0.024).length();
-      if (lush > 0.48 && slope < 0.72 && treeSpots.length < 220 && i % 2 === 0) {
+      if (h > 0.11 && beachW < 0.38 && lush > 0.48 && slope < 0.72 && treeSpots.length < 220 && i % 2 === 0) {
         treeSpots.push({ dir, h, seed: i });
-      } else if (lush > 0.40 && slope < 0.78 && undergrowthSpots.length < 320) {
+      } else if (h > 0.11 && beachW < 0.42 && lush > 0.40 && slope < 0.78 && undergrowthSpots.length < 320) {
         undergrowthSpots.push({ dir, h, seed: i });
-      } else if (lush >= 0.20 && lush <= 0.55 && mossRockSpots.length < 70 && i % 3 === 0) {
+      } else if (h > 0.12 && beachW < 0.35 && lush >= 0.20 && lush <= 0.55 && mossRockSpots.length < 70 && i % 3 === 0) {
         mossRockSpots.push({ dir, h, seed: i });
-      } else if (lush < 0.28 && rockSpots.length < 44 && i % 7 === 0) {
+      } else if (h > 0.14 && beachW < 0.30 && lush < 0.28 && rockSpots.length < 44 && i % 7 === 0) {
         rockSpots.push({ dir, h, seed: i });
+      } else if (h >= 0.035 && h <= 0.145 && beachW > 0.40 && slope < 8.5 && coastalPalmSpots.length < 65 && i % 2 === 0) {
+        coastalPalmSpots.push({ dir, h, seed: i });
+      } else if (h >= 0.04 && h <= 0.155 && beachW > 0.28 && beachGrassSpots.length < 140) {
+        beachGrassSpots.push({ dir, h, seed: i });
+      } else if (h >= 0.008 && h <= 0.065 && beachW > 0.38 && driftwoodSpots.length < 45 && i % 3 === 0) {
+        driftwoodSpots.push({ dir, h, seed: i });
+      } else if (h >= -0.02 && h <= 0.075 && beachW < 0.55 && coastalRockSpots.length < 65 && i % 2 === 1) {
+        coastalRockSpots.push({ dir, h, seed: i });
       }
       if (
         treeSpots.length >= 220 &&
         undergrowthSpots.length >= 320 &&
         mossRockSpots.length >= 70 &&
-        rockSpots.length >= 44
+        rockSpots.length >= 44 &&
+        coastalPalmSpots.length >= 65 &&
+        beachGrassSpots.length >= 140 &&
+        driftwoodSpots.length >= 45 &&
+        coastalRockSpots.length >= 65
       ) {
         break;
       }
@@ -264,6 +316,10 @@ function _buildMiniatureFloraGroup() {
     treeSpots,
     undergrowthSpots,
     mossRockSpots,
+    coastalPalmSpots,
+    beachGrassSpots,
+    driftwoodSpots,
+    coastalRockSpots,
     placeholderTreeMeshes: [trunkMesh, canopyMesh, crownMesh],
     dispose() {
       trunkGeo.dispose();
@@ -426,6 +482,8 @@ export function createPrimordialPlanet(planktonList = []) {
   const posAttr = terrainGeo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
   const lushWeights = new Float32Array(posAttr.count);
+  const heights = new Float32Array(posAttr.count);
+  const beachWeights = new Float32Array(posAttr.count);
   const v = new THREE.Vector3();
 
   const cSeabedDeep = new THREE.Color("#0f3d7a");
@@ -446,6 +504,8 @@ export function createPrimordialPlanet(planktonList = []) {
   for (let i = 0; i < posAttr.count; i++) {
     v.fromBufferAttribute(posAttr, i).normalize();
     const h = sampleTerrainHeight(v);
+    heights[i] = h;
+    beachWeights[i] = sampleBeachWeight(v);
     lushWeights[i] = sampleLushBiomeWeight(v);
     const radius = PLANET_RADIUS + h * TERRAIN_AMP;
     posAttr.setXYZ(i, v.x * radius, v.y * radius, v.z * radius);
@@ -476,12 +536,17 @@ export function createPrimordialPlanet(planktonList = []) {
       const t = THREE.MathUtils.clamp((h - 0.64) / 0.32, 0, 1);
       tmpColor.lerpColors(cVolcano, cVolcanoGlow, t);
     }
+    if (beachWeights[i] > 0.05) {
+      tmpColor.lerp(cSandLight, beachWeights[i] * 0.8);
+    }
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
     colors[i * 3 + 2] = tmpColor.b;
   }
   terrainGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   terrainGeo.setAttribute("aLush", new THREE.BufferAttribute(lushWeights, 1));
+  terrainGeo.setAttribute("aHeight", new THREE.BufferAttribute(heights, 1));
+  terrainGeo.setAttribute("aBeach", new THREE.BufferAttribute(beachWeights, 1));
   terrainGeo.computeVertexNormals();
 
   const terrainMat = createTriplanarPlanetMaterial(albedoTex, normalTex);
@@ -518,6 +583,10 @@ export function createPrimordialPlanet(planktonList = []) {
       treeSpots: flora.treeSpots,
       undergrowthSpots: flora.undergrowthSpots,
       mossRockSpots: flora.mossRockSpots,
+      coastalPalmSpots: flora.coastalPalmSpots,
+      beachGrassSpots: flora.beachGrassSpots,
+      driftwoodSpots: flora.driftwoodSpots,
+      coastalRockSpots: flora.coastalRockSpots,
     },
     (dir) => PLANET_RADIUS + sampleTerrainHeight(dir) * TERRAIN_AMP,
     flora.placeholderTreeMeshes

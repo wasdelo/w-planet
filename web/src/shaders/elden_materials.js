@@ -220,7 +220,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
     uSporeScale: { value: 0.055 },
   };
   mat.userData.sporeUniforms = sporeUniforms;
-  mat.customProgramCacheKey = () => "spore-triplanar-planet-v1";
+  mat.customProgramCacheKey = () => "spore-triplanar-planet-v2";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sporeUniforms);
@@ -231,9 +231,13 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         /* glsl */ `
         #include <common>
         attribute float aLush;
+        attribute float aHeight;
+        attribute float aBeach;
         varying vec3 vSporeLocalPos;
         varying vec3 vSporeLocalNormal;
         varying float vSporeLush;
+        varying float vSporeHeight;
+        varying float vSporeBeach;
         `
       )
       .replace(
@@ -243,6 +247,8 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         vSporeLocalPos = position;
         vSporeLocalNormal = normal;
         vSporeLush = aLush;
+        vSporeHeight = aHeight;
+        vSporeBeach = aBeach;
         `
       );
 
@@ -258,6 +264,8 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         varying vec3 vSporeLocalPos;
         varying vec3 vSporeLocalNormal;
         varying float vSporeLush;
+        varying float vSporeHeight;
+        varying float vSporeBeach;
         `
       )
       .replace(
@@ -285,8 +293,32 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
           sporeLushSun,
           smoothstep(0.50, 1.0, sporeTone)
         );
-        vec3 sporeFinalAlbedo = mix(sporeTriAlbedo, sporeLushCol, smoothstep(0.18, 0.82, vSporeLush));
+        vec3 sporeInlandCol = mix(sporeTriAlbedo, sporeLushCol, smoothstep(0.18, 0.82, vSporeLush));
+
+        // Coastal beach shading: dry sunlit sand, wet tidal sand, and submerged sandy shoal
+        float sporeSandGrain = 0.88 + 0.22 * sporeTone;
+        vec3 sporeDrySand = mix(vec3(0.78, 0.63, 0.36), vec3(0.90, 0.76, 0.48), sporeTone) * sporeSandGrain;
+        vec3 sporeWetSand = vec3(0.46, 0.35, 0.20) * sporeSandGrain;
+        vec3 sporeShoalSand = vec3(0.58, 0.47, 0.29) * sporeSandGrain;
+        float sporeWetMask = smoothstep(-0.04, 0.005, vSporeHeight)
+          * (1.0 - smoothstep(0.012, 0.042, vSporeHeight))
+          * smoothstep(0.10, 0.45, vSporeBeach);
+        float sporeSubmergedMask = 1.0 - smoothstep(-0.04, 0.005, vSporeHeight);
+        vec3 sporeBeachCol = mix(sporeDrySand, sporeWetSand, sporeWetMask);
+        sporeBeachCol = mix(sporeBeachCol, sporeShoalSand, sporeSubmergedMask * 0.85);
+        vec3 sporeFinalAlbedo = mix(sporeInlandCol, sporeBeachCol, smoothstep(0.12, 0.72, vSporeBeach));
+
         diffuseColor.rgb *= sporeFinalAlbedo;
+        `
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        float sporeWetRoughMask = smoothstep(-0.04, 0.005, vSporeHeight)
+          * (1.0 - smoothstep(0.012, 0.042, vSporeHeight))
+          * smoothstep(0.10, 0.45, vSporeBeach);
+        roughnessFactor = mix(roughnessFactor, 0.30, sporeWetRoughMask * 0.85);
         `
       )
       .replace(
@@ -369,9 +401,12 @@ export function createOceanMaterial() {
         col *= (0.58 + 0.50 * sunLight);
         col += vec3(0.68, 0.82, 1.0) * spec;
 
+        float shoreFoam = smoothstep(0.032, 0.004, vDepth) * smoothstep(0.45, 0.78, ripples) * 0.32;
+        col = mix(col, vec3(0.84, 0.93, 0.98), shoreFoam);
+
         // Visible seabed crust ONLY near coastlines; deep open ocean is dark and opaque
-        float depthAlpha = mix(0.95, 0.44, shallowMask);
-        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02, 0.42, 0.98);
+        float depthAlpha = mix(0.95, 0.28, shallowMask);
+        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02 + shoreFoam * 0.18, 0.24, 0.98);
         gl_FragColor = vec4(col, alpha);
       }
     `,

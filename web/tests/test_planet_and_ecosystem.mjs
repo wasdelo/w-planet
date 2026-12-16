@@ -167,6 +167,9 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
     STRAIT_MIDPOINT,
     ISLAND_C_CENTER,
     sampleTerrainHeight,
+    sampleTerrainGradient,
+    sampleBeachProfile,
+    sampleBeachWeight,
     sampleLushBiomeWeight,
     createPrimordialPlanet,
   } = await import("../src/planet.js");
@@ -184,6 +187,46 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   const planet = createPrimordialPlanet([]);
   assert.equal(planet.terrainMesh.geometry.type, "IcosahedronGeometry", "Expected uniform IcosahedronGeometry (zero polar pinching)");
   assert.ok(planet.terrainMesh.geometry.attributes.aLush, "Expected per-vertex aLush attribute on terrainMesh");
+  assert.ok(planet.terrainMesh.geometry.attributes.aHeight, "Expected per-vertex aHeight attribute on terrainMesh");
+  assert.ok(planet.terrainMesh.geometry.attributes.aBeach, "Expected per-vertex aBeach attribute on terrainMesh");
+
+  // Verify gradual coastal slopes and mix of small pocket beaches and large sweeping beaches
+  let smallBeachSamples = 0;
+  let largeBeachSamples = 0;
+  let largeBeachSlopeSum = 0;
+  let largeBeachSlopeCount = 0;
+  let steepHillSlopeSum = 0;
+  let steepHillSlopeCount = 0;
+  for (let i = 0; i < 1200; i++) {
+    const y = 1 - ((i + 0.5) / 1200) * 2;
+    const rp = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = i * 2.39996323;
+    const dir = new THREE.Vector3(Math.cos(phi) * rp, y, Math.sin(phi) * rp);
+    const h = sampleTerrainHeight(dir);
+    const bw = sampleBeachWeight(dir);
+    const { beachScale } = sampleBeachProfile(dir);
+    const slope = sampleTerrainGradient(dir, 0.025).length();
+    if (h >= -0.04 && h <= 0.14 && bw > 0.15) {
+      if (beachScale < 0.45) smallBeachSamples++;
+      else if (beachScale > 0.65) {
+        largeBeachSamples++;
+        largeBeachSlopeSum += slope;
+        largeBeachSlopeCount++;
+      }
+    }
+    if (h >= 0.25 && h <= 0.60) {
+      steepHillSlopeSum += slope;
+      steepHillSlopeCount++;
+    }
+  }
+  assert.ok(smallBeachSamples > 0, `Expected small pocket beach samples, got ${smallBeachSamples}`);
+  assert.ok(largeBeachSamples > 0, `Expected large sweeping beach samples, got ${largeBeachSamples}`);
+  const avgBeachSlope = largeBeachSlopeSum / Math.max(1, largeBeachSlopeCount);
+  const avgHillSlope = steepHillSlopeSum / Math.max(1, steepHillSlopeCount);
+  assert.ok(
+    avgBeachSlope < avgHillSlope * 1.15,
+    `Expected gradual coastal beach slope (${avgBeachSlope.toFixed(3)}) vs inland hills (${avgHillSlope.toFixed(3)})`
+  );
 
   // Verify balanced lush-green vs rocky-amber biome distribution on land
   let landSamples = 0;
@@ -325,6 +368,10 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
     "fern_cluster.glb",
     "grass_clump.glb",
     "moss_rock.glb",
+    "coastal_palm.glb",
+    "driftwood.glb",
+    "coastal_rock.glb",
+    "beach_grass.glb",
   ];
   for (const fname of requiredFloraGlbs) {
     const fpath = path.join(WEB_ROOT, "assets", "models", "flora", fname);

@@ -62,6 +62,40 @@ export const FLORA_SPECIES_CONFIG = {
     minH: 0.08,
     maxH: 0.64,
   },
+  coastal_palm: {
+    url: "/assets/models/flora/coastal_palm.glb",
+    layer: "coastal_palm",
+    targetHeight: 1.35,
+    minH: 0.035,
+    maxH: 0.145,
+  },
+  driftwood: {
+    url: "/assets/models/flora/driftwood.glb",
+    layer: "driftwood",
+    targetHeight: 0.28,
+    targetSize: 0.85,
+    normalizeByMaxDim: true,
+    embedOffset: -0.04,
+    minH: 0.008,
+    maxH: 0.065,
+  },
+  coastal_rock: {
+    url: "/assets/models/flora/coastal_rock.glb",
+    layer: "coastal_rock",
+    targetHeight: 0.48,
+    targetSize: 0.80,
+    normalizeByMaxDim: true,
+    embedOffset: -0.05,
+    minH: -0.02,
+    maxH: 0.075,
+  },
+  beach_grass: {
+    url: "/assets/models/flora/beach_grass.glb",
+    layer: "beach_grass",
+    targetHeight: 0.46,
+    minH: 0.04,
+    maxH: 0.155,
+  },
 };
 
 function _pickLayerSpecies(spot, layer, idx = 0) {
@@ -100,7 +134,8 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
   if (typeof mat.metalness === "number") {
     mat.metalness = 0.0;
   }
-  if (mat.color && layer !== "rock") {
+  const isRockOrWood = layer === "rock" || layer === "coastal_rock" || layer === "driftwood";
+  if (mat.color && !isRockOrWood) {
     if (species === "grass_clump") {
       mat.color.multiply(new THREE.Color("#4f8622"));
     } else {
@@ -110,7 +145,7 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
       }
     }
   }
-  if (layer !== "rock") {
+  if (!isRockOrWood) {
     mat.emissive = new THREE.Color("#182c0e");
     mat.emissiveIntensity = 0.28;
   }
@@ -123,15 +158,17 @@ function _extractNormalizedSubmeshes(root, cfg, species) {
   const rawBox = new THREE.Box3().setFromObject(root);
   const rawSize = new THREE.Vector3();
   rawBox.getSize(rawSize);
+  const maxDim = Math.max(0.001, rawSize.x, rawSize.y, rawSize.z);
   const height = Math.max(0.001, rawSize.y);
-  const scale = cfg.targetHeight / height;
+  const scale = cfg.normalizeByMaxDim ? (cfg.targetSize || cfg.targetHeight) / maxDim : cfg.targetHeight / height;
+  const embedOffset = typeof cfg.embedOffset === "number" ? cfg.embedOffset : -0.07;
 
   const centerX = (rawBox.min.x + rawBox.max.x) * 0.5;
   const centerZ = (rawBox.min.z + rawBox.max.z) * 0.5;
   const minY = rawBox.min.y;
 
   const normMatrix = new THREE.Matrix4()
-    .makeTranslation(0, -0.07, 0)
+    .makeTranslation(0, embedOffset, 0)
     .multiply(new THREE.Matrix4().makeScale(scale, scale, scale))
     .multiply(new THREE.Matrix4().makeTranslation(-centerX, -minY, -centerZ));
 
@@ -176,6 +213,10 @@ export function loadAndPopulatePrehistoricFlora(
   const treeSpots = Array.isArray(spotsInput) ? spotsInput : spotsInput.treeSpots || [];
   const undergrowthSpots = Array.isArray(spotsInput) ? [] : spotsInput.undergrowthSpots || [];
   const mossRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.mossRockSpots || [];
+  const coastalPalmSpots = Array.isArray(spotsInput) ? [] : spotsInput.coastalPalmSpots || [];
+  const beachGrassSpots = Array.isArray(spotsInput) ? [] : spotsInput.beachGrassSpots || [];
+  const driftwoodSpots = Array.isArray(spotsInput) ? [] : spotsInput.driftwoodSpots || [];
+  const coastalRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.coastalRockSpots || [];
 
   for (let i = 0; i < treeSpots.length; i++) {
     buckets[_pickLayerSpecies(treeSpots[i], "tree", i)].push(treeSpots[i]);
@@ -185,6 +226,18 @@ export function loadAndPopulatePrehistoricFlora(
   }
   for (const spot of mossRockSpots) {
     buckets.moss_rock.push(spot);
+  }
+  for (const spot of coastalPalmSpots) {
+    buckets.coastal_palm.push(spot);
+  }
+  for (const spot of beachGrassSpots) {
+    buckets.beach_grass.push(spot);
+  }
+  for (const spot of driftwoodSpots) {
+    buckets.driftwood.push(spot);
+  }
+  for (const spot of coastalRockSpots) {
+    buckets.coastal_rock.push(spot);
   }
 
   const dummy = new THREE.Object3D();

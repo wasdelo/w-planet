@@ -41,3 +41,23 @@ All 4 prehistoric tree `.glb` models in `web/assets/models/flora/` were download
    - **Author**: bimage (`@bimage`, https://sketchfab.com/bimage)
    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
    - **Source**: https://sketchfab.com/3d-models/n081j-mossy-rock-b4b1a69a14be4db284f6ccde5c9f340f
+
+9. **`coastal_palm.glb`** — *Tropical Coconut Palm 3d model free*
+   - **Author**: iGauravRajput (`@iGauravRajput`, https://sketchfab.com/iGauravRajput)
+   - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+   - **Source**: https://sketchfab.com/3d-models/tropical-coconut-palm-3d-model-free-26135b14b3e74b52893d9319cdfe2dba
+
+10. **`driftwood.glb`** — *Driftwood*
+    - **Author**: Lion1469 (`@Lion1469`, https://sketchfab.com/Lion1469)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/driftwood-38b45cfa785347a7bed665aafdd4b80a
+
+11. **`coastal_rock.glb`** — *Scanned Coast Rock - PBR Optimized*
+    - **Author**: Lazanja (`@Lazanja`, https://sketchfab.com/Lazanja)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/scanned-coast-rock-pbr-optimized-a81c25ebd8674bbaa1f117e95a017358
+
+12. **`beach_grass.glb`** — *Reed Plants Pack*
+    - **Author**: Nicholas-3D (`@Nicholas01`, https://sketchfab.com/Nicholas01)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/reed-plants-pack-bc77ea5218e44f2dbc23b2a4aef0c898
