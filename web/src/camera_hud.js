@@ -11,6 +11,14 @@ export const BERTIN_VARIABLES = [
 ];
 
 const REALM_IT = { sky: "Cielo", land: "Terraferma", ocean: "Oceano" };
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+function syncControlsUp(controls, upVec) {
+  if (controls?._quat && controls?._quatInverse) {
+    controls._quat.setFromUnitVectors(upVec, WORLD_UP);
+    controls._quatInverse.copy(controls._quat).invert();
+  }
+}
 
 export class ContemplativeCameraController {
   constructor() {
@@ -123,6 +131,22 @@ export class ContemplativeCameraController {
     this._wheelCooldown = 0.35;
   }
 
+  _alignCameraUp(camera, controls, targetUp, alpha) {
+    const up = targetUp.clone();
+    if (up.lengthSq() < 1e-6) up.copy(WORLD_UP);
+    up.normalize();
+    if (alpha >= 1) {
+      camera.up.copy(up);
+    } else {
+      if (camera.up.dot(up) < -0.99) {
+        camera.up.x += 0.02;
+        camera.up.normalize();
+      }
+      camera.up.lerp(up, alpha).normalize();
+    }
+    syncControlsUp(controls, camera.up);
+  }
+
   preserveSelectionOnHotSwap(newPayload) {
     const creatures = newPayload?.creatures || [];
     if (!this.selectedCreatureId) return;
@@ -148,15 +172,18 @@ export class ContemplativeCameraController {
       const q = actor.group.quaternion;
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
       const sideSign = camera.position.clone().sub(targetPos).dot(right) < 0 ? -1 : 1;
-      this._localOffsetDir.set(sideSign * 0.95, 0.30, 0.0).normalize();
+      this._localOffsetDir.set(sideSign * 0.97, 0.22, 0.0).normalize();
       const worldOffset = this._localOffsetDir.clone().applyQuaternion(q).multiplyScalar(dist);
       this._companionDistance = this.computeCompanionDistance(actor);
       this._followDistance = dist;
       this._hasLateralFollow = this.mode === "COMPANION";
       this._userInteracting = false;
       this._wheelCooldown = 0;
+      const localUp = targetPos.lengthSq() > 1e-6 ? targetPos.clone().normalize() : WORLD_UP.clone();
+      this._alignCameraUp(camera, controls, localUp, 1.0);
       controls.target.copy(targetPos);
       camera.position.copy(targetPos).add(worldOffset);
+      camera.lookAt(targetPos);
     } else {
       const outDir = targetPos.clone().normalize();
       const side = new THREE.Vector3().crossVectors(outDir, new THREE.Vector3(0, 1, 0));
@@ -166,8 +193,11 @@ export class ContemplativeCameraController {
         .clone()
         .addScaledVector(outDir, dist * 0.55)
         .addScaledVector(side, dist * 0.72);
+      const localUp = targetPos.lengthSq() > 1e-6 ? targetPos.clone().normalize() : WORLD_UP.clone();
+      this._alignCameraUp(camera, controls, localUp, 1.0);
       controls.target.copy(targetPos);
       camera.position.copy(camGoal);
+      camera.lookAt(targetPos);
     }
 
     this._prevAnchor.copy(targetPos);
@@ -178,6 +208,7 @@ export class ContemplativeCameraController {
     if (this.mode === "ORBIT" || !this.selectedCreatureId) {
       const zero = new THREE.Vector3(0, 0, 0);
       controls.target.lerp(zero, Math.min(1, dt * 4.5));
+      this._alignCameraUp(camera, controls, WORLD_UP, Math.min(1, dt * 4.5));
       this._hasPrevAnchor = false;
       return;
     }
@@ -193,6 +224,9 @@ export class ContemplativeCameraController {
     } else {
       anchor.copy(actor.group.position);
     }
+
+    const localUp = anchor.lengthSq() > 1e-6 ? anchor.clone().normalize() : WORLD_UP.clone();
+    this._alignCameraUp(camera, controls, localUp, Math.min(1, dt * 6.0));
 
     if (this._hasPrevAnchor) {
       const delta = new THREE.Vector3().subVectors(anchor, this._prevAnchor);
@@ -270,6 +304,7 @@ export function initHudController({
 
   let currentPayload = null;
   let activeBertinKey = null;
+  let isCardMinimized = false;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pointerDownPos = { x: 0, y: 0 };
@@ -302,6 +337,7 @@ export function initHudController({
     btnBertin?.classList.remove("active");
   });
   btnReset?.addEventListener("click", () => {
+    isCardMinimized = false;
     cameraCtrl.resetOrbit();
     if (onResetOrbit) onResetOrbit();
     renderCard();
@@ -366,14 +402,37 @@ export function initHudController({
 
   function renderCard() {
     if (!cardEl || !currentPayload || cameraCtrl.mode === "ORBIT" || !cameraCtrl.selectedCreatureId) {
+      cardEl?.classList.remove("is-minimized");
       cardEl?.classList.add("hidden");
       return;
     }
     const creature = (currentPayload.creatures || []).find((c) => c.id === cameraCtrl.selectedCreatureId);
     if (!creature) {
+      cardEl.classList.remove("is-minimized");
       cardEl.classList.add("hidden");
       return;
     }
+
+    if (isCardMinimized) {
+      cardEl.classList.add("is-minimized");
+      cardEl.classList.remove("hidden");
+      cardEl.innerHTML = `
+        <button id="btn-expand-card" class="card-minimized-btn" type="button" title="Espandi scheda: ${escapeHtml(creature.species_label)}" aria-label="Espandi scheda">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+            <line x1="7" y1="9" x2="17" y2="9"></line>
+            <line x1="7" y1="13" x2="14" y2="13"></line>
+          </svg>
+        </button>
+      `;
+      cardEl.querySelector("#btn-expand-card")?.addEventListener("click", () => {
+        isCardMinimized = false;
+        renderCard();
+      });
+      return;
+    }
+
+    cardEl.classList.remove("is-minimized");
 
     if (cameraCtrl.mode === "CONSTELLATION" && cameraCtrl.selectedStarId) {
       const star = (creature.stars || []).find((s) => s.id === cameraCtrl.selectedStarId);
@@ -381,7 +440,10 @@ export function initHudController({
         const connected = findConnectedStars(star.id);
         const padBars = "★".repeat(star.padronanza || 0) + "☆".repeat(Math.max(0, 5 - (star.padronanza || 0)));
         cardEl.innerHTML = `
-          <div class="card-eyebrow">${escapeHtml(star.area || creature.bertin.color.domain)} · ${escapeHtml(star.category)}</div>
+          <div class="card-head">
+            <div class="card-eyebrow">${escapeHtml(star.area || creature.bertin.color.domain)} · ${escapeHtml(star.category)}</div>
+            <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+          </div>
           <div class="card-title">${escapeHtml(star.label)}</div>
           <div class="card-excerpt">${escapeHtml(star.excerpt || "Nessun estratto testuale disponibile.")}</div>
           <div class="b-row">
@@ -404,6 +466,10 @@ export function initHudController({
           </div>
         `;
         cardEl.classList.remove("hidden");
+        cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
+          isCardMinimized = true;
+          renderCard();
+        });
         cardEl.querySelector("#btn-back-companion")?.addEventListener("click", () => {
           cameraCtrl.stepBack();
           renderCard();
@@ -432,7 +498,10 @@ export function initHudController({
       ["Orientamento · Flusso stellare", `${Math.round(b.orientation.flow_angle_deg ?? 55)}°`, b.orientation.vitality],
     ];
     cardEl.innerHTML = `
-      <div class="card-eyebrow">${escapeHtml(REALM_IT[creature.realm] || creature.realm)} · ${escapeHtml(creature.species_label)}</div>
+      <div class="card-head">
+        <div class="card-eyebrow">${escapeHtml(REALM_IT[creature.realm] || creature.realm)} · ${escapeHtml(creature.species_label)}</div>
+        <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+      </div>
       <div class="card-title">${escapeHtml(creature.title)}</div>
       <div class="card-excerpt">Dominio: <strong>${escapeHtml(b.color.domain)}</strong> · Forma: hub dominance ${b.shape.hub_dominance}</div>
       <div class="bertin-bars">
@@ -452,6 +521,10 @@ export function initHudController({
       </div>
     `;
     cardEl.classList.remove("hidden");
+    cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
+      isCardMinimized = true;
+      renderCard();
+    });
     cardEl.querySelector("#btn-immerse")?.addEventListener("click", () => {
       const hub = (creature.stars || []).find((s) => s.is_core_hub) || creature.stars?.[0];
       if (hub) {
@@ -462,6 +535,7 @@ export function initHudController({
       }
     });
     cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
+      isCardMinimized = false;
       cameraCtrl.resetOrbit();
       if (onResetOrbit) onResetOrbit();
       renderCard();
@@ -604,6 +678,7 @@ export function initHudController({
     const creatureHits = raycaster.intersectObjects(actors.flatMap((a) => a.getHitMeshes()), false);
     if (creatureHits.length > 0) {
       const cid = creatureHits[0].object.userData.creatureId;
+      tooltipEl?.classList.add("hidden");
       cameraCtrl.selectCreature(cid);
       const act = simulator.getActor(cid);
       if (act) cameraCtrl.focusOnActor(camera, controls, act);
@@ -637,7 +712,10 @@ export function initHudController({
   canvas.addEventListener("dblclick", () => {
     if (cameraCtrl.mode !== "ORBIT") {
       cameraCtrl.stepBack();
-      if (cameraCtrl.mode === "ORBIT" && onResetOrbit) onResetOrbit();
+      if (cameraCtrl.mode === "ORBIT") {
+        isCardMinimized = false;
+        if (onResetOrbit) onResetOrbit();
+      }
       renderCard();
     }
   });
@@ -645,7 +723,10 @@ export function initHudController({
   window.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       cameraCtrl.stepBack();
-      if (cameraCtrl.mode === "ORBIT" && onResetOrbit) onResetOrbit();
+      if (cameraCtrl.mode === "ORBIT") {
+        isCardMinimized = false;
+        if (onResetOrbit) onResetOrbit();
+      }
       renderCard();
     }
   });

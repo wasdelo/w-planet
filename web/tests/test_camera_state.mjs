@@ -172,3 +172,58 @@ test("focusOnActor frames dinosaur laterally at increased distance and follows r
   assert.ok(Math.abs(followedDir.dot(movedFwd)) < 0.08, "Followed camera must stay lateral as dinosaur turns");
   assert.ok(Math.abs(followedDir.dot(movedRight)) > 0.88, "Followed camera must stay aligned with actor lateral flank");
 });
+
+test("companion follow keeps horizon level with sky on top and restores world up on resetOrbit", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController } = await import("../src/camera_hud.js");
+  const cam = new ContemplativeCameraController();
+
+  const makeBasisQuat = (upDir, fwdDir) => {
+    const up = upDir.clone().normalize();
+    const fwd = fwdDir.clone().addScaledVector(up, -fwdDir.dot(up)).normalize();
+    const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
+  };
+
+  const startUp = new THREE.Vector3(0.6, 0.8, 0).normalize();
+  const mockActor = {
+    scaleFactor: 1.0,
+    group: {
+      position: startUp.clone().multiplyScalar(29),
+      quaternion: makeBasisQuat(startUp, new THREE.Vector3(0, 0, 1)),
+    },
+    constellation: { getStarWorldPosition: () => false },
+  };
+  const mockSim = { getActor: () => mockActor };
+
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+  camera.position.set(0, 26, 66);
+  const controls = {
+    target: new THREE.Vector3(0, 0, 0),
+    _quat: new THREE.Quaternion(),
+    _quatInverse: new THREE.Quaternion(),
+  };
+
+  cam.selectCreature("c1");
+  cam.focusOnActor(camera, controls, mockActor);
+  assert.ok(camera.up.dot(startUp) > 0.999, "focusOnActor must align camera.up with local planet normal");
+
+  const rotatedTest = new THREE.Vector3().copy(camera.up).applyQuaternion(controls._quat);
+  assert.ok(rotatedTest.y > 0.999, "controls._quat must map camera.up to world +Y");
+
+  // Move dinosaur to another hemisphere/latitude
+  const nextUp = new THREE.Vector3(-0.7, -0.5, 0.5).normalize();
+  mockActor.group.position.copy(nextUp).multiplyScalar(29);
+  mockActor.group.quaternion.copy(makeBasisQuat(nextUp, new THREE.Vector3(1, 0, 0)));
+
+  for (let i = 0; i < 60; i++) {
+    cam.updateThreeCamera(camera, controls, mockSim, 0.05);
+  }
+  assert.ok(camera.up.dot(nextUp) > 0.98, `Expected camera.up aligned with planet normal, got dot=${camera.up.dot(nextUp)}`);
+
+  cam.resetOrbit();
+  for (let i = 0; i < 60; i++) {
+    cam.updateThreeCamera(camera, controls, mockSim, 0.05);
+  }
+  assert.ok(camera.up.dot(new THREE.Vector3(0, 1, 0)) > 0.98, "resetOrbit must restore camera.up toward world +Y");
+});
