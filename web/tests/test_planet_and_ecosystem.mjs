@@ -159,24 +159,29 @@ test("plankton instanced mesh matches payload count", async () => {
 });
 
 test("spore planet builds lush terrain, drifting clouds, galactic backdrop, miniature flora, and no rings", async () => {
-  const { PLANET_RADIUS, TERRAIN_AMP, sampleTerrainHeight, createPrimordialPlanet } = await import("../src/planet.js");
+  const {
+    PLANET_RADIUS,
+    TERRAIN_AMP,
+    CONTINENT_A_CENTER,
+    CONTINENT_B_CENTER,
+    STRAIT_MIDPOINT,
+    ISLAND_C_CENTER,
+    sampleTerrainHeight,
+    createPrimordialPlanet,
+  } = await import("../src/planet.js");
   assert.ok(TERRAIN_AMP >= 2.0, `Expected 3D terrain amplitude >= 2.0, got ${TERRAIN_AMP}`);
 
-  // Verify baked Sketchfab custom_planet heightfield spans submerged ocean basins and elevated continents
-  let minH = Infinity;
-  let maxH = -Infinity;
-  for (let i = 0; i < 400; i++) {
-    const y = 1 - ((i + 0.5) / 400) * 2;
-    const rp = Math.sqrt(Math.max(0, 1 - y * y));
-    const phi = i * 2.39996323;
-    const h = sampleTerrainHeight(new THREE.Vector3(Math.cos(phi) * rp, y, Math.sin(phi) * rp));
-    minH = Math.min(minH, h);
-    maxH = Math.max(maxH, h);
-  }
-  assert.ok(minH < -0.15, `Expected submerged ocean basins < -0.15, got minH=${minH}`);
-  assert.ok(maxH > 0.25, `Expected elevated land > 0.25, got maxH=${maxH}`);
+  // Verify 3-continent geography: A & B connected by strait, C as large isolated island, ocean at poles & gap
+  assert.ok(sampleTerrainHeight(CONTINENT_A_CENTER) > 0.25, "Expected Continent A to be elevated land");
+  assert.ok(sampleTerrainHeight(CONTINENT_B_CENTER) > 0.25, "Expected Continent B to be elevated land");
+  assert.ok(sampleTerrainHeight(STRAIT_MIDPOINT) > 0.08, "Expected strait to connect Continents A and B");
+  assert.ok(sampleTerrainHeight(ISLAND_C_CENTER) > 0.25, "Expected Continent C to be a large elevated island");
+  assert.ok(sampleTerrainHeight(new THREE.Vector3(0, 1, 0)) < -0.15, "Expected ocean at North Pole");
+  assert.ok(sampleTerrainHeight(new THREE.Vector3(0, -1, 0)) < -0.15, "Expected ocean at South Pole");
+  assert.ok(sampleTerrainHeight(new THREE.Vector3(1, 0, 0)) < -0.15, "Expected wide ocean separating Island C from A/B");
 
   const planet = createPrimordialPlanet([]);
+  assert.equal(planet.terrainMesh.geometry.type, "IcosahedronGeometry", "Expected uniform IcosahedronGeometry (zero polar pinching)");
 
   assert.ok(planet.terrainMesh, "Missing terrainMesh");
   assert.ok(planet.oceanMesh, "Missing oceanMesh");

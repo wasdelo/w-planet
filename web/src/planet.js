@@ -2,58 +2,94 @@ import * as THREE from "three";
 import { generateRandomCloudSpots, loadAndPopulate3DClouds } from "./cloud_loader.js";
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
 import {
-  HEIGHT_GRID_H,
-  HEIGHT_GRID_Q,
-  HEIGHT_GRID_W,
-  PLANET_MODEL_NORM,
-} from "./planet_heightfield_data.js";
-import {
   createAtmosphereMaterial,
   createGalacticNebulaMaterial,
   createGalacticStarMaterial,
   createOceanMaterial,
   createSporeCloudMaterial,
+  createTriplanarPlanetMaterial,
 } from "./shaders/elden_materials.js";
 
 export const PLANET_RADIUS = 28.0;
-export const TERRAIN_AMP = PLANET_MODEL_NORM.terrainAmp;
+export const TERRAIN_AMP = 2.8;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
-export const VOLCANO_SITES = [
-  new THREE.Vector3(0.46, 0.72, 0.52).normalize(),
-  new THREE.Vector3(-0.62, 0.48, 0.62).normalize(),
-  new THREE.Vector3(0.28, -0.58, -0.76).normalize(),
-];
+
+// 3-continent layout: A & B connected by a narrow sinuous strait, C as a large isolated island
+export const CONTINENT_A_CENTER = new THREE.Vector3(-0.56, 0.24, 0.79).normalize();
+export const CONTINENT_B_CENTER = new THREE.Vector3(0.66, -0.14, 0.74).normalize();
+export const STRAIT_MIDPOINT = new THREE.Vector3(0.08, 0.06, 0.995).normalize();
+export const ISLAND_C_CENTER = new THREE.Vector3(-0.10, -0.16, -0.98).normalize();
+
+const STRAIT_P1 = new THREE.Vector3(-0.22, 0.14, 0.965).normalize();
+const STRAIT_P2 = new THREE.Vector3(0.36, -0.04, 0.932).normalize();
+const STRAIT_AB_X = STRAIT_P2.x - STRAIT_P1.x;
+const STRAIT_AB_Y = STRAIT_P2.y - STRAIT_P1.y;
+const STRAIT_AB_Z = STRAIT_P2.z - STRAIT_P1.z;
+const STRAIT_AB_LEN2 = STRAIT_AB_X * STRAIT_AB_X + STRAIT_AB_Y * STRAIT_AB_Y + STRAIT_AB_Z * STRAIT_AB_Z;
+
+function _straitAngle(vx, vy, vz) {
+  const tRaw =
+    ((vx - STRAIT_P1.x) * STRAIT_AB_X +
+      (vy - STRAIT_P1.y) * STRAIT_AB_Y +
+      (vz - STRAIT_P1.z) * STRAIT_AB_Z) /
+    STRAIT_AB_LEN2;
+  const t = tRaw < 0 ? 0 : tRaw > 1 ? 1 : tRaw;
+  let cx = STRAIT_P1.x + STRAIT_AB_X * t;
+  let cy = STRAIT_P1.y + STRAIT_AB_Y * t;
+  let cz = STRAIT_P1.z + STRAIT_AB_Z * t;
+  const invL = 1.0 / Math.hypot(cx, cy, cz);
+  cx *= invL;
+  cy *= invL;
+  cz *= invL;
+  const dot = Math.max(-1.0, Math.min(1.0, vx * cx + vy * cy + vz * cz));
+  return Math.acos(dot);
+}
 
 export function sampleTerrainHeight(unitDir) {
-  const theta = Math.acos(THREE.MathUtils.clamp(unitDir.y, -1.0, 1.0));
-  let phi = Math.atan2(unitDir.z, -unitDir.x);
-  if (phi < 0) phi += Math.PI * 2.0;
+  const x = unitDir.x;
+  const y = unitDir.y;
+  const z = unitDir.z;
 
-  const u = phi / (Math.PI * 2.0);
-  const v = theta / Math.PI;
+  // Gentle isotropic 3D domain warp for natural organic peninsulas and bays (zero polar distortion)
+  const wx = x + 0.085 * Math.sin(y * 4.2 + z * 3.7) * Math.cos(x * 3.1 - y * 2.4);
+  const wy = y + 0.085 * Math.sin(z * 4.0 - x * 3.5) * Math.cos(y * 3.3 + z * 2.1);
+  const wz = z + 0.085 * Math.sin(x * 4.4 + y * 3.3) * Math.cos(z * 2.9 - x * 2.6);
+  const wInv = 1.0 / Math.hypot(wx, wy, wz);
+  const ux = wx * wInv;
+  const uy = wy * wInv;
+  const uz = wz * wInv;
 
-  const gx = u * HEIGHT_GRID_W - 0.5;
-  const gy = v * HEIGHT_GRID_H - 0.5;
+  const dotA = ux * CONTINENT_A_CENTER.x + uy * CONTINENT_A_CENTER.y + uz * CONTINENT_A_CENTER.z;
+  const dotB = ux * CONTINENT_B_CENTER.x + uy * CONTINENT_B_CENTER.y + uz * CONTINENT_B_CENTER.z;
+  const dotC = ux * ISLAND_C_CENTER.x + uy * ISLAND_C_CENTER.y + uz * ISLAND_C_CENTER.z;
 
-  const ix0 = Math.floor(gx);
-  const iy0 = Math.floor(gy);
-  const fx = gx - ix0;
-  const fy = gy - iy0;
+  const maskA = THREE.MathUtils.smoothstep(dotA, 0.66, 0.79);
+  const maskB = THREE.MathUtils.smoothstep(dotB, 0.69, 0.81);
+  const maskC = THREE.MathUtils.smoothstep(dotC, 0.67, 0.81);
 
-  const x0 = ((ix0 % HEIGHT_GRID_W) + HEIGHT_GRID_W) % HEIGHT_GRID_W;
-  const x1 = (x0 + 1) % HEIGHT_GRID_W;
-  const y0 = Math.max(0, Math.min(HEIGHT_GRID_H - 1, iy0));
-  const y1 = Math.max(0, Math.min(HEIGHT_GRID_H - 1, iy0 + 1));
+  const straitAng = _straitAngle(ux, uy, uz);
+  const maskStrait = (1.0 - THREE.MathUtils.smoothstep(straitAng, 0.06, 0.165)) * 0.66;
 
-  const h00 = HEIGHT_GRID_Q[y0 * HEIGHT_GRID_W + x0] / 127.0;
-  const h10 = HEIGHT_GRID_Q[y0 * HEIGHT_GRID_W + x1] / 127.0;
-  const h01 = HEIGHT_GRID_Q[y1 * HEIGHT_GRID_W + x0] / 127.0;
-  const h11 = HEIGHT_GRID_Q[y1 * HEIGHT_GRID_W + x1] / 127.0;
+  const landMask = Math.max(maskA, maskB, maskC, maskStrait);
 
-  const hx0 = h00 + (h10 - h00) * fx;
-  const hx1 = h01 + (h11 - h01) * fx;
-  return THREE.MathUtils.clamp(hx0 + (hx1 - hx0) * fy, -1.0, 1.0);
+  // Isotropic 3D rocky relief & ocean floor variation
+  const n1 = Math.sin(x * 5.4 + y * 4.8) * Math.cos(z * 5.1 - x * 3.7);
+  const n2 = (1.0 - Math.abs(Math.sin(x * 9.2 - y * 8.1 + z * 7.4))) * 0.35;
+  const ridge = n1 * 0.14 + n2 * 0.22;
+
+  let h;
+  if (landMask < 0.22) {
+    // Deep dark-blue ocean basins
+    const t = landMask / 0.22;
+    h = -0.78 + t * 0.66 + ridge * 0.35;
+  } else {
+    // Coastal shelf -> rolling continent interior
+    const t = (landMask - 0.22) / 0.78;
+    h = -0.10 + Math.pow(t, 0.82) * 0.72 + ridge * (0.45 + 0.55 * t);
+  }
+
+  return THREE.MathUtils.clamp(h, -1.0, 1.0);
 }
 
 export function classifyBiome(unitDir) {
@@ -355,10 +391,8 @@ export function createPrimordialPlanet(planktonList = []) {
   const cloudTex = _loadOfflineTexture("/assets/textures/spore_cloud_puff.png", true);
   const galaxyTex = _loadOfflineTexture("/assets/textures/spore_galaxy.png", true);
 
-  // 1. Vibrant Spore-style continents, sandy beaches, grasslands, ochre plateaus & 3D volcanoes
-  const wSeg = 192;
-  const hSeg = 128;
-  const terrainGeo = new THREE.SphereGeometry(PLANET_RADIUS, wSeg, hSeg);
+  // 1. Uniform-triangle IcosahedronGeometry (zero polar pinching/stretching) + Triplanar texturing
+  const terrainGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 6);
   const posAttr = terrainGeo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
   const v = new THREE.Vector3();
@@ -384,7 +418,7 @@ export function createPrimordialPlanet(planktonList = []) {
     const radius = PLANET_RADIUS + h * TERRAIN_AMP;
     posAttr.setXYZ(i, v.x * radius, v.y * radius, v.z * radius);
 
-    // Deterministic biome mottling noise for Spore-like organic grass vs tan patches
+    // Deterministic biome mottling noise for fallback vertex colors
     const mottle = Math.sin(v.x * 7.5 + v.z * 6.2) * Math.cos(v.y * 8.1 - v.x * 4.4);
     const clearingSpot = Math.sin(v.z * 11.2 - v.y * 9.4) * Math.cos(v.x * 10.7 + v.z * 5.3);
 
@@ -417,36 +451,13 @@ export function createPrimordialPlanet(planktonList = []) {
   terrainGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
 
-  // Stitch prime-meridian seam normals (ix = 0 and ix = wSeg) so there is zero lighting seam
-  const normAttr = terrainGeo.attributes.normal;
-  const stride = wSeg + 1;
-  const n0 = new THREE.Vector3();
-  const n1 = new THREE.Vector3();
-  for (let iy = 0; iy <= hSeg; iy++) {
-    const i0 = iy * stride;
-    const i1 = iy * stride + wSeg;
-    n0.fromBufferAttribute(normAttr, i0);
-    n1.fromBufferAttribute(normAttr, i1);
-    n0.add(n1).normalize();
-    normAttr.setXYZ(i0, n0.x, n0.y, n0.z);
-    normAttr.setXYZ(i1, n0.x, n0.y, n0.z);
-  }
-  normAttr.needsUpdate = true;
-
-  const terrainMat = new THREE.MeshStandardMaterial({
-    map: albedoTex,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(2.0, 2.0),
-    vertexColors: !albedoTex,
-    roughness: 0.84,
-    metalness: 0.04,
-  });
+  const terrainMat = createTriplanarPlanetMaterial(albedoTex, normalTex);
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = "spore-terrain";
   group.add(terrainMesh);
 
-  // 2. Translucent sunlit cerulean ocean (keeps marine Elden-Beast dinosaurs visible)
-  const oceanGeo = new THREE.SphereGeometry(PLANET_RADIUS, 64, 48);
+  // 2. Translucent deep dark-blue ocean on uniform icosahedron (zero polar pinching)
+  const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 5);
   const oceanMat = createOceanMaterial();
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.name = "spore-ocean";

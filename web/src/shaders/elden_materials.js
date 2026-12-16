@@ -197,6 +197,106 @@ export function createCoreStarMaterial(hexColor = "#f5c85c") {
   });
 }
 
+export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null) {
+  const mat = new THREE.MeshStandardMaterial({
+    roughness: 0.84,
+    metalness: 0.04,
+    vertexColors: !albedoTex,
+  });
+
+  if (!albedoTex) return mat;
+
+  albedoTex.wrapS = THREE.RepeatWrapping;
+  albedoTex.wrapT = THREE.RepeatWrapping;
+  if (normalTex) {
+    normalTex.wrapS = THREE.RepeatWrapping;
+    normalTex.wrapT = THREE.RepeatWrapping;
+  }
+
+  const sporeUniforms = {
+    uSporeAlbedo: { value: albedoTex },
+    uSporeNormal: { value: normalTex },
+    uSporeHasNormal: { value: normalTex ? 1.0 : 0.0 },
+    uSporeScale: { value: 0.055 },
+  };
+  mat.userData.sporeUniforms = sporeUniforms;
+  mat.customProgramCacheKey = () => "spore-triplanar-planet-v1";
+
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sporeUniforms);
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        varying vec3 vSporeLocalPos;
+        varying vec3 vSporeLocalNormal;
+        `
+      )
+      .replace(
+        "#include <begin_vertex>",
+        /* glsl */ `
+        #include <begin_vertex>
+        vSporeLocalPos = position;
+        vSporeLocalNormal = normal;
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        uniform sampler2D uSporeAlbedo;
+        uniform sampler2D uSporeNormal;
+        uniform float uSporeHasNormal;
+        uniform float uSporeScale;
+        varying vec3 vSporeLocalPos;
+        varying vec3 vSporeLocalNormal;
+        `
+      )
+      .replace(
+        "#include <map_fragment>",
+        /* glsl */ `
+        #include <map_fragment>
+        vec3 sporeBlend = pow(abs(normalize(vSporeLocalNormal)), vec3(4.0));
+        sporeBlend /= max(0.0001, sporeBlend.x + sporeBlend.y + sporeBlend.z);
+        vec2 sporeUvX = vSporeLocalPos.zy * uSporeScale;
+        vec2 sporeUvY = vSporeLocalPos.xz * uSporeScale;
+        vec2 sporeUvZ = vSporeLocalPos.xy * uSporeScale;
+        vec3 sporeColX = texture2D(uSporeAlbedo, sporeUvX).rgb;
+        vec3 sporeColY = texture2D(uSporeAlbedo, sporeUvY).rgb;
+        vec3 sporeColZ = texture2D(uSporeAlbedo, sporeUvZ).rgb;
+        vec3 sporeTriAlbedo = sporeColX * sporeBlend.x + sporeColY * sporeBlend.y + sporeColZ * sporeBlend.z;
+        diffuseColor.rgb *= sporeTriAlbedo;
+        `
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        /* glsl */ `
+        #include <normal_fragment_maps>
+        if (uSporeHasNormal > 0.5) {
+          vec3 sporeNBlend = pow(abs(normalize(vSporeLocalNormal)), vec3(4.0));
+          sporeNBlend /= max(0.0001, sporeNBlend.x + sporeNBlend.y + sporeNBlend.z);
+          vec3 sporeNX = texture2D(uSporeNormal, vSporeLocalPos.zy * uSporeScale).xyz * 2.0 - 1.0;
+          vec3 sporeNY = texture2D(uSporeNormal, vSporeLocalPos.xz * uSporeScale).xyz * 2.0 - 1.0;
+          vec3 sporeNZ = texture2D(uSporeNormal, vSporeLocalPos.xy * uSporeScale).xyz * 2.0 - 1.0;
+          vec3 sporeWorldBump = vec3(
+            sporeNY.x * sporeNBlend.y + sporeNZ.x * sporeNBlend.z,
+            sporeNX.y * sporeNBlend.x + sporeNZ.y * sporeNBlend.z,
+            sporeNX.x * sporeNBlend.x + sporeNY.y * sporeNBlend.y
+          );
+          vec3 sporeViewBump = normalize((viewMatrix * vec4(sporeWorldBump, 0.0)).xyz);
+          normal = normalize(normal + sporeViewBump * 0.42);
+        }
+        `
+      );
+  };
+
+  return mat;
+}
+
 export function createOceanMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
