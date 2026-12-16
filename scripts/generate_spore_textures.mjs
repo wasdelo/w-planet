@@ -298,13 +298,13 @@ function evaluateSurfaceSample(dir) {
       col = mixRgb(col, plateauCol, platT * 0.72);
     }
 
-    // Compact volcanic cones with radial dark erosion gullies & terracotta-orange caldera rim
-    if (bestVolcDot > 0.962) {
-      const cone = (bestVolcDot - 0.962) / 0.038;
+    // Compact 3D volcanic cones with radial dark erosion gullies & terracotta-orange caldera rim
+    if (bestVolcDot > 0.945 && h > 0.08) {
+      const cone = (bestVolcDot - 0.945) / 0.055;
       const du = x * bestVolc.u.x + y * bestVolc.u.y + z * bestVolc.u.z;
       const dv = x * bestVolc.v.x + y * bestVolc.v.y + z * bestVolc.v.z;
       const az = Math.atan2(dv, du);
-      const gullyWave = Math.sin(az * 14.0 + mottle * 3.8 + cone * 2.5);
+      const gullyWave = Math.sin(az * 12.0 + mottle * 3.2 + cone * 2.2);
       const gully = smoothstep(0.15, 0.85, -gullyWave) * smoothstep(0.05, 0.45, cone) * (1.0 - smoothstep(0.75, 0.95, cone));
 
       const slopeCol = mixRgb([60, 90, 28], [92, 74, 42], smoothstep(0.15, 0.7, cone));
@@ -361,7 +361,7 @@ function generatePlanetMaps() {
   }
 
   // Compute crisp tangent-space normal map from heightGrid (wrapping horizontally)
-  const strength = 22.0;
+  const strength = 30.0;
   for (let py = 0; py < H; py++) {
     const pyUp = py > 0 ? py - 1 : 0;
     const pyDn = py < H - 1 ? py + 1 : H - 1;

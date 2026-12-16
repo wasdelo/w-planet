@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
 import {
   createAtmosphereMaterial,
   createGalacticNebulaMaterial,
@@ -8,7 +9,7 @@ import {
 } from "./shaders/elden_materials.js";
 
 export const PLANET_RADIUS = 28.0;
-export const TERRAIN_AMP = 2.2;
+export const TERRAIN_AMP = 3.2;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 export const VOLCANO_SITES = [
@@ -16,6 +17,13 @@ export const VOLCANO_SITES = [
   new THREE.Vector3(-0.62, 0.48, 0.62).normalize(),
   new THREE.Vector3(0.28, -0.58, -0.76).normalize(),
 ];
+
+const VOLCANO_BASES = VOLCANO_SITES.map((site) => {
+  const ref = Math.abs(site.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  const u = new THREE.Vector3().crossVectors(ref, site).normalize();
+  const v = new THREE.Vector3().crossVectors(site, u).normalize();
+  return { site, u, v };
+});
 
 export function sampleTerrainHeight(unitDir) {
   const x = unitDir.x;
@@ -29,18 +37,32 @@ export function sampleTerrainHeight(unitDir) {
   const n1 = Math.sin(wx * 2.2 + wy * 1.6) * Math.cos(wz * 2.0 - wx * 1.1);
   const n2 = Math.sin(wy * 4.3 - wz * 3.5) * Math.cos(wx * 3.9 + wy * 1.7) * 0.48;
   const n3 = Math.sin(wz * 7.4 + wx * 5.8 - wy * 4.9) * 0.20;
-  let h = (n1 + n2 + n3) * 0.68;
+  // Crisp ridged multifractal detail for real 3D continental ridges
+  const ridge = (1.0 - Math.abs(Math.sin(wx * 5.2 - wy * 4.6 + wz * 3.9))) * 0.16 - 0.08;
+  let h = (n1 + n2 + n3) * 0.65 + ridge;
 
-  // Subtle Spore-style mesa flattening on mid-highlands + 3 compact inland volcanic cones
-  if (h > 0.34) {
-    h = 0.34 + Math.tanh((h - 0.34) * 2.1) * 0.22;
-    for (const vSite of VOLCANO_SITES) {
-      const dot = x * vSite.x + y * vSite.y + z * vSite.z;
-      if (dot > 0.962) {
-        const cone = (dot - 0.962) / 0.038;
-        const rim = Math.sin(cone * Math.PI * 0.85) * 0.38;
-        const crater = cone > 0.78 ? -((cone - 0.78) / 0.22) * 0.14 : 0;
-        h += rim + crater;
+  // Sculpted sandy coastal taper (thin beach lip) + steeper continental bank
+  if (h > -0.06 && h < 0.07) {
+    h = -0.06 + (h + 0.06) * 0.62;
+  } else if (h >= 0.07) {
+    h = 0.0206 + (h - 0.07) * 1.18;
+  }
+
+  // Prominent 3D volcanic cones with smooth land-skirt blend, radial erosion ridges & caldera crater
+  if (h > 0.02) {
+    const landGate = THREE.MathUtils.smoothstep(h, 0.02, 0.22);
+    for (const vb of VOLCANO_BASES) {
+      const dot = x * vb.site.x + y * vb.site.y + z * vb.site.z;
+      if (dot > 0.945) {
+        const cone = (dot - 0.945) / 0.055;
+        const skirt = THREE.MathUtils.smoothstep(cone, 0.0, 0.25);
+        const du = x * vb.u.x + y * vb.u.y + z * vb.u.z;
+        const dv = x * vb.v.x + y * vb.v.y + z * vb.v.z;
+        const az = Math.atan2(dv, du);
+        const radialRidge = Math.sin(az * 12.0) * 0.032 * cone * (1.0 - cone);
+        const rim = Math.pow(cone, 1.35) * 0.62;
+        const crater = cone > 0.78 ? -Math.pow((cone - 0.78) / 0.22, 1.6) * 0.24 : 0;
+        h += (rim + radialRidge + crater) * skirt * landGate;
       }
     }
   }
@@ -188,6 +210,8 @@ function _buildMiniatureFloraGroup() {
 
   return {
     floraGroup,
+    treeSpots,
+    placeholderTreeMeshes: [trunkMesh, canopyMesh, crownMesh],
     dispose() {
       trunkGeo.dispose();
       canopyGeo.dispose();
@@ -230,7 +254,7 @@ function _buildSporeCloudsGroup(cloudTex = null) {
     const ref = Math.abs(dir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
     t1.crossVectors(ref, dir).normalize();
     t2.crossVectors(dir, t1).normalize();
-    const altBase = PLANET_RADIUS + 2.55 + ((c * 0.6180339) % 1.0) * 0.85;
+    const altBase = PLANET_RADIUS + 3.45 + ((c * 0.6180339) % 1.0) * 0.85;
 
     for (let p = 0; p < puffsPerCluster; p++) {
       const ang = (p / puffsPerCluster) * Math.PI * 2 + c * 0.7;
@@ -371,9 +395,9 @@ export function createPrimordialPlanet(planktonList = []) {
   const cloudTex = _loadOfflineTexture("/assets/textures/spore_cloud_puff.png", true);
   const galaxyTex = _loadOfflineTexture("/assets/textures/spore_galaxy.png", true);
 
-  // 1. Vibrant Spore-style continents, sandy beaches, grasslands, ochre plateaus & volcanoes
-  const wSeg = 128;
-  const hSeg = 96;
+  // 1. Vibrant Spore-style continents, sandy beaches, grasslands, ochre plateaus & 3D volcanoes
+  const wSeg = 192;
+  const hSeg = 128;
   const terrainGeo = new THREE.SphereGeometry(PLANET_RADIUS, wSeg, hSeg);
   const posAttr = terrainGeo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
@@ -452,7 +476,7 @@ export function createPrimordialPlanet(planktonList = []) {
   const terrainMat = new THREE.MeshStandardMaterial({
     map: albedoTex,
     normalMap: normalTex,
-    normalScale: new THREE.Vector2(1.15, 1.15),
+    normalScale: new THREE.Vector2(2.2, 2.2),
     roughnessMap: roughTex,
     vertexColors: !albedoTex,
     roughness: 0.88,
@@ -476,8 +500,14 @@ export function createPrimordialPlanet(planktonList = []) {
   atmosphereMesh.name = "spore-atmosphere";
   group.add(atmosphereMesh);
 
-  // 4. Radial miniature Spore trees & boulders
+  // 4. Radial miniature Spore trees & boulders + async 3D Sketchfab prehistoric flora
   const flora = _buildMiniatureFloraGroup();
+  const floraLoaderHandle = loadAndPopulatePrehistoricFlora(
+    flora.floraGroup,
+    flora.treeSpots,
+    (dir) => PLANET_RADIUS + sampleTerrainHeight(dir) * TERRAIN_AMP,
+    flora.placeholderTreeMeshes
+  );
   group.add(flora.floraGroup);
 
   // 5. Drifting fluffy cotton-smoke clouds
@@ -581,6 +611,7 @@ export function createPrimordialPlanet(planktonList = []) {
       oceanMat.dispose();
       atmoGeo.dispose();
       atmoMat.dispose();
+      floraLoaderHandle.dispose();
       flora.dispose();
       clouds.dispose();
       galaxy.dispose();

@@ -159,7 +159,19 @@ test("plankton instanced mesh matches payload count", async () => {
 });
 
 test("spore planet builds lush terrain, drifting clouds, galactic backdrop, miniature flora, and no rings", async () => {
-  const { PLANET_RADIUS, createPrimordialPlanet } = await import("../src/planet.js");
+  const { PLANET_RADIUS, TERRAIN_AMP, VOLCANO_SITES, sampleTerrainHeight, createPrimordialPlanet } = await import("../src/planet.js");
+  assert.ok(TERRAIN_AMP >= 3.0, `Expected pronounced 3D terrain amplitude >= 3.0, got ${TERRAIN_AMP}`);
+
+  // Verify 3D volcano peaks rise significantly
+  let maxVolcanoH = -1;
+  for (const site of VOLCANO_SITES) {
+    // Check rim slightly offset from crater center (~3.5 deg)
+    const perp = new THREE.Vector3(1, 0, 0).cross(site).normalize();
+    const rimDir = site.clone().addScaledVector(perp, 0.09).normalize();
+    maxVolcanoH = Math.max(maxVolcanoH, sampleTerrainHeight(rimDir));
+  }
+  assert.ok(maxVolcanoH >= 0.55, `Expected 3D volcano rim peak >= 0.55, got ${maxVolcanoH}`);
+
   const planet = createPrimordialPlanet([]);
 
   assert.ok(planet.terrainMesh, "Missing terrainMesh");
@@ -242,6 +254,20 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   }
   const planetSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "planet.js"), "utf8");
   assert.equal(/https?:\/\//.test(planetSrc), false, "planet.js must remain 100% offline with zero remote URLs");
+
+  // Verify all 4 downloaded prehistoric tree GLB files exist with valid glTF headers and flora_loader is 100% offline
+  const requiredFloraGlbs = ["araucaria.glb", "cycad.glb", "tree_fern.glb", "ancient_conifer.glb"];
+  for (const fname of requiredFloraGlbs) {
+    const fpath = path.join(WEB_ROOT, "assets", "models", "flora", fname);
+    assert.ok(fs.existsSync(fpath), `Missing prehistoric flora GLB: ${fpath}`);
+    const fd = fs.openSync(fpath, "r");
+    const hdr = Buffer.alloc(4);
+    fs.readSync(fd, hdr, 0, 4, 0);
+    fs.closeSync(fd);
+    assert.equal(hdr.toString("ascii"), "glTF", `Invalid glTF magic header in ${fname}`);
+  }
+  const floraLoaderSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "flora_loader.js"), "utf8");
+  assert.equal(/https?:\/\//.test(floraLoaderSrc), false, "flora_loader.js must remain 100% offline with zero remote URLs");
 
   planet.dispose();
 });

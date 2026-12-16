@@ -32,11 +32,11 @@ controls.dampingFactor = 0.055;
 controls.minDistance = 2.4;
 controls.maxDistance = 125;
 
-// Warm sunlit Spore key lighting with gentle twilight shadow limb for Elden Beast contrast
-const hemi = new THREE.HemisphereLight("#9dd0ff", "#25381c", 0.92);
+// Warm sunlit Spore key lighting angled obliquely for crisp 3D crust shadows & highlights
+const hemi = new THREE.HemisphereLight("#9dd0ff", "#25381c", 0.78);
 scene.add(hemi);
-const rimLight = new THREE.DirectionalLight("#fff8eb", 1.50);
-rimLight.position.set(65, 52, 42);
+const rimLight = new THREE.DirectionalLight("#fff8eb", 1.65);
+rimLight.position.set(74, 34, 48);
 scene.add(rimLight);
 const coolFill = new THREE.DirectionalLight("#60a5fa", 0.32);
 coolFill.position.set(-55, -25, -40);

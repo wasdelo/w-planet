@@ -7,3 +7,4 @@ node_modules/
 .pytest_cache/
 .runtime/
 web/assets/models/*.glb
+web/assets/models/flora/*.glb
