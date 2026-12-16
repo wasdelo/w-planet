@@ -13,7 +13,7 @@ function _hashU(n) {
 
 export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
   const spots = [];
-  const minDot = 0.82; // ~35 deg separation so random clouds don't clump on top of each other
+  const minDot = 0.80; // ~37 deg separation so larger/clustered clouds don't clump
   let attempt = 0;
 
   while (spots.length < count && attempt < 400) {
@@ -32,11 +32,72 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
     }
     if (tooClose) continue;
 
+    const idx = spots.length;
+    const mod = idx % 3;
+    const formationType = mod === 0 ? "small" : mod === 1 ? "large" : "cluster";
+
+    let scale = 1.0;
+    let scaleVec = [1.0, 1.0, 1.0];
+    let subClouds = [];
+
+    if (formationType === "small") {
+      scale = 0.48 + _hashU(attempt * 5 + 53) * 0.20;
+      scaleVec = [
+        scale * (0.90 + _hashU(attempt * 5 + 59) * 0.28),
+        scale * (0.78 + _hashU(attempt * 5 + 61) * 0.24),
+        scale * (0.88 + _hashU(attempt * 5 + 67) * 0.27),
+      ];
+    } else if (formationType === "large") {
+      scale = 1.28 + _hashU(attempt * 5 + 53) * 0.34;
+      scaleVec = [
+        scale * (0.95 + _hashU(attempt * 5 + 59) * 0.30),
+        scale * (0.80 + _hashU(attempt * 5 + 61) * 0.25),
+        scale * (0.90 + _hashU(attempt * 5 + 67) * 0.28),
+      ];
+    } else {
+      scale = 1.15 + _hashU(attempt * 5 + 53) * 0.20;
+      const s0 = 0.62 + _hashU(attempt * 7 + 71) * 0.14;
+      const s1 = 0.48 + _hashU(attempt * 7 + 73) * 0.16;
+      const s2 = 0.45 + _hashU(attempt * 7 + 79) * 0.15;
+      subClouds = [
+        {
+          offset: [0, 0, 0],
+          scaleVec: [s0 * 1.08, s0 * 0.92, s0 * 1.02],
+          yaw: _hashU(attempt * 7 + 83) * Math.PI * 2.0,
+          variantOffset: 0,
+        },
+        {
+          offset: [1.6 + _hashU(attempt * 7 + 89) * 0.7, -0.15 + _hashU(attempt * 7 + 97) * 0.40, -0.8 + _hashU(attempt * 7 + 101) * 1.6],
+          scaleVec: [s1 * 1.12, s1 * 0.86, s1 * 0.96],
+          yaw: _hashU(attempt * 7 + 103) * Math.PI * 2.0,
+          variantOffset: 3,
+        },
+        {
+          offset: [-1.5 - _hashU(attempt * 7 + 107) * 0.7, -0.10 + _hashU(attempt * 7 + 109) * 0.35, -0.8 + _hashU(attempt * 7 + 113) * 1.6],
+          scaleVec: [s2 * 0.96, s2 * 0.90, s2 * 1.14],
+          yaw: _hashU(attempt * 7 + 127) * Math.PI * 2.0,
+          variantOffset: 7,
+        },
+      ];
+      if (Math.floor(idx / 3) % 2 === 0) {
+        const s3 = 0.38 + _hashU(attempt * 7 + 131) * 0.14;
+        subClouds.push({
+          offset: [-0.5 + _hashU(attempt * 7 + 137) * 1.2, 0.15 + _hashU(attempt * 7 + 139) * 0.23, 1.3 + _hashU(attempt * 7 + 149) * 0.6],
+          scaleVec: [s3 * 1.05, s3 * 0.88, s3 * 1.08],
+          yaw: _hashU(attempt * 7 + 151) * Math.PI * 2.0,
+          variantOffset: 11,
+        });
+      }
+    }
+
     spots.push({
       dir,
       radius: planetRadius + 3.45 + _hashU(attempt * 5 + 37) * 0.90,
       yaw: _hashU(attempt * 5 + 41) * Math.PI * 2.0,
-      scale: 0.78 + _hashU(attempt * 5 + 53) * 0.57,
+      scale,
+      scaleVec,
+      formationType,
+      subClouds,
       variantSeed: attempt,
     });
   }
@@ -115,16 +176,40 @@ export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh 
 
       for (let i = 0; i < cloudSpots.length; i++) {
         const spot = cloudSpots[i];
-        const variant = variants[spot.variantSeed % variants.length];
-        const mesh = new THREE.Mesh(variant.geometry, variant.material);
-        mesh.name = `cloud-3d-${i}`;
         qAlign.setFromUnitVectors(UP_Y, spot.dir);
         qYaw.setFromAxisAngle(UP_Y, spot.yaw);
-        mesh.quaternion.copy(qAlign).multiply(qYaw);
-        mesh.position.copy(spot.dir).multiplyScalar(spot.radius);
-        mesh.scale.setScalar(spot.scale);
-        cloudGroup.add(mesh);
-        createdMeshes.push(mesh);
+
+        if (spot.formationType === "cluster" && spot.subClouds?.length > 0) {
+          const clusterGroup = new THREE.Group();
+          clusterGroup.name = `cloud-3d-cluster-${i}`;
+          clusterGroup.quaternion.copy(qAlign).multiply(qYaw);
+          clusterGroup.position.copy(spot.dir).multiplyScalar(spot.radius);
+
+          for (const sub of spot.subClouds) {
+            const subVar = variants[(spot.variantSeed + sub.variantOffset) % variants.length];
+            const subMesh = new THREE.Mesh(subVar.geometry, subVar.material);
+            subMesh.position.set(...sub.offset);
+            subMesh.rotation.y = sub.yaw;
+            subMesh.scale.set(...sub.scaleVec);
+            clusterGroup.add(subMesh);
+          }
+
+          cloudGroup.add(clusterGroup);
+          createdMeshes.push(clusterGroup);
+        } else {
+          const variant = variants[spot.variantSeed % variants.length];
+          const mesh = new THREE.Mesh(variant.geometry, variant.material);
+          mesh.name = `cloud-3d-${i}`;
+          mesh.quaternion.copy(qAlign).multiply(qYaw);
+          mesh.position.copy(spot.dir).multiplyScalar(spot.radius);
+          if (spot.scaleVec) {
+            mesh.scale.set(...spot.scaleVec);
+          } else {
+            mesh.scale.setScalar(spot.scale);
+          }
+          cloudGroup.add(mesh);
+          createdMeshes.push(mesh);
+        }
       }
     },
     undefined,

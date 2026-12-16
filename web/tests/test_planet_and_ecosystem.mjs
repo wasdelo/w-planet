@@ -442,3 +442,34 @@ test("land dinosaurs stay above solid terrain and avoid solid obstacles over 120
   sim.dispose();
   planet.dispose();
 });
+
+test("generateRandomCloudSpots creates 12 formations with small, large, and clustered clouds", async () => {
+  const { generateRandomCloudSpots } = await import("../src/cloud_loader.js");
+  const { PLANET_RADIUS } = await import("../src/planet.js");
+
+  const spots = generateRandomCloudSpots(12, PLANET_RADIUS);
+  assert.equal(spots.length, 12, "Expected 12 cloud formations");
+
+  const smalls = spots.filter((s) => s.formationType === "small");
+  const larges = spots.filter((s) => s.formationType === "large");
+  const clusters = spots.filter((s) => s.formationType === "cluster");
+
+  assert.equal(smalls.length, 4, "Expected 4 small clouds");
+  assert.equal(larges.length, 4, "Expected 4 large clouds");
+  assert.equal(clusters.length, 4, "Expected 4 clustered clouds");
+
+  for (const s of smalls) {
+    assert.ok(s.scale < 0.72, `Small cloud scale should be < 0.72, got ${s.scale}`);
+  }
+  for (const l of larges) {
+    assert.ok(l.scale > 1.2, `Large cloud scale should be > 1.2, got ${l.scale}`);
+  }
+  for (const c of clusters) {
+    assert.ok(
+      c.subClouds.length >= 3 && c.subClouds.length <= 4,
+      `Clustered cloud should have 3-4 subClouds, got ${c.subClouds.length}`
+    );
+    const variantOffsets = new Set(c.subClouds.map((sub) => sub.variantOffset));
+    assert.equal(variantOffsets.size, c.subClouds.length, "Cluster subClouds should use distinct variant offsets");
+  }
+});
