@@ -204,6 +204,7 @@ export function createOceanMaterial() {
     side: THREE.FrontSide,
     uniforms: {
       uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -219,6 +220,7 @@ export function createOceanMaterial() {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform vec3 uSunDir;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
@@ -226,16 +228,25 @@ export function createOceanMaterial() {
       ${NOISE_GLSL}
 
       void main() {
+        vec3 nWorld = normalize(vNormalWorld);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(1.0 - max(0.0, dot(normalize(vNormalWorld), viewDir)), 3.0);
-        float ripples = fbm3D(vLocalPos * 0.22 + vec3(uTime * 0.07, -uTime * 0.05, uTime * 0.04));
+        vec3 sunDir = normalize(uSunDir);
+        float fresnel = pow(1.0 - max(0.0, dot(nWorld, viewDir)), 2.6);
+        float ripples = fbm3D(vLocalPos * 0.24 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05));
+        float sunLight = smoothstep(-0.35, 0.75, dot(nWorld, sunDir));
+        vec3 halfVec = normalize(sunDir + viewDir);
+        float spec = pow(max(0.0, dot(nWorld, halfVec)), 36.0) * 0.28 * sunLight;
 
-        vec3 deepWater = vec3(0.02, 0.08, 0.18);
-        vec3 rimCyan = vec3(0.18, 0.56, 0.78);
-        vec3 col = mix(deepWater, rimCyan, fresnel * 0.75 + smoothstep(0.55, 0.85, ripples) * 0.22);
+        vec3 deepWater = vec3(0.09, 0.33, 0.78);
+        vec3 sunlitSea = vec3(0.20, 0.50, 0.92);
+        vec3 skyRim = vec3(0.50, 0.80, 0.98);
+        vec3 baseBlue = mix(deepWater, sunlitSea, 0.35 + 0.65 * sunLight);
+        vec3 col = mix(baseBlue, skyRim, fresnel * 0.48 + smoothstep(0.54, 0.86, ripples) * 0.10);
+        col *= (0.56 + 0.50 * sunLight);
+        col += vec3(1.0, 0.98, 0.92) * spec;
 
-        // Translucent so marine Elden-Beast dinosaurs remain clearly visible beneath
-        float alpha = clamp(0.24 + fresnel * 0.42 + ripples * 0.08, 0.18, 0.72);
+        // Translucent cerulean surface so marine Elden-Beast dinosaurs remain clearly visible beneath
+        float alpha = clamp(0.46 + fresnel * 0.28 + ripples * 0.04, 0.44, 0.74);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -250,6 +261,7 @@ export function createAtmosphereMaterial() {
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -262,13 +274,188 @@ export function createAtmosphereMaterial() {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform vec3 uSunDir;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       void main() {
+        vec3 nWorld = normalize(vNormalWorld);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float rim = pow(clamp(0.65 - dot(normalize(vNormalWorld), -viewDir), 0.0, 1.0), 3.2);
-        vec3 col = mix(vec3(0.14, 0.35, 0.72), vec3(0.95, 0.78, 0.36), 0.25);
-        gl_FragColor = vec4(col * rim * 0.85, rim * 0.55);
+        // BackSide sphere: ndotv = 0 at outer edge -> fades cleanly to 0 with no hard bubble rim
+        float ndotv = clamp(dot(nWorld, -viewDir), 0.0, 1.0);
+        float outerFade = smoothstep(0.0, 0.42, ndotv);
+        float innerDrop = 1.0 - smoothstep(0.46, 0.92, ndotv);
+        float rim = pow(outerFade * innerDrop, 1.35) * 1.45;
+        float sunBias = 0.58 + 0.48 * clamp(dot(normalize(vWorldPos), normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0);
+        vec3 skyBlue = mix(vec3(0.30, 0.62, 0.98), vec3(0.62, 0.86, 1.0), outerFade);
+        gl_FragColor = vec4(skyBlue * rim * 0.85 * sunBias, clamp(rim * 0.65 * sunBias, 0.0, 0.82));
+      }
+    `,
+  });
+}
+
+export function createSporeCloudMaterial(cloudMap = null) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
+      uCloudMap: { value: cloudMap },
+      uHasMap: { value: cloudMap ? 1.0 : 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalDir;
+
+      void main() {
+        vUv = uv;
+        mat4 instMat = mat4(1.0);
+        #ifdef USE_INSTANCING
+          instMat = instanceMatrix;
+        #endif
+        vec3 cloudCenter = (modelMatrix * instMat * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float sx = length(instMat[0].xyz);
+        float sy = length(instMat[1].xyz);
+
+        // Camera-facing billboard with deterministic per-puff rotation
+        vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+        vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+        float seedAng = fract(sin(dot(cloudCenter, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831853 + uTime * 0.015;
+        float ca = cos(seedAng);
+        float sa = sin(seedAng);
+        vec2 rotPos = vec2(position.x * ca - position.y * sa, position.x * sa + position.y * ca);
+
+        vec3 wp = cloudCenter + camRight * (rotPos.x * sx) + camUp * (rotPos.y * sy);
+        vWorldPos = wp;
+        vNormalDir = normalize(cloudCenter);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSunDir;
+      uniform sampler2D uCloudMap;
+      uniform float uHasMap;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalDir;
+
+      ${NOISE_GLSL}
+
+      void main() {
+        float distToCam = length(cameraPosition - vWorldPos);
+        float camFade = smoothstep(5.5, 13.0, distToCam);
+        if (camFade < 0.02) discard;
+
+        float puffAlpha = 0.0;
+        vec3 puffShade = vec3(1.0);
+        if (uHasMap > 0.5) {
+          vec4 tex = texture2D(uCloudMap, vUv);
+          puffAlpha = tex.a;
+          puffShade = tex.rgb;
+        } else {
+          float r = length(vUv - vec2(0.5)) * 2.0;
+          float n = fbm3D(vec3(vUv * 5.0, 1.2));
+          puffAlpha = smoothstep(0.95, 0.25, r + (n - 0.5) * 0.35);
+        }
+
+        if (puffAlpha < 0.02) discard;
+
+        float planetLight = smoothstep(-0.35, 0.65, dot(normalize(vNormalDir), normalize(uSunDir)));
+        vec3 shadowCol = vec3(0.55, 0.68, 0.86);
+        vec3 litWhite = vec3(0.99, 0.99, 0.98);
+        vec3 col = mix(shadowCol, litWhite, planetLight) * puffShade;
+
+        float alpha = puffAlpha * 0.58 * camFade;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createGalacticNebulaMaterial(galaxyMap = null) {
+  return new THREE.ShaderMaterial({
+    transparent: false,
+    depthWrite: false,
+    side: THREE.BackSide,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uGalaxyMap: { value: galaxyMap },
+      uHasMap: { value: galaxyMap ? 1.0 : 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vDir;
+      void main() {
+        vUv = uv;
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform sampler2D uGalaxyMap;
+      uniform float uHasMap;
+      varying vec2 vUv;
+      varying vec3 vDir;
+
+      ${NOISE_GLSL}
+
+      void main() {
+        if (uHasMap > 0.5) {
+          vec3 texCol = texture2D(uGalaxyMap, vUv).rgb;
+          float shimmer = 0.96 + 0.04 * sin(uTime * 0.4 + vDir.x * 8.0);
+          gl_FragColor = vec4(texCol * shimmer, 1.0);
+          return;
+        }
+        vec3 dir = normalize(vDir);
+        vec3 galNormal = normalize(vec3(-0.52, 0.78, 0.34));
+        float planeDist = abs(dot(dir, galNormal));
+        float band = exp(-pow(planeDist / 0.16, 1.75));
+        float wideGlow = exp(-pow(planeDist / 0.34, 1.5)) * 0.32;
+
+        float clouds = fbm3D(dir * 4.2 + vec3(0.0, uTime * 0.002, 1.3));
+        float dustRift = smoothstep(0.32, 0.70, fbm3D(dir * 9.5 + vec3(2.1, -1.4, 0.8)));
+
+        vec3 amberDust = vec3(0.56, 0.38, 0.21);
+        vec3 roseMist = vec3(0.40, 0.25, 0.29);
+        vec3 outerSlate = vec3(0.02, 0.02, 0.05);
+
+        vec3 col = mix(outerSlate, mix(roseMist, amberDust, clouds), clamp(band * 1.4, 0.0, 1.0));
+        float density = (band * (0.45 + 0.75 * clouds) * (0.45 + 0.55 * dustRift) + wideGlow * clouds);
+        gl_FragColor = vec4(mix(vec3(0.01, 0.01, 0.02), col * density * 0.72, clamp(density, 0.0, 1.0)), 1.0);
+      }
+    `,
+  });
+}
+
+export function createGalacticStarMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      attribute vec3 aColor;
+      varying vec3 vColor;
+      void main() {
+        vColor = aColor;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * (290.0 / max(1.0, -mvPosition.z)), 1.4, 18.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+        if (d > 1.0) discard;
+        float core = smoothstep(1.0, 0.0, d);
+        float halo = pow(core, 2.2);
+        vec3 col = mix(vColor, vec3(1.0, 0.97, 0.90), pow(core, 5.0) * 0.65);
+        gl_FragColor = vec4(col, halo * 0.92);
       }
     `,
   });
@@ -381,7 +568,7 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
 
         float eldenRadiance = mix(0.48, 1.38, clamp(uMasteryValue, 0.0, 1.0));
         vec3 eldenAbyssCore = mix(vec3(0.02, 0.04, 0.09), uBaseColor * 0.42, 0.34 + eldenNebula * 0.42);
-        vec3 eldenLitRelief = outgoingLight * mix(vec3(0.65), uBaseColor, 0.62);
+        vec3 eldenLitRelief = min(outgoingLight * mix(vec3(0.65), uBaseColor, 0.62), vec3(1.10));
         vec3 eldenGoldIridescent = mix(uRimColor, vec3(1.0, 0.85, 0.45), 0.45 + 0.25 * sin(uTime * 0.7 + vEldenLocalPos.x * 2.0));
 
         vec3 eldenCol = eldenAbyssCore * eldenRadiance;

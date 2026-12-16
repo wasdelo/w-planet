@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import * as THREE from "three";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEB_ROOT = path.resolve(__dirname, "..");
 
 function makeCreature(id, realm, species, isCarnivore = true) {
   return {
@@ -149,4 +155,93 @@ test("plankton instanced mesh matches payload count", async () => {
     const r = pos.length();
     assert.ok(r >= PLANET_RADIUS - 0.5 && r <= PLANET_RADIUS + 4.5, `Plankton radius out of band: ${r}`);
   }
+  planet.dispose();
+});
+
+test("spore planet builds lush terrain, drifting clouds, galactic backdrop, miniature flora, and no rings", async () => {
+  const { PLANET_RADIUS, createPrimordialPlanet } = await import("../src/planet.js");
+  const planet = createPrimordialPlanet([]);
+
+  assert.ok(planet.terrainMesh, "Missing terrainMesh");
+  assert.ok(planet.oceanMesh, "Missing oceanMesh");
+  assert.ok(planet.atmosphereMesh, "Missing atmosphereMesh");
+  assert.ok(planet.cloudGroup, "Missing cloudGroup");
+  assert.ok(planet.galaxyGroup, "Missing galaxyGroup");
+  assert.ok(planet.floraGroup, "Missing floraGroup");
+
+  // Explicitly ensure ZERO planetary rings exist
+  let foundRing = false;
+  planet.group.traverse((obj) => {
+    const nm = String(obj.name || "").toLowerCase();
+    if (nm.includes("ring")) foundRing = true;
+    const gType = obj.geometry?.type || "";
+    if (gType === "RingGeometry" || gType === "TorusGeometry") foundRing = true;
+  });
+  assert.equal(foundRing, false, "Spore planet must NOT include planetary rings");
+
+  // Verify drifting cloud band altitude and animation
+  assert.ok(planet.cloudGroup.children.length > 0, "Expected cloud puffs in cloudGroup");
+  let cloudRadiusSum = 0;
+  let cloudCount = 0;
+  const puffPos = new THREE.Vector3();
+  for (const child of planet.cloudGroup.children) {
+    if (child.isInstancedMesh) {
+      const m = new THREE.Matrix4();
+      for (let i = 0; i < child.count; i++) {
+        child.getMatrixAt(i, m);
+        puffPos.setFromMatrixPosition(m);
+        const r = puffPos.length();
+        assert.ok(r >= PLANET_RADIUS + 1.8 && r <= PLANET_RADIUS + 5.2, `Cloud puff radius out of band: ${r}`);
+        cloudRadiusSum += r;
+        cloudCount++;
+      }
+    } else if (child.isMesh) {
+      child.geometry.computeBoundingSphere();
+      const c = child.geometry.boundingSphere.center;
+      const r = c.length() > 0.5 ? c.length() : child.position.length();
+      assert.ok(r >= PLANET_RADIUS + 1.8 && r <= PLANET_RADIUS + 5.2, `Cloud mesh radius out of band: ${r}`);
+      cloudRadiusSum += r;
+      cloudCount++;
+    }
+  }
+  assert.ok(cloudCount >= 40 && cloudRadiusSum > 0, `Expected volumetric cloud puffs, got ${cloudCount}`);
+
+  const rotBefore = planet.cloudGroup.rotation.y;
+  planet.update(10.0);
+  assert.notEqual(planet.cloudGroup.rotation.y, rotBefore, "Expected cloudGroup to drift over time");
+
+  // Verify lush Spore terrain palette (bright green grass & sandy ochre highlands)
+  const colAttr = planet.terrainMesh.geometry.attributes.color;
+  assert.ok(colAttr && colAttr.count > 1000);
+  let maxG = 0;
+  let maxR = 0;
+  for (let i = 0; i < colAttr.count; i++) {
+    maxR = Math.max(maxR, colAttr.getX(i));
+    maxG = Math.max(maxG, colAttr.getY(i));
+  }
+  assert.ok(maxG > 0.45, `Expected bright green Spore grassland, got maxG=${maxG}`);
+  assert.ok(maxR > 0.55, `Expected warm sandy/ochre beaches/plateaus, got maxR=${maxR}`);
+
+  // Verify all 5 offline Spore PNG textures exist, are valid PNGs, and zero remote URLs exist in planet.js
+  const requiredTextures = [
+    "spore_albedo.png",
+    "spore_normal.png",
+    "spore_roughness.png",
+    "spore_cloud_puff.png",
+    "spore_galaxy.png",
+  ];
+  for (const fname of requiredTextures) {
+    const fpath = path.join(WEB_ROOT, "assets", "textures", fname);
+    assert.ok(fs.existsSync(fpath), `Missing offline Spore texture: ${fpath}`);
+    const buf = fs.readFileSync(fpath);
+    assert.ok(buf.length > 10000, `Spore texture too small (${buf.length}B): ${fname}`);
+    assert.equal(buf[0], 0x89, `Invalid PNG magic byte 0 in ${fname}`);
+    assert.equal(buf[1], 0x50, `Invalid PNG magic byte 1 in ${fname}`);
+    assert.equal(buf[2], 0x4e, `Invalid PNG magic byte 2 in ${fname}`);
+    assert.equal(buf[3], 0x47, `Invalid PNG magic byte 3 in ${fname}`);
+  }
+  const planetSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "planet.js"), "utf8");
+  assert.equal(/https?:\/\//.test(planetSrc), false, "planet.js must remain 100% offline with zero remote URLs");
+
+  planet.dispose();
 });

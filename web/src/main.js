@@ -18,10 +18,10 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.04;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#03050b");
+scene.background = new THREE.Color("#030306");
 
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 450);
 camera.position.set(0, 26, 66);
@@ -32,13 +32,13 @@ controls.dampingFactor = 0.055;
 controls.minDistance = 2.4;
 controls.maxDistance = 125;
 
-// Subtle twilight lighting so dark continents keep high contrast for Elden Beast glow
-const hemi = new THREE.HemisphereLight("#607bb8", "#070b14", 0.72);
+// Warm sunlit Spore key lighting with gentle twilight shadow limb for Elden Beast contrast
+const hemi = new THREE.HemisphereLight("#9dd0ff", "#25381c", 0.92);
 scene.add(hemi);
-const rimLight = new THREE.DirectionalLight("#fde68a", 0.55);
-rimLight.position.set(60, 45, 30);
+const rimLight = new THREE.DirectionalLight("#fff8eb", 1.50);
+rimLight.position.set(65, 52, 42);
 scene.add(rimLight);
-const coolFill = new THREE.DirectionalLight("#38bdf8", 0.42);
+const coolFill = new THREE.DirectionalLight("#60a5fa", 0.32);
 coolFill.position.set(-55, -25, -40);
 scene.add(coolFill);
 
@@ -46,9 +46,9 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.52,
-  0.42,
-  0.74
+  0.36,
+  0.36,
+  0.84
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
