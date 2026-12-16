@@ -132,7 +132,7 @@ function _extractNormalizedCloudVariants(root, targetSpan = 6.0) {
       roughness: 0.92,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.72,
     });
     variants.push({ geometry: geom, material: mat });
   });
