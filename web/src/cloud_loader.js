@@ -90,9 +90,23 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
       }
     }
 
+    const baseAlt = 3.45 + _hashU(attempt * 5 + 37) * 0.90;
+    const altRoll = _hashU(attempt * 5 + 43);
+    const altJitter = _hashU(attempt * 5 + 47);
+    let extraLift = 0;
+    if (altRoll < 0.35) {
+      extraLift = altJitter * 0.55;
+    } else if (altRoll < 0.70) {
+      extraLift = 1.65 + altJitter * 1.45;
+    } else {
+      extraLift = 3.25 + altJitter * 1.35;
+    }
+    const maxAlt = formationType === "large" ? 7.8 : formationType === "cluster" ? 8.1 : 8.6;
+    const altitude = Math.min(maxAlt, baseAlt + extraLift);
+
     spots.push({
       dir,
-      radius: planetRadius + 3.45 + _hashU(attempt * 5 + 37) * 0.90,
+      radius: planetRadius + altitude,
       yaw: _hashU(attempt * 5 + 41) * Math.PI * 2.0,
       scale,
       scaleVec,
