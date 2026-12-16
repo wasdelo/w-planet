@@ -294,7 +294,7 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   }
   assert.ok(cloudCount === 12 && cloudRadiusSum > 0, `Expected 12 random 3D clouds, got ${cloudCount}`);
   assert.equal(planet.atmosphereMesh.material.blending, THREE.NormalBlending, "Expected semi-transparent NormalBlending atmosphere (no white additive halo)");
-  assert.ok(planet.atmosphereMesh.geometry.parameters.radius >= PLANET_RADIUS + 5.5, "Expected atmosphere shell to enclose all 3D clouds");
+  assert.ok(planet.atmosphereMesh.geometry.parameters.radius >= PLANET_RADIUS + 10.5, "Expected atmosphere shell to enclose all 3D clouds and flying dinosaurs");
 
   const depthAttr = planet.oceanMesh.geometry.attributes.aDepth;
   assert.ok(depthAttr && depthAttr.count > 100, "Expected per-vertex aDepth attribute on oceanMesh");

@@ -568,8 +568,8 @@ export function createPrimordialPlanet(planktonList = []) {
   oceanMesh.name = "spore-ocean";
   group.add(oceanMesh);
 
-  // 3. Delicate semi-transparent atmosphere enclosing all 3D clouds (no glowing white halo)
-  const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 6.0, 64, 48);
+  // 3. Delicate semi-transparent atmosphere enclosing all 3D clouds and flying dinosaurs (no glowing white halo)
+  const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 11.2, 64, 48);
   const atmoMat = createAtmosphereMaterial();
   const atmosphereMesh = new THREE.Mesh(atmoGeo, atmoMat);
   atmosphereMesh.name = "spore-atmosphere";
