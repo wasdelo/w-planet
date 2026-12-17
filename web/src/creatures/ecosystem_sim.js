@@ -256,7 +256,7 @@ export class EcosystemSimulator {
         dir: st.unitDir,
         forward: st.forwardDir,
         intensity,
-        scale: actor.scaleFactor || 1.0,
+        scale: ((actor.profile?.length || 4.0) * 0.25) * (actor.scaleFactor || 1.0),
       });
     }
     return swimmers;
