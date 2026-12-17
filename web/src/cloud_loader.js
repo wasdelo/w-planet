@@ -51,7 +51,7 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
       scale = 1.28 + _hashU(attempt * 5 + 53) * 0.34;
       scaleVec = [
         scale * (0.95 + _hashU(attempt * 5 + 59) * 0.30),
-        scale * (0.80 + _hashU(attempt * 5 + 61) * 0.25),
+        scale * (0.62 + _hashU(attempt * 5 + 61) * 0.16),
         scale * (0.90 + _hashU(attempt * 5 + 67) * 0.28),
       ];
     } else {
@@ -67,13 +67,13 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
           variantOffset: 0,
         },
         {
-          offset: [1.6 + _hashU(attempt * 7 + 89) * 0.7, -0.15 + _hashU(attempt * 7 + 97) * 0.40, -0.8 + _hashU(attempt * 7 + 101) * 1.6],
+          offset: [1.28 + _hashU(attempt * 7 + 89) * 0.56, -0.12 + _hashU(attempt * 7 + 97) * 0.32, -0.64 + _hashU(attempt * 7 + 101) * 1.28],
           scaleVec: [s1 * 1.12, s1 * 0.86, s1 * 0.96],
           yaw: _hashU(attempt * 7 + 103) * Math.PI * 2.0,
           variantOffset: 3,
         },
         {
-          offset: [-1.5 - _hashU(attempt * 7 + 107) * 0.7, -0.10 + _hashU(attempt * 7 + 109) * 0.35, -0.8 + _hashU(attempt * 7 + 113) * 1.6],
+          offset: [-1.20 - _hashU(attempt * 7 + 107) * 0.56, -0.08 + _hashU(attempt * 7 + 109) * 0.28, -0.64 + _hashU(attempt * 7 + 113) * 1.28],
           scaleVec: [s2 * 0.96, s2 * 0.90, s2 * 1.14],
           yaw: _hashU(attempt * 7 + 127) * Math.PI * 2.0,
           variantOffset: 7,
@@ -82,7 +82,7 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
       if (Math.floor(idx / 3) % 2 === 0) {
         const s3 = 0.38 + _hashU(attempt * 7 + 131) * 0.14;
         subClouds.push({
-          offset: [-0.5 + _hashU(attempt * 7 + 137) * 1.2, 0.15 + _hashU(attempt * 7 + 139) * 0.23, 1.3 + _hashU(attempt * 7 + 149) * 0.6],
+          offset: [-0.40 + _hashU(attempt * 7 + 137) * 0.96, 0.12 + _hashU(attempt * 7 + 139) * 0.18, 1.04 + _hashU(attempt * 7 + 149) * 0.48],
           scaleVec: [s3 * 1.05, s3 * 0.88, s3 * 1.08],
           yaw: _hashU(attempt * 7 + 151) * Math.PI * 2.0,
           variantOffset: 11,
@@ -90,19 +90,19 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
       }
     }
 
-    const baseAlt = 3.45 + _hashU(attempt * 5 + 37) * 0.90;
+    const minAlt = formationType === "large" ? 7.9 : formationType === "cluster" ? 7.2 : 7.1;
+    const maxAlt = formationType === "large" ? 8.9 : formationType === "cluster" ? 9.5 : 9.7;
     const altRoll = _hashU(attempt * 5 + 43);
     const altJitter = _hashU(attempt * 5 + 47);
-    let extraLift = 0;
+    let t = 0;
     if (altRoll < 0.35) {
-      extraLift = altJitter * 0.55;
+      t = altJitter * 0.28;
     } else if (altRoll < 0.70) {
-      extraLift = 1.65 + altJitter * 1.45;
+      t = 0.35 + altJitter * 0.30;
     } else {
-      extraLift = 3.25 + altJitter * 1.35;
+      t = 0.70 + altJitter * 0.30;
     }
-    const maxAlt = formationType === "large" ? 7.8 : formationType === "cluster" ? 8.1 : 8.6;
-    const altitude = Math.min(maxAlt, baseAlt + extraLift);
+    const altitude = minAlt + t * (maxAlt - minAlt);
 
     spots.push({
       dir,
@@ -118,7 +118,7 @@ export function generateRandomCloudSpots(count = 12, planetRadius = 28.0) {
   return spots;
 }
 
-function _extractNormalizedCloudVariants(root, targetSpan = 6.0) {
+function _extractNormalizedCloudVariants(root, targetSpan = 4.8) {
   root.updateMatrixWorld(true);
   const variants = [];
 
@@ -176,7 +176,7 @@ export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh 
     "/assets/models/clouds/clouds_pack.glb",
     (gltf) => {
       if (disposed) return;
-      const variants = _extractNormalizedCloudVariants(gltf.scene, 6.0);
+      const variants = _extractNormalizedCloudVariants(gltf.scene, 4.8);
       if (variants.length === 0) return;
 
       if (placeholderMesh) {

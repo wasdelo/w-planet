@@ -540,7 +540,7 @@ function _buildSporeCloudsGroup(cloudTex = null) {
     const spot = cloudSpots[i];
     dummy.quaternion.identity();
     dummy.position.copy(spot.dir).multiplyScalar(spot.radius);
-    dummy.scale.set(4.5 * spot.scale, 2.8 * spot.scale, 1.0);
+    dummy.scale.set(3.6 * spot.scale, 2.24 * spot.scale, 1.0);
     dummy.updateMatrix();
     cloudMesh.setMatrixAt(i, dummy.matrix);
   }

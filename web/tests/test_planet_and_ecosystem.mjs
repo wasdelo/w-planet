@@ -303,7 +303,7 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
         child.getMatrixAt(i, m);
         puffPos.setFromMatrixPosition(m);
         const r = puffPos.length();
-        assert.ok(r >= PLANET_RADIUS + 3.40 && r <= PLANET_RADIUS + 8.65, `Cloud puff radius out of band: ${r}`);
+        assert.ok(r >= PLANET_RADIUS + 7.05 && r <= PLANET_RADIUS + 9.75, `Cloud puff radius out of band: ${r}`);
         cloudRadiusSum += r;
         cloudCount++;
       }
@@ -311,7 +311,7 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
       child.geometry.computeBoundingSphere();
       const c = child.geometry.boundingSphere.center;
       const r = c.length() > 0.5 ? c.length() : child.position.length();
-      assert.ok(r >= PLANET_RADIUS + 3.40 && r <= PLANET_RADIUS + 8.65, `Cloud mesh radius out of band: ${r}`);
+      assert.ok(r >= PLANET_RADIUS + 7.05 && r <= PLANET_RADIUS + 9.75, `Cloud mesh radius out of band: ${r}`);
       cloudRadiusSum += r;
       cloudCount++;
     }
@@ -509,17 +509,23 @@ test("generateRandomCloudSpots creates 12 formations with small, large, and clus
 
   let minR = Infinity;
   let maxR = -Infinity;
-  let elevatedCount = 0;
-  let lowBandCount = 0;
+  let upperTierCount = 0;
+  let lowerTierCount = 0;
   for (const s of spots) {
-    assert.ok(s.radius >= PLANET_RADIUS + 3.45, `Cloud radius below baseline: ${s.radius}`);
-    assert.ok(s.radius <= PLANET_RADIUS + 8.6, `Cloud radius exceeds safe upper bound inside atmosphere: ${s.radius}`);
+    assert.ok(s.radius >= PLANET_RADIUS + 7.1, `Cloud radius below land dinosaur clearance: ${s.radius}`);
+    assert.ok(s.radius <= PLANET_RADIUS + 9.7, `Cloud radius exceeds safe upper bound inside atmosphere: ${s.radius}`);
+    if (s.formationType === "large") {
+      assert.ok(
+        s.radius >= PLANET_RADIUS + 7.9 && s.radius <= PLANET_RADIUS + 8.9,
+        `Large cloud radius out of [7.9, 8.9] band: ${s.radius}`
+      );
+    }
     minR = Math.min(minR, s.radius);
     maxR = Math.max(maxR, s.radius);
-    if (s.radius >= PLANET_RADIUS + 5.5) elevatedCount++;
-    if (s.radius <= PLANET_RADIUS + 4.9) lowBandCount++;
+    if (s.radius >= PLANET_RADIUS + 8.6) upperTierCount++;
+    if (s.radius <= PLANET_RADIUS + 7.9) lowerTierCount++;
   }
-  assert.ok(maxR - minR >= 3.0, `Expected vertical cloud spread >= 3.0, got ${(maxR - minR).toFixed(2)}`);
-  assert.ok(elevatedCount >= 3, `Expected at least 3 elevated clouds (>= +5.5), got ${elevatedCount}`);
-  assert.ok(lowBandCount >= 2, `Expected at least 2 lower-band clouds (<= +4.9), got ${lowBandCount}`);
+  assert.ok(maxR - minR >= 2.0, `Expected vertical cloud spread >= 2.0, got ${(maxR - minR).toFixed(2)}`);
+  assert.ok(upperTierCount >= 3, `Expected at least 3 upper-tier clouds (>= +8.6), got ${upperTierCount}`);
+  assert.ok(lowerTierCount >= 2, `Expected at least 2 lower-tier clouds (<= +7.9), got ${lowerTierCount}`);
 });
