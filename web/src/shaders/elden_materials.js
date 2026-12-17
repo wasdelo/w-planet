@@ -376,6 +376,8 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
 }
 
 export function createOceanMaterial() {
+  const swimmerPos = Array.from({ length: 8 }, () => new THREE.Vector4(0, 1, 0, 0));
+  const swimmerFwd = Array.from({ length: 8 }, () => new THREE.Vector4(1, 0, 0, 1));
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -383,12 +385,17 @@ export function createOceanMaterial() {
     uniforms: {
       uTime: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
+      uSwimmerPos: { value: swimmerPos },
+      uSwimmerFwd: { value: swimmerFwd },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform vec4 uSwimmerPos[8];
+      uniform vec4 uSwimmerFwd[8];
       attribute float aDepth;
       varying float vDepth;
       varying float vWaveHeight;
+      varying float vWakeHeight;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
@@ -400,8 +407,45 @@ export function createOceanMaterial() {
         float w3 = sin(dot(dir, vec3(0.32, -0.64, 0.70)) * 48.0 + uTime * 2.05) * 0.024;
         float w4 = sin(dot(dir, vec3(-0.82, -0.24, 0.52)) * 68.0 - uTime * 2.45) * 0.014;
         float coastDamp = smoothstep(0.0, 0.10, aDepth);
-        float waveH = (w1 + w2 + w3 + w4) * coastDamp;
+
+        float wakeH = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float strength = uSwimmerPos[i].w;
+          if (strength <= 0.01) continue;
+          vec3 sDir = normalize(uSwimmerPos[i].xyz);
+          float cosA = dot(dir, sDir);
+          if (cosA < 0.88) continue;
+
+          vec3 sFwd = uSwimmerFwd[i].xyz;
+          sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
+          vec3 sRight = normalize(cross(sDir, sFwd));
+          vec3 rel = (dir - sDir * cosA) * 28.0;
+          float along = dot(rel, sFwd);
+          float across = dot(rel, sRight);
+          float behind = -along;
+          float sz = max(0.7, uSwimmerFwd[i].w);
+
+          // 1. Bow wave swell & concentric rings ahead of nose
+          float bowDist = length(vec2(along - 0.85 * sz, across));
+          float bowWave = exp(-bowDist * bowDist * 0.75) * (0.55 + 0.45 * cos(bowDist * 3.8 - uTime * 5.2));
+
+          // 2. Kelvin V-wake arms trailing behind
+          float wakeWidth = 0.75 * sz + max(0.0, behind) * 0.36;
+          float armDist = abs(abs(across) - wakeWidth);
+          float armRidge = exp(-armDist * armDist * 2.6);
+          float behindFade = smoothstep(-0.4 * sz, 0.8 * sz, behind) * exp(-max(0.0, behind) * 0.15);
+
+          // 3. Tail-fin turbulent ripples along the wake core
+          float coreMask = exp(-(across * across) / (0.65 * sz * sz));
+          float tailRipple = sin(behind * 3.4 - uTime * 6.5) * 0.35 * coreMask * behindFade;
+
+          wakeH += (bowWave * 0.14 + (armRidge * behindFade + tailRipple) * 0.13) * strength;
+        }
+
+        float dampedWake = wakeH * coastDamp;
+        float waveH = (w1 + w2 + w3 + w4) * coastDamp + dampedWake;
         vWaveHeight = waveH;
+        vWakeHeight = dampedWake;
         vec3 displaced = position + normal * waveH;
         vLocalPos = displaced;
         vec4 wp = modelMatrix * vec4(displaced, 1.0);
@@ -413,8 +457,11 @@ export function createOceanMaterial() {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uSunDir;
+      uniform vec4 uSwimmerPos[8];
+      uniform vec4 uSwimmerFwd[8];
       varying float vDepth;
       varying float vWaveHeight;
+      varying float vWakeHeight;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
@@ -430,6 +477,7 @@ export function createOceanMaterial() {
 
       void main() {
         vec3 nWorld = normalize(vNormalWorld);
+        vec3 dir = normalize(vLocalPos);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec3 sunDir = normalize(uSunDir);
 
@@ -440,7 +488,45 @@ export function createOceanMaterial() {
         float rz = oceanWaveField(vLocalPos + vec3(0.0, 0.0, eps), uTime) - ripples;
         vec3 grad = vec3(rx, ry, rz) / eps;
         grad -= nWorld * dot(grad, nWorld);
-        vec3 waveNormal = normalize(nWorld - grad * 0.18);
+
+        float wakeFoam = 0.0;
+        vec3 wakeNormalOffset = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+          float strength = uSwimmerPos[i].w;
+          if (strength <= 0.01) continue;
+          vec3 sDir = normalize(uSwimmerPos[i].xyz);
+          float cosA = dot(dir, sDir);
+          if (cosA < 0.88) continue;
+
+          vec3 sFwd = uSwimmerFwd[i].xyz;
+          sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
+          vec3 sRight = normalize(cross(sDir, sFwd));
+          vec3 rel = (dir - sDir * cosA) * 28.0;
+          float along = dot(rel, sFwd);
+          float across = dot(rel, sRight);
+          float behind = -along;
+          float sz = max(0.7, uSwimmerFwd[i].w);
+
+          float bowDist = length(vec2(along - 0.85 * sz, across));
+          float bowRing = exp(-bowDist * bowDist * 0.95) * (0.55 + 0.45 * cos(bowDist * 4.5 - uTime * 5.8));
+
+          float wakeWidth = 0.72 * sz + max(0.0, behind) * 0.36;
+          float armDist = abs(abs(across) - wakeWidth);
+          float armMask = exp(-armDist * armDist * 5.5);
+          float behindFade = smoothstep(-0.35 * sz, 0.7 * sz, behind) * exp(-max(0.0, behind) * 0.16);
+
+          float coreMask = exp(-(across * across) / (0.55 * sz * sz));
+          float tailChurn = (0.5 + 0.5 * sin(behind * 4.2 - uTime * 7.2)) * coreMask * behindFade;
+
+          float localFoam = (bowRing * 0.75 + armMask * behindFade * 0.88 + tailChurn * 0.55) * strength;
+          wakeFoam += localFoam * smoothstep(0.28, 0.68, ripples + 0.22);
+
+          float sideSign = across >= 0.0 ? 1.0 : -1.0;
+          float armSlope = (across - sideSign * wakeWidth) * armMask * behindFade * strength;
+          wakeNormalOffset += sRight * (armSlope * 0.38) - sFwd * (tailChurn * 0.22 * strength);
+        }
+
+        vec3 waveNormal = normalize(nWorld - grad * 0.18 - wakeNormalOffset);
 
         float fresnel = pow(1.0 - max(0.0, dot(waveNormal, viewDir)), 2.6);
         float sunLight = smoothstep(-0.35, 0.75, dot(waveNormal, sunDir));
@@ -453,7 +539,7 @@ export function createOceanMaterial() {
         vec3 shallowCoast = vec3(0.028, 0.105, 0.265);
         vec3 skyRim = vec3(0.08, 0.22, 0.46);
 
-        float crestTint = smoothstep(0.02, 0.11, vWaveHeight) * 0.12 + smoothstep(0.54, 0.84, ripples) * 0.09;
+        float crestTint = smoothstep(0.02, 0.11, vWaveHeight) * 0.12 + smoothstep(0.54, 0.84, ripples) * 0.09 + clamp(vWakeHeight * 1.4, 0.0, 0.24);
         vec3 baseBlue = mix(mix(abyssWater, sunlitDeep, 0.30 + 0.70 * sunLight), shallowCoast, shallowMask * 0.75);
         vec3 col = mix(baseBlue, skyRim, fresnel * 0.45 + crestTint);
         col *= (0.58 + 0.50 * sunLight);
@@ -461,10 +547,12 @@ export function createOceanMaterial() {
 
         float shoreFoam = smoothstep(0.032, 0.004, vDepth) * smoothstep(0.45, 0.78, ripples) * 0.32;
         col = mix(col, vec3(0.84, 0.93, 0.98), shoreFoam);
+        float wakeFoamAmt = clamp(wakeFoam * 0.65, 0.0, 0.72);
+        col = mix(col, vec3(0.78, 0.93, 0.99), wakeFoamAmt);
 
         // Visible seabed crust ONLY near coastlines; deep open ocean is dark and opaque
         float depthAlpha = mix(0.95, 0.28, shallowMask);
-        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02 + shoreFoam * 0.18, 0.24, 0.98);
+        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02 + shoreFoam * 0.18 + wakeFoamAmt * 0.14, 0.24, 0.98);
         gl_FragColor = vec4(col, alpha);
       }
     `,

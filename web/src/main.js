@@ -147,8 +147,8 @@ function animate() {
     return 1.0;
   };
 
-  planet.update(elapsed);
   simulator.step(dt, elapsed, fadeForId, cameraCtrl.selectedStarId);
+  planet.update(elapsed, simulator.getOceanSwimmers());
   cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
   controls.update();
   hud.updateStarLabels();

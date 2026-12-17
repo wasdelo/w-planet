@@ -901,8 +901,22 @@ export function createPrimordialPlanet(planktonList = []) {
       return planktonMesh;
     },
     rebuildPlankton,
-    update(time) {
+    update(time, swimmers = []) {
       if (oceanMat.uniforms?.uTime) oceanMat.uniforms.uTime.value = time;
+      if (oceanMat.uniforms?.uSwimmerPos && oceanMat.uniforms?.uSwimmerFwd) {
+        const posArr = oceanMat.uniforms.uSwimmerPos.value;
+        const fwdArr = oceanMat.uniforms.uSwimmerFwd.value;
+        const n = Math.min(posArr.length, swimmers.length);
+        for (let i = 0; i < posArr.length; i++) {
+          if (i < n) {
+            const s = swimmers[i];
+            posArr[i].set(s.dir.x, s.dir.y, s.dir.z, s.intensity ?? 1.0);
+            fwdArr[i].set(s.forward.x, s.forward.y, s.forward.z, s.scale ?? 1.0);
+          } else {
+            posArr[i].set(0, 1, 0, 0);
+          }
+        }
+      }
       if (atmoMat.uniforms?.uTime) atmoMat.uniforms.uTime.value = time;
       if (clouds.cloudMat.uniforms?.uTime) clouds.cloudMat.uniforms.uTime.value = time;
       if (galaxy.nebulaMat.uniforms?.uTime) galaxy.nebulaMat.uniforms.uTime.value = time;

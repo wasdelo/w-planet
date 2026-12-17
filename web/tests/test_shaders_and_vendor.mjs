@@ -54,4 +54,10 @@ test("elden materials export valid uniforms and glsl", async () => {
   assert.ok(filMat.isShaderMaterial && starMat.isShaderMaterial && oceanMat.isShaderMaterial && atmoMat.isShaderMaterial);
   assert.match(oceanMat.vertexShader, /uTime/);
   assert.match(oceanMat.vertexShader, /vWaveHeight/);
+  assert.match(oceanMat.vertexShader, /vWakeHeight/);
+  assert.match(oceanMat.vertexShader, /uSwimmerPos/);
+  assert.match(oceanMat.fragmentShader, /uSwimmerPos/);
+  assert.match(oceanMat.fragmentShader, /uSwimmerFwd/);
+  assert.equal(oceanMat.uniforms.uSwimmerPos.value.length, 8);
+  assert.equal(oceanMat.uniforms.uSwimmerFwd.value.length, 8);
 });

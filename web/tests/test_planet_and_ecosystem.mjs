@@ -586,6 +586,21 @@ test("land and ocean dinosaurs periodically pause with restBlend while sky creat
   assert.ok(landStationaryDuringRest, "Expected land dinosaur to stay stationary in place while fully resting");
   assert.ok(oceanStationaryDuringRest, "Expected ocean dinosaur to stay stationary in place while fully resting");
 
+  // Verify ocean swimmer telemetry feeds ocean wake uniforms (high when swimming, near zero when resting)
+  let sawActiveWake = false;
+  let sawRestingWake = false;
+  for (let step = 0; step < 260; step++) {
+    sim.step(0.1, step * 0.1);
+    const swimmers = sim.getOceanSwimmers();
+    assert.equal(swimmers.length, 1, "Expected exactly 1 ocean swimmer in telemetry");
+    planet.update(step * 0.1, swimmers);
+    const u0 = planet.oceanMesh.material.uniforms.uSwimmerPos.value[0];
+    if (swimmers[0].intensity > 0.9 && u0.w > 0.9) sawActiveWake = true;
+    if (swimmers[0].intensity < 0.05 && u0.w < 0.05) sawRestingWake = true;
+  }
+  assert.ok(sawActiveWake, "Expected ocean swimmer wake intensity > 0.9 while swimming");
+  assert.ok(sawRestingWake, "Expected ocean swimmer wake intensity < 0.05 while resting");
+
   // Verify dedicated idle clip selection on multi-clip GLBs
   for (const [sp, pattern] of [
     ["trex", /idle/i],

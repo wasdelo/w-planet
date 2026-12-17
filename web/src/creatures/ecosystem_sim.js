@@ -241,6 +241,27 @@ export class EcosystemSimulator {
     return this.activeBridges;
   }
 
+  getOceanSwimmers() {
+    const swimmers = [];
+    for (const actor of this.actors.values()) {
+      if (actor.data.realm !== "ocean") continue;
+      const st = this.states.get(actor.id);
+      if (!st) continue;
+      const intensity = THREE.MathUtils.clamp(
+        (1.0 - (st.restBlend || 0)) * (st.encounterTimer > 0 ? 0.35 : 1.0),
+        0,
+        1
+      );
+      swimmers.push({
+        dir: st.unitDir,
+        forward: st.forwardDir,
+        intensity,
+        scale: actor.scaleFactor || 1.0,
+      });
+    }
+    return swimmers;
+  }
+
   step(dt, elapsed, focusFadeForId = null, highlightedStarId = null) {
     const list = this.getActors();
     const steerForces = new Map();
