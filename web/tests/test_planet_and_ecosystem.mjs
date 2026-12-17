@@ -529,3 +529,75 @@ test("generateRandomCloudSpots creates 12 formations with small, large, and clus
   assert.ok(upperTierCount >= 3, `Expected at least 3 upper-tier clouds (>= +8.6), got ${upperTierCount}`);
   assert.ok(lowerTierCount >= 2, `Expected at least 2 lower-tier clouds (<= +7.9), got ${lowerTierCount}`);
 });
+
+test("land and ocean dinosaurs periodically pause with restBlend while sky creatures keep flying", async () => {
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const { createPrimordialPlanet } = await import("../src/planet.js");
+  const { parseGlbBuffer, selectIdleAnimationClip } = await import("../src/creatures/glb_loader.js");
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet);
+  sim.syncPayload({
+    creatures: [
+      makeCreature("land-rest", "land", "trex", true),
+      makeCreature("ocean-rest", "ocean", "plesiosaurus", false),
+      makeCreature("sky-fly", "sky", "pteranodon", false),
+    ],
+    inter_creature_bridges: [],
+    pair_affinities: [],
+  });
+
+  let landRested = false;
+  let oceanRested = false;
+  let landStationaryDuringRest = false;
+  let oceanStationaryDuringRest = false;
+
+  let prevLandDir = sim.getState("land-rest").unitDir.clone();
+  let prevOceanDir = sim.getState("ocean-rest").unitDir.clone();
+
+  for (let step = 0; step < 320; step++) {
+    sim.step(0.1, step * 0.1);
+    const lSt = sim.getState("land-rest");
+    const oSt = sim.getState("ocean-rest");
+    const sSt = sim.getState("sky-fly");
+
+    assert.equal(sSt.isResting, false, "Sky creature should never enter rest state");
+    assert.equal(sSt.restBlend, 0, "Sky creature restBlend must stay 0");
+
+    if (lSt.isResting && lSt.restBlend > 0.98) {
+      landRested = true;
+      if (lSt.unitDir.angleTo(prevLandDir) < 1e-4) {
+        landStationaryDuringRest = true;
+      }
+    }
+    if (oSt.isResting && oSt.restBlend > 0.98) {
+      oceanRested = true;
+      if (oSt.unitDir.angleTo(prevOceanDir) < 1e-4) {
+        oceanStationaryDuringRest = true;
+      }
+    }
+
+    prevLandDir.copy(lSt.unitDir);
+    prevOceanDir.copy(oSt.unitDir);
+  }
+
+  assert.ok(landRested, "Expected land dinosaur to enter rest period");
+  assert.ok(oceanRested, "Expected ocean dinosaur to enter rest period");
+  assert.ok(landStationaryDuringRest, "Expected land dinosaur to stay stationary in place while fully resting");
+  assert.ok(oceanStationaryDuringRest, "Expected ocean dinosaur to stay stationary in place while fully resting");
+
+  // Verify dedicated idle clip selection on multi-clip GLBs
+  for (const [sp, pattern] of [
+    ["trex", /idle/i],
+    ["velociraptor", /idle/i],
+  ]) {
+    const buf = fs.readFileSync(path.join(WEB_ROOT, "assets", "models", `${sp}.glb`));
+    globalThis.self = globalThis;
+    const gltf = await parseGlbBuffer(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    const idleClip = selectIdleAnimationClip(gltf.animations || []);
+    assert.ok(idleClip && pattern.test(idleClip.name), `Expected idle clip for ${sp}, got ${idleClip?.name}`);
+  }
+
+  sim.dispose();
+  planet.dispose();
+});

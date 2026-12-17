@@ -60,6 +60,31 @@ export function selectBestAnimationClip(clips = [], realm = "land", preferClips 
   return best;
 }
 
+export function selectIdleAnimationClip(clips = [], moveClip = null) {
+  if (!clips || clips.length === 0) return null;
+  const preferred = ["idle_02", "idle_01", "idle", "rest", "breathe", "sniff", "stand"];
+  const badRe = /(die|death|dead|hurt|attack|bite|leap|tackle|knock|sleep|static|tpose|bind|corpse|roar|call|eat|drink)/i;
+
+  let best = null;
+  let bestScore = -Infinity;
+  for (const clip of clips) {
+    if (!clip || clip === moveClip || clip.duration <= 0.1) continue;
+    const name = String(clip.name || "").toLowerCase();
+    if (badRe.test(name)) continue;
+    for (let i = 0; i < preferred.length; i++) {
+      if (name.includes(preferred[i])) {
+        const score = (preferred.length - i) * 10.0;
+        if (score > bestScore) {
+          bestScore = score;
+          best = clip;
+        }
+        break;
+      }
+    }
+  }
+  return best;
+}
+
 export function stripRootHorizontalDrift(clip) {
   if (!clip) return null;
   const cloned = clip.clone();
@@ -351,10 +376,22 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
 
   const rawClip = selectBestAnimationClip(gltf.animations || [], profile?.realm || "land", cfg.preferClips);
   const clip = stripRootHorizontalDrift(rawClip);
+  const rawIdleClip = selectIdleAnimationClip(gltf.animations || [], rawClip);
+  const idleClip = rawIdleClip ? stripRootHorizontalDrift(rawIdleClip) : null;
   const mixer = new THREE.AnimationMixer(clonedScene);
+  let moveAction = null;
+  let idleAction = null;
   if (clip) {
-    const action = mixer.clipAction(clip);
-    action.play();
+    moveAction = mixer.clipAction(clip);
+    moveAction.setEffectiveWeight(1.0);
+    moveAction.play();
+  }
+  if (idleClip) {
+    idleAction = mixer.clipAction(idleClip);
+    idleAction.setEffectiveWeight(0.0);
+    idleAction.play();
+  }
+  if (clip || idleClip) {
     mixer.update(0.0001);
   }
 
@@ -417,7 +454,10 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
     alignGroup,
     clonedScene,
     mixer,
+    moveAction,
+    idleAction,
     hasAnimation: Boolean(clip),
+    hasIdleClip: Boolean(idleAction),
     medialSpine,
     meshes,
     scale,

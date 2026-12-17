@@ -23,6 +23,12 @@ function randomTangent(normal, seed) {
   return new THREE.Vector3().addScaledVector(t1, Math.cos(ang)).addScaledVector(t2, Math.sin(ang)).normalize();
 }
 
+function _phaseHash(a, b) {
+  let x = Math.imul((a + 1) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 17, 0xc2b2ae35);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967295;
+}
+
 export class EcosystemSimulator {
   constructor(planetContext, glbRegistry = null) {
     this.planet = planetContext;
@@ -158,6 +164,7 @@ export class EcosystemSimulator {
       const forwardDir = prevState ? prevState.forwardDir.clone() : randomTangent(unitDir, idx + 1);
       const speed = cData.realm === "sky" ? 2.4 : cData.species === "velociraptor" ? 1.85 : cData.realm === "ocean" ? 1.65 : 1.15;
 
+      const canRest = cData.realm === "land" || cData.realm === "ocean";
       const st = {
         unitDir,
         forwardDir,
@@ -165,6 +172,10 @@ export class EcosystemSimulator {
         speed,
         encounterTimer: 0,
         cooldown: 0,
+        isResting: prevState?.isResting ?? false,
+        restBlend: prevState?.restBlend ?? 0,
+        phaseCycle: prevState?.phaseCycle ?? 0,
+        phaseTimer: prevState?.phaseTimer ?? (canRest ? 2.5 + _phaseHash(idx + 1, 0) * 10.0 : Infinity),
       };
       this.states.set(cData.id, st);
       this._applyTransform(actor, st);
@@ -325,6 +336,24 @@ export class EcosystemSimulator {
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
       if (st.encounterTimer > 0) st.encounterTimer = Math.max(0, st.encounterTimer - dt);
 
+      if (actor.data.realm === "land" || actor.data.realm === "ocean") {
+        st.phaseTimer -= dt;
+        if (st.phaseTimer <= 0) {
+          st.isResting = !st.isResting;
+          st.phaseCycle += 1;
+          const r = _phaseHash(idx + 1, st.phaseCycle);
+          st.phaseTimer = st.isResting ? 4.5 + r * 4.0 : 7.5 + r * 8.0;
+        }
+        const targetRest = st.isResting ? 1.0 : 0.0;
+        const ramp = Math.min(1, dt * 2.2);
+        st.restBlend += (targetRest - st.restBlend) * ramp;
+        if (st.restBlend > 0.995) st.restBlend = 1.0;
+        else if (st.restBlend < 0.005) st.restBlend = 0.0;
+      } else {
+        st.isResting = false;
+        st.restBlend = 0;
+      }
+
       actor.nodAmount = st.encounterTimer > 0 ? Math.sin((3.2 - st.encounterTimer) * 4.0) * 0.5 + 0.5 : 0;
 
       const force = steerForces.get(actor.id);
@@ -376,11 +405,13 @@ export class EcosystemSimulator {
 
       // Project steering onto tangent plane and rotate forwardDir smoothly
       force.addScaledVector(st.unitDir, -force.dot(st.unitDir));
-      const speedMul = st.encounterTimer > 0 ? 0.25 : 1.0;
-      const desiredFwd = st.forwardDir.clone().addScaledVector(force, dt * 1.4);
+      const moveFactor = 1.0 - st.restBlend;
+      const speedMul = (st.encounterTimer > 0 ? 0.25 : 1.0) * moveFactor;
+      const turnRate = 1.0 - st.restBlend * 0.92;
+      const desiredFwd = st.forwardDir.clone().addScaledVector(force, dt * 1.4 * turnRate);
       desiredFwd.addScaledVector(st.unitDir, -desiredFwd.dot(st.unitDir));
       if (desiredFwd.lengthSq() > 1e-6) {
-        st.forwardDir.lerp(desiredFwd.normalize(), Math.min(1, dt * 4.2)).normalize();
+        st.forwardDir.lerp(desiredFwd.normalize(), Math.min(1, dt * 4.2 * turnRate)).normalize();
       }
 
       const angStep = (st.speed * speedMul * dt) / st.radius;
@@ -445,6 +476,7 @@ export class EcosystemSimulator {
       this._applyTransform(actor, st);
 
       const fade = focusFadeForId ? focusFadeForId(actor.id) : 1.0;
+      actor.restBlend = st.restBlend;
       actor.updateAnimation(dt, elapsed, fade, highlightedStarId);
     }
 

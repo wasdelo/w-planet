@@ -19,6 +19,16 @@ const _tmpMatrix = new THREE.Matrix4();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpVec = new THREE.Vector3();
 const _pitchAxis = new THREE.Vector3(1, 0, 0);
+
+function _hashId(id) {
+  const str = String(id || "");
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
 const _negBinormal = new THREE.Vector3();
 const _negTangent = new THREE.Vector3();
 const _scratchFrame = {
@@ -172,12 +182,17 @@ export class CreatureActor {
     this.isGlbActive = false;
     this.glbRoot = null;
     this.glbMixer = null;
+    this.glbMoveAction = null;
+    this.glbIdleAction = null;
     this.glbHasAnimation = false;
+    this.glbHasIdleClip = false;
     this.glbBaseSpineFrames = null;
     this.glbMaterials = [];
     this.glbSwimWaveAmp = 0;
     this.glbTorsoBone = null;
     this.glbTorsoRestPos = null;
+    this.restBlend = 0;
+    this._idlePhase = _hashId(creatureData.id) * Math.PI * 2;
   }
 
   applyGlbTemplate(gltf) {
@@ -213,7 +228,10 @@ export class CreatureActor {
     const prepared = prepareNormalizedGlbInstance(gltf, this.profile);
     this.glbRoot = prepared.normGroup;
     this.glbMixer = prepared.mixer;
+    this.glbMoveAction = prepared.moveAction || null;
+    this.glbIdleAction = prepared.idleAction || null;
     this.glbHasAnimation = prepared.hasAnimation;
+    this.glbHasIdleClip = Boolean(prepared.hasIdleClip);
     this.glbSwimWaveAmp = prepared.hasAnimation ? 0.0 : Math.min(0.11, (this.profile.swayAmp || 0.07) * 0.9);
     this.glbBaseSpineFrames = prepared.medialSpine;
     this.glbTorsoBone = prepared.torsoBone || null;
@@ -257,9 +275,55 @@ export class CreatureActor {
   }
 
   updateAnimation(dt, elapsed, focusFade = 1.0, highlightedStarId = null) {
+    const rest = THREE.MathUtils.clamp(this.restBlend || 0, 0, 1);
+    const t = elapsed + this._idlePhase;
+
     if (this.isGlbActive && this.glbBaseSpineFrames) {
       if (this.glbMixer && this.glbHasAnimation) {
-        this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0));
+        if (this.glbHasIdleClip && this.glbMoveAction && this.glbIdleAction) {
+          this.glbMoveAction.setEffectiveWeight(1.0 - rest);
+          this.glbIdleAction.setEffectiveWeight(rest);
+          this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0));
+        } else {
+          const restTimeScale = 1.0 - rest * 0.94;
+          this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0) * restTimeScale);
+        }
+      }
+      let effWaveAmp = this.glbSwimWaveAmp;
+      if (!this.glbHasAnimation && this.glbSwimWaveAmp > 0.0005) {
+        effWaveAmp =
+          this.data.realm === "ocean"
+            ? this.glbSwimWaveAmp * (1.0 - rest * 0.62)
+            : this.glbSwimWaveAmp * (1.0 - rest * 0.72);
+        for (const mat of this.glbMaterials) {
+          if (mat.userData?.eldenUniforms?.uSwimWaveAmp) {
+            mat.userData.eldenUniforms.uSwimWaveAmp.value = effWaveAmp;
+          }
+        }
+      }
+      if (this.glbRoot) {
+        if (this.glbHasIdleClip) {
+          this.glbRoot.position.set(0, 0, 0);
+          this.glbRoot.rotation.set(0, 0, 0);
+          this.glbRoot.scale.set(1, 1, 1);
+        } else if (this.data.realm === "ocean") {
+          this.glbRoot.position.set(0, rest * Math.sin(t * 1.15) * 0.14, 0);
+          this.glbRoot.rotation.set(
+            rest * Math.sin(t * 0.95) * 0.04,
+            rest * Math.sin(t * 0.55) * 0.06,
+            rest * Math.sin(t * 0.72) * 0.06
+          );
+          this.glbRoot.scale.set(1, 1, 1);
+        } else if (this.data.realm === "land") {
+          this.glbRoot.position.set(0, 0, 0);
+          const breath = Math.sin(t * 1.45);
+          this.glbRoot.scale.set(1 + rest * breath * 0.014, 1 + rest * breath * 0.022, 1);
+          this.glbRoot.rotation.set(
+            rest * Math.sin(t * 1.45 - 0.6) * 0.025,
+            rest * Math.sin(t * 0.52) * 0.09,
+            rest * Math.sin(t * 0.78) * 0.018
+          );
+        }
       }
       let boneDx = 0;
       let boneDy = 0;
@@ -278,13 +342,13 @@ export class CreatureActor {
         const curr = this.currentSpineFrames[i];
         const spineFrac = Math.min(1, Math.max(0, 0.5 - base.pos.z / len));
         const waveX =
-          this.glbSwimWaveAmp > 0.0005
+          effWaveAmp > 0.0005
             ? Math.sin(elapsed * this.profile.gaitSpeed - spineFrac * 4.6) *
-              this.glbSwimWaveAmp *
+              effWaveAmp *
               (0.12 + 0.88 * spineFrac)
             : 0;
         const nodY = base.t < 0.28 ? -this.nodAmount * ((0.28 - base.t) / 0.28) * 0.22 : 0;
-        const breathY = this.glbSwimWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 : 0;
+        const breathY = effWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 : 0;
         curr.pos.set(base.pos.x + waveX + boneDx, base.pos.y + nodY + breathY + boneDy, base.pos.z + boneDz);
         curr.tangent.copy(base.tangent);
         curr.normal.copy(base.normal);
@@ -357,6 +421,8 @@ export class CreatureActor {
 
     // Articulated limb locomotion (walking strides, 2-joint wingbeats, hydrofoil strokes)
     const gaitFreq = this.profile.gaitSpeed * 1.45;
+    const legRestMul = 1.0 - rest * 0.92;
+    const flipperRestMul = 1.0 - rest * 0.65;
     for (const rig of this.limbRigs) {
       const f = interpolateSpineFrame(this.currentSpineFrames, rig.attachT, _scratchFrame);
       const dx = f.pos.x - rig.restFramePos.x;
@@ -372,17 +438,17 @@ export class CreatureActor {
           rig.restSocket.z + dz
         );
         const swing = Math.sin(phase);
-        rig.rootGroup.rotation.x = swing * rig.strideAmp;
+        rig.rootGroup.rotation.x = swing * rig.strideAmp * legRestMul;
         if (rig.distalGroup) {
           // Bend knee/ankle anatomically backward (+rx) during forward swing so feet clear terrain
           const swingBend = Math.max(0, -Math.sin(phase) + 0.35 * Math.cos(phase));
-          rig.distalGroup.rotation.x = swingBend * rig.kneeFlexAmp;
+          rig.distalGroup.rotation.x = swingBend * rig.kneeFlexAmp * legRestMul;
         }
       } else if (rig.role === "forearm") {
         rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
-        rig.rootGroup.rotation.x = Math.sin(phase) * rig.strideAmp;
+        rig.rootGroup.rotation.x = Math.sin(phase) * rig.strideAmp * legRestMul;
         if (rig.distalGroup) {
-          rig.distalGroup.rotation.x = -0.10 + Math.cos(phase) * rig.kneeFlexAmp;
+          rig.distalGroup.rotation.x = -0.10 + Math.cos(phase) * rig.kneeFlexAmp * legRestMul;
         }
       } else if (rig.role === "wing") {
         rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
@@ -393,12 +459,12 @@ export class CreatureActor {
         }
       } else if (rig.role === "flipper") {
         rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
-        rig.rootGroup.rotation.z = rig.side * Math.sin(phase) * rig.strideAmp;
-        rig.rootGroup.rotation.x = Math.cos(phase) * 0.16;
-        rig.rootGroup.rotation.y = rig.side * Math.sin(phase) * 0.10;
+        rig.rootGroup.rotation.z = rig.side * Math.sin(phase) * rig.strideAmp * flipperRestMul;
+        rig.rootGroup.rotation.x = Math.cos(phase) * 0.16 * flipperRestMul;
+        rig.rootGroup.rotation.y = rig.side * Math.sin(phase) * 0.10 * flipperRestMul;
       } else if (rig.role === "trailing_leg") {
         rig.rootGroup.position.set(rig.restSocket.x + dx, rig.restSocket.y + dy, rig.restSocket.z + dz);
-        rig.rootGroup.rotation.x = Math.sin(phase) * rig.strideAmp;
+        rig.rootGroup.rotation.x = Math.sin(phase) * rig.strideAmp * legRestMul;
       }
     }
 
