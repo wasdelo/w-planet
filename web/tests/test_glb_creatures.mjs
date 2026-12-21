@@ -360,3 +360,38 @@ test("real dinosaur GLB models keep all concept stars strictly inside their body
     actor.dispose();
   }
 });
+
+test("pteranodon wing flapping is slowed down by 30% (0.7x) for GLB and fallback", async () => {
+  const { SPECIES_GLB_CONFIG, parseGlbBuffer } = await import("../src/creatures/glb_loader.js");
+  const { SPECIES_PROFILES } = await import("../src/creatures/species_profiles.js");
+  const { CreatureActor } = await import("../src/creatures/creature_actor.js");
+
+  assert.equal(SPECIES_GLB_CONFIG.pteranodon.animTimeScale, 0.7);
+  assert.equal(SPECIES_PROFILES.pteranodon.gaitSpeed, 1.96);
+
+  const gltf = await parseGlbBuffer(buildTestGlbArrayBuffer());
+  const actor = new CreatureActor({
+    id: "c-ptero-speed",
+    title: "Test Pteranodon",
+    realm: "sky",
+    species: "pteranodon",
+    species_label: "Pteranodon",
+    is_carnivore: true,
+    bertin: {
+      position: { realm: "sky", transversality: 0.5 },
+      size: { concept_count: 6, scale_factor: 1.0 },
+      shape: { species: "pteranodon" },
+      color: { domain: "AI", hex: "#38bdf8", rim_hex: "#bae6fd" },
+      value: { mastery_score: 0.7 },
+      grain: { internal_density: 0.45 },
+      orientation: { vitality: 0.7, flow_angle_deg: 45 },
+    },
+    stars: [
+      { id: "ps-0", label: "Hub", is_core_hub: true, spine_t: 0.42, radial_r: 0, radial_angle: 0, obsidian_url: "obsidian://open?vault=SB&file=A" },
+    ],
+    internal_links: [],
+  });
+  actor.applyGlbTemplate(gltf);
+  assert.equal(actor.glbMixer.timeScale, 0.7);
+  actor.dispose();
+});

@@ -379,7 +379,7 @@ export const SPECIES_PROFILES = {
     realm: "sky",
     length: 2.6,
     swayAmp: 0.04,
-    gaitSpeed: 2.8,
+    gaitSpeed: 1.96,
     swimWave: 0.0,
     wingSpan: 2.5,
     headAttachT: 0.09,

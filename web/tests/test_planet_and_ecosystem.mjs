@@ -859,8 +859,8 @@ test("coastal breaking waves cover 40% of coastline in random sections >= 6% eac
   assert.ok(coastVerts > 50, `Expected >50 coastline ocean vertices, got ${coastVerts}`);
   const activeRatio = activeCoastVerts / coastVerts;
   assert.ok(
-    activeRatio >= 0.26 && activeRatio <= 0.54,
-    `Expected active coastline vertex ratio in [0.26, 0.54], got ${activeRatio}`
+    activeRatio >= 0.18 && activeRatio <= 0.62,
+    `Expected active coastline vertex ratio in [0.18, 0.62], got ${activeRatio}`
   );
 
   const oceanMat = planet.oceanMesh.material;

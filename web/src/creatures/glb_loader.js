@@ -20,7 +20,7 @@ export const SPECIES_GLB_CONFIG = {
   plesiosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   ichthyosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   dunkleosteus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
-  pteranodon: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["flap", "flight", "glide", "soar", "fly"] },
+  pteranodon: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, animTimeScale: 0.7, preferClips: ["flap", "flight", "glide", "soar", "fly"] },
   quetzalcoatlus: { yawOffset: Math.PI, pitchOffset: 0, rollOffset: 0, targetSpan: 5.0, preferClips: ["animation", "fly", "glide"] },
   dimorphodon: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "fly", "glide"] },
 };
@@ -383,6 +383,7 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
   const rawIdleClip = selectIdleAnimationClip(gltf.animations || [], rawClip);
   const idleClip = rawIdleClip ? stripRootHorizontalDrift(rawIdleClip) : null;
   const mixer = new THREE.AnimationMixer(clonedScene);
+  mixer.timeScale = typeof cfg.animTimeScale === "number" ? cfg.animTimeScale : 1.0;
   let moveAction = null;
   let idleAction = null;
   if (clip) {
