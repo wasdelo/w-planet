@@ -18,21 +18,31 @@ export class ConstellationRig {
 
     this.coreRadius = 0.105;
     this.normalRadius = 0.052;
-    const coreGeo = new THREE.SphereGeometry(this.coreRadius, 14, 14);
-    const normalGeo = new THREE.SphereGeometry(this.normalRadius, 10, 10);
-    this.coreMat = createCoreStarMaterial("#fde68a");
-    this.starMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(rimHex),
-      transparent: true,
-      opacity: 0.95,
+    const coreGeo = new THREE.SphereGeometry(this.coreRadius * 1.55, 16, 16);
+    const normalGeo = new THREE.SphereGeometry(this.normalRadius * 1.75, 14, 14);
+    this.coreMat = createCoreStarMaterial("#fde68a", {
+      intensity: 1.55,
+      spikeStrength: 0.58,
+      twinkleSpeed: 2.6,
+      twinklePhase: 0.0,
     });
-    this.highlightMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color("#ffffff"),
+    this.starMat = createCoreStarMaterial(rimHex, {
+      intensity: 1.25,
+      spikeStrength: 0.45,
+      twinkleSpeed: 2.1,
+      twinklePhase: 1.3,
+    });
+    this.highlightMat = createCoreStarMaterial("#ffffff", {
+      intensity: 1.85,
+      spikeStrength: 0.72,
+      twinkleSpeed: 3.4,
+      twinklePhase: 0.7,
     });
 
     for (const st of stars) {
       const isCore = Boolean(st.is_core_hub);
       const mesh = new THREE.Mesh(isCore ? coreGeo : normalGeo, isCore ? this.coreMat : this.starMat);
+      mesh.renderOrder = 2;
       mesh.userData.star = st;
       mesh.userData.baseColorHex = isCore ? "#fde68a" : baseHex;
       this.group.add(mesh);
@@ -67,11 +77,20 @@ export class ConstellationRig {
     if (this.coreMat.uniforms?.uTime) {
       this.coreMat.uniforms.uTime.value = time;
     }
+    if (this.starMat.uniforms?.uTime) {
+      this.starMat.uniforms.uTime.value = time;
+    }
+    if (this.highlightMat.uniforms?.uTime) {
+      this.highlightMat.uniforms.uTime.value = time;
+    }
 
     const lastIdx = spineFrames.length - 1;
     const validRange = spineFrames.validRange || { minT: 0.18, maxT: 0.78 };
     for (const rec of this.starRecords) {
       const st = rec.data;
+      rec.mesh.material = highlightedStarId === st.id
+        ? this.highlightMat
+        : (st.is_core_hub ? this.coreMat : this.starMat);
       const rawT = Math.min(1.0, Math.max(0.0, st.spine_t ?? 0.5));
       const mappedT = validRange.minT + rawT * (validRange.maxT - validRange.minT);
       const idx = Math.min(lastIdx, Math.max(0, Math.round(mappedT * lastIdx)));

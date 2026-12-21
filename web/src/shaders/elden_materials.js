@@ -175,7 +175,12 @@ export function createDorsalFilamentsMaterial(bertin = {}) {
   });
 }
 
-export function createCoreStarMaterial(hexColor = "#f5c85c") {
+export function createCoreStarMaterial(hexColor = "#f5c85c", opts = {}) {
+  const intensity = Number.isFinite(opts.intensity) ? opts.intensity : 1.45;
+  const spikeStrength = Number.isFinite(opts.spikeStrength) ? opts.spikeStrength : 0.48;
+  const twinkleSpeed = Number.isFinite(opts.twinkleSpeed) ? opts.twinkleSpeed : 2.4;
+  const twinklePhase = Number.isFinite(opts.twinklePhase) ? opts.twinklePhase : 0.0;
+
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -183,7 +188,10 @@ export function createCoreStarMaterial(hexColor = "#f5c85c") {
     uniforms: {
       uTime: { value: 0.0 },
       uColor: { value: new THREE.Color(hexColor) },
-      uIntensity: { value: 1.35 },
+      uIntensity: { value: intensity },
+      uSpikeStrength: { value: spikeStrength },
+      uTwinkleSpeed: { value: twinkleSpeed },
+      uTwinklePhase: { value: twinklePhase },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormalView;
@@ -196,13 +204,31 @@ export function createCoreStarMaterial(hexColor = "#f5c85c") {
       uniform float uTime;
       uniform vec3 uColor;
       uniform float uIntensity;
+      uniform float uSpikeStrength;
+      uniform float uTwinkleSpeed;
+      uniform float uTwinklePhase;
       varying vec3 vNormalView;
 
       void main() {
-        float glow = pow(max(0.0, vNormalView.z), 1.4);
-        float pulse = 0.88 + 0.12 * sin(uTime * 2.8);
-        vec3 col = mix(uColor, vec3(1.0, 0.96, 0.78), 0.65) * uIntensity * pulse;
-        gl_FragColor = vec4(col, clamp(glow * 0.95 + 0.25, 0.0, 1.0));
+        float d = length(vNormalView.xy);
+        if (d >= 0.995 || vNormalView.z <= 0.0) discard;
+
+        float core = smoothstep(1.0, 0.0, d);
+        float pinpoint = pow(core, 9.0);
+        float innerGlow = pow(core, 3.2);
+        float outerHalo = pow(core, 1.9) * 0.34;
+
+        vec2 p = abs(vNormalView.xy);
+        float edgeFade = smoothstep(0.98, 0.22, d);
+        float spikeH = exp(-p.y * 22.0) * exp(-p.x * 3.4);
+        float spikeV = exp(-p.x * 22.0) * exp(-p.y * 3.4);
+        float spikes = (spikeH + spikeV) * edgeFade * uSpikeStrength;
+
+        float pulse = 0.90 + 0.10 * sin(uTime * uTwinkleSpeed + uTwinklePhase);
+        float lum = (pinpoint * 1.35 + innerGlow * 0.65 + outerHalo + spikes) * pulse;
+        vec3 col = mix(uColor, vec3(1.0, 0.98, 0.92), clamp(pinpoint * 0.92 + spikes * 0.55 + innerGlow * 0.35, 0.0, 1.0));
+        float alpha = clamp(lum * uIntensity, 0.0, 1.0) * smoothstep(0.98, 0.72, d);
+        gl_FragColor = vec4(col * uIntensity, alpha);
       }
     `,
   });
