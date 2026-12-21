@@ -1220,9 +1220,11 @@ export function createPrimordialPlanet(planktonList = []) {
   oceanMesh.name = "spore-ocean";
   group.add(oceanMesh);
 
-  // 2a. Small randomly spawning open-ocean wavelets that glide and thin out before reaching any coast
-  const OPEN_WAVE_COUNT = 28;
-  const openWaveGeo = new THREE.PlaneGeometry(1.0, 1.0, 10, 4);
+  // 2a. Small ocean currents that spawn in random sea spots, flow naturally toward a coast, thin out, and restart elsewhere
+  const CURRENT_COUNT = 7;
+  const STREAKS_PER_CURRENT = 5;
+  const OPEN_WAVE_COUNT = CURRENT_COUNT * STREAKS_PER_CURRENT;
+  const openWaveGeo = new THREE.PlaneGeometry(1.0, 1.0, 4, 12);
   openWaveGeo.rotateX(-Math.PI / 2);
   const openWaveAlphas = new Float32Array(OPEN_WAVE_COUNT);
   const openWaveThins = new Float32Array(OPEN_WAVE_COUNT);
@@ -1239,19 +1241,28 @@ export function createPrimordialPlanet(planktonList = []) {
   group.add(openOceanWavesMesh);
 
   const openWaveBaseSeed = Math.floor(Math.random() * 1e9);
-  const openWaveSlots = Array.from({ length: OPEN_WAVE_COUNT }, (_, i) => {
-    const r0 = _mulberry32(openWaveBaseSeed + i * 977 + 13);
-    const period = 6.5 + r0() * 6.0;
+  const currentSlots = Array.from({ length: CURRENT_COUNT }, (_, cIdx) => {
+    const r0 = _mulberry32(openWaveBaseSeed + cIdx * 977 + 13);
+    const period = 11.0 + r0() * 5.0;
+    const streaks = Array.from({ length: STREAKS_PER_CURRENT }, (_, k) => ({
+      lag: k * 0.85 + r0() * 0.35,
+      latOffset: (k - (STREAKS_PER_CURRENT - 1) * 0.5) * 0.016 + (r0() - 0.5) * 0.010,
+      lengthMul: 0.78 + r0() * 0.44,
+      widthMul: 0.76 + r0() * 0.40,
+    }));
     return {
       period,
-      offset: r0() * period,
-      activeDur: 4.2 + r0() * 2.8,
+      offset: (cIdx / CURRENT_COUNT) * period + r0() * 1.4,
+      activeDur: 8.0 + r0() * 3.5,
       cycleIdx: -1,
       dir0: new THREE.Vector3(0, 1, 0),
       fwd0: new THREE.Vector3(1, 0, 0),
-      angSpeed: 0.015,
-      maxLength: 1.2,
-      maxDepth: 0.42,
+      lat0: new THREE.Vector3(0, 0, 1),
+      angSpeed: 0.024,
+      curveRate: 0.0,
+      baseLength: 1.85,
+      baseWidth: 0.36,
+      streaks,
     };
   });
 
@@ -1260,25 +1271,23 @@ export function createPrimordialPlanet(planktonList = []) {
   const _wCurDir = new THREE.Vector3();
   const _wCurFwd = new THREE.Vector3();
   const _wRight = new THREE.Vector3();
-  const _wT1 = new THREE.Vector3();
-  const _wT2 = new THREE.Vector3();
-  const _wAhead = new THREE.Vector3();
 
-  function _initOpenWaveSlot(slot, i, cycleIdx) {
+  function _initOceanCurrentSlot(slot, cIdx, cycleIdx) {
     slot.cycleIdx = cycleIdx;
-    const rand = _mulberry32(openWaveBaseSeed + i * 1931 + cycleIdx * 7919 + 31);
-    slot.angSpeed = 0.015 + rand() * 0.008;
-    slot.maxLength = 0.95 + rand() * 0.90;
-    slot.maxDepth = 0.32 + rand() * 0.24;
+    const rand = _mulberry32(openWaveBaseSeed + cIdx * 1931 + cycleIdx * 7919 + 31);
+    slot.angSpeed = 0.020 + rand() * 0.008;
+    slot.curveRate = (rand() - 0.5) * 0.44;
+    slot.baseLength = 1.65 + rand() * 0.75;
+    slot.baseWidth = 0.30 + rand() * 0.14;
 
-    // Pick a deep open-sea spawn point
+    // 1. Pick a random deep open-sea origin
     let found = false;
-    for (let attempt = 0; attempt < 36; attempt++) {
+    for (let attempt = 0; attempt < 40; attempt++) {
       const z = rand() * 2.0 - 1.0;
       const phi = rand() * Math.PI * 2.0;
       const rProj = Math.sqrt(Math.max(0.0, 1.0 - z * z));
       _wCurDir.set(Math.cos(phi) * rProj, z, Math.sin(phi) * rProj).normalize();
-      if (_sampleTerrainHeightXYZ(_wCurDir.x, _wCurDir.y, _wCurDir.z) < -0.24) {
+      if (_sampleTerrainHeightXYZ(_wCurDir.x, _wCurDir.y, _wCurDir.z) < -0.26) {
         slot.dir0.copy(_wCurDir);
         found = true;
         break;
@@ -1288,111 +1297,122 @@ export function createPrimordialPlanet(planktonList = []) {
       slot.dir0.set(0.75, 0.35, -0.55).normalize();
     }
 
-    // Pick a random tangent heading that stays in open sea
-    const ref = Math.abs(slot.dir0.y) < 0.9 ? UP_Y : new THREE.Vector3(1, 0, 0);
-    _wT1.crossVectors(ref, slot.dir0).normalize();
-    _wT2.crossVectors(slot.dir0, _wT1).normalize();
-    let bestHeading = rand() * Math.PI * 2.0;
-    let bestAheadH = 1.0;
-    for (let a = 0; a < 8; a++) {
-      const ang = rand() * Math.PI * 2.0;
-      _wCurFwd
-        .copy(_wT1)
-        .multiplyScalar(Math.cos(ang))
-        .addScaledVector(_wT2, Math.sin(ang))
-        .normalize();
-      const lookAng = slot.angSpeed * slot.activeDur * 0.8;
-      _wAhead
-        .copy(slot.dir0)
-        .multiplyScalar(Math.cos(lookAng))
-        .addScaledVector(_wCurFwd, Math.sin(lookAng))
-        .normalize();
-      const hAhead = _sampleTerrainHeightXYZ(_wAhead.x, _wAhead.y, _wAhead.z);
-      if (hAhead < -0.18) {
-        bestHeading = ang;
-        break;
-      }
-      if (hAhead < bestAheadH) {
-        bestAheadH = hAhead;
-        bestHeading = ang;
+    // 2. Find a nearby coastline target (preferring 0.22..0.85 rad away so current flows naturally toward that coast)
+    let bestTarget = null;
+    let bestScore = Infinity;
+    if (coastAll.length > 0) {
+      for (let j = 0; j < coastAll.length; j++) {
+        const c = coastAll[j];
+        const dot = Math.max(-1.0, Math.min(1.0, slot.dir0.x * c.x + slot.dir0.y * c.y + slot.dir0.z * c.z));
+        const ang = Math.acos(dot);
+        const penalty = ang < 0.22 ? (0.22 - ang) * 3.0 : ang > 0.85 ? (ang - 0.85) * 2.0 : 0.0;
+        const score = ang + penalty;
+        if (score < bestScore) {
+          bestScore = score;
+          bestTarget = c;
+        }
       }
     }
-    slot.fwd0
-      .copy(_wT1)
-      .multiplyScalar(Math.cos(bestHeading))
-      .addScaledVector(_wT2, Math.sin(bestHeading))
-      .normalize();
+
+    if (bestTarget) {
+      const dot = slot.dir0.x * bestTarget.x + slot.dir0.y * bestTarget.y + slot.dir0.z * bestTarget.z;
+      slot.fwd0
+        .set(
+          bestTarget.x - slot.dir0.x * dot,
+          bestTarget.y - slot.dir0.y * dot,
+          bestTarget.z - slot.dir0.z * dot
+        )
+        .normalize();
+    } else {
+      const ref = Math.abs(slot.dir0.y) < 0.9 ? UP_Y : new THREE.Vector3(1, 0, 0);
+      slot.fwd0.crossVectors(ref, slot.dir0).normalize();
+    }
+    slot.lat0.crossVectors(slot.dir0, slot.fwd0).normalize();
+  }
+
+  function _hideWaveInstance(idx) {
+    _wDummy.position.set(0, 0, 0);
+    _wDummy.scale.setScalar(0);
+    _wDummy.updateMatrix();
+    openOceanWavesMesh.setMatrixAt(idx, _wDummy.matrix);
+    openWaveAlphas[idx] = 0.0;
+    openWaveThins[idx] = 0.0;
   }
 
   function _updateOpenOceanWaves(time) {
-    for (let i = 0; i < OPEN_WAVE_COUNT; i++) {
-      const slot = openWaveSlots[i];
+    for (let c = 0; c < CURRENT_COUNT; c++) {
+      const slot = currentSlots[c];
       const tCycle = time + slot.offset;
       const cycleIdx = Math.floor(tCycle / slot.period);
       const localT = tCycle - cycleIdx * slot.period;
 
       if (slot.cycleIdx !== cycleIdx) {
-        _initOpenWaveSlot(slot, i, cycleIdx);
+        _initOceanCurrentSlot(slot, c, cycleIdx);
       }
 
-      if (localT >= slot.activeDur) {
-        _wDummy.position.set(0, 0, 0);
-        _wDummy.scale.setScalar(0);
+      const streakDur = Math.max(2.6, slot.activeDur - 3.6);
+      for (let k = 0; k < STREAKS_PER_CURRENT; k++) {
+        const idx = c * STREAKS_PER_CURRENT + k;
+        const streak = slot.streaks[k];
+        const fT = localT - streak.lag;
+
+        if (fT <= 0.0 || fT >= streakDur) {
+          _hideWaveInstance(idx);
+          continue;
+        }
+
+        const travelAng = slot.angSpeed * fT;
+        const latAng = streak.latOffset + slot.curveRate * travelAng * travelAng;
+        const cosA = Math.cos(travelAng);
+        const sinA = Math.sin(travelAng);
+
+        _wCurDir
+          .copy(slot.dir0)
+          .multiplyScalar(cosA)
+          .addScaledVector(slot.fwd0, sinA)
+          .addScaledVector(slot.lat0, latAng)
+          .normalize();
+
+        _wCurFwd
+          .copy(slot.fwd0)
+          .multiplyScalar(cosA)
+          .addScaledVector(slot.dir0, -sinA)
+          .addScaledVector(slot.lat0, 2.0 * slot.curveRate * travelAng);
+        _wCurFwd.addScaledVector(_wCurDir, -_wCurFwd.dot(_wCurDir)).normalize();
+
+        const h = _sampleTerrainHeightXYZ(_wCurDir.x, _wCurDir.y, _wCurDir.z);
+        const coastClear = THREE.MathUtils.smoothstep(-h, 0.12, 0.28);
+        if (coastClear <= 0.005) {
+          _hideWaveInstance(idx);
+          continue;
+        }
+
+        const p = fT / streakDur;
+        const fadeIn = THREE.MathUtils.smoothstep(p, 0.0, 0.20);
+        const fadeOut = 1.0 - THREE.MathUtils.smoothstep(p, 0.55, 1.0);
+        const alpha = fadeIn * fadeOut * coastClear;
+
+        if (alpha <= 0.005) {
+          _hideWaveInstance(idx);
+          continue;
+        }
+
+        const thin = Math.max(0.08, (0.22 + 0.78 * fadeOut) * (0.18 + 0.82 * coastClear));
+        const curLen = slot.baseLength * streak.lengthMul * (0.45 + 0.55 * fadeIn * (0.35 + 0.65 * fadeOut) * (0.4 + 0.6 * coastClear));
+        const curWidth = slot.baseWidth * streak.widthMul * thin;
+
+        _wRight.crossVectors(_wCurDir, _wCurFwd).normalize();
+        _wCurFwd.crossVectors(_wRight, _wCurDir).normalize();
+        _wBasis.makeBasis(_wRight, _wCurDir, _wCurFwd);
+
+        _wDummy.quaternion.setFromRotationMatrix(_wBasis);
+        _wDummy.position.copy(_wCurDir).multiplyScalar(PLANET_RADIUS + 0.085);
+        _wDummy.scale.set(curWidth, 1.0, curLen);
         _wDummy.updateMatrix();
-        openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
-        openWaveAlphas[i] = 0.0;
-        openWaveThins[i] = 0.0;
-        continue;
+        openOceanWavesMesh.setMatrixAt(idx, _wDummy.matrix);
+        openWaveAlphas[idx] = alpha;
+        openWaveThins[idx] = thin;
       }
-
-      const travelAng = slot.angSpeed * localT;
-      const cosA = Math.cos(travelAng);
-      const sinA = Math.sin(travelAng);
-      _wCurDir.copy(slot.dir0).multiplyScalar(cosA).addScaledVector(slot.fwd0, sinA).normalize();
-      _wCurFwd.copy(slot.fwd0).multiplyScalar(cosA).addScaledVector(slot.dir0, -sinA).normalize();
-
-      const h = _sampleTerrainHeightXYZ(_wCurDir.x, _wCurDir.y, _wCurDir.z);
-      const coastClear = THREE.MathUtils.smoothstep(-h, 0.14, 0.30);
-      if (coastClear <= 0.005) {
-        _wDummy.position.set(0, 0, 0);
-        _wDummy.scale.setScalar(0);
-        _wDummy.updateMatrix();
-        openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
-        openWaveAlphas[i] = 0.0;
-        openWaveThins[i] = 0.0;
-        continue;
-      }
-
-      const p = localT / slot.activeDur;
-      const fadeIn = THREE.MathUtils.smoothstep(p, 0.0, 0.22);
-      const fadeOut = 1.0 - THREE.MathUtils.smoothstep(p, 0.48, 1.0);
-      const alpha = fadeIn * fadeOut * coastClear;
-
-      if (alpha <= 0.005) {
-        _wDummy.position.set(0, 0, 0);
-        _wDummy.scale.setScalar(0);
-        _wDummy.updateMatrix();
-        openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
-        openWaveAlphas[i] = 0.0;
-        openWaveThins[i] = 0.0;
-        continue;
-      }
-
-      const thin = Math.max(0.10, (0.25 + 0.75 * fadeOut) * (0.20 + 0.80 * coastClear));
-      const curLen = slot.maxLength * (0.45 + 0.55 * fadeIn * (0.35 + 0.65 * fadeOut) * (0.4 + 0.6 * coastClear));
-      const curDepth = slot.maxDepth * thin;
-
-      _wRight.crossVectors(_wCurDir, _wCurFwd).normalize();
-      _wCurFwd.crossVectors(_wRight, _wCurDir).normalize();
-      _wBasis.makeBasis(_wRight, _wCurDir, _wCurFwd);
-
-      _wDummy.quaternion.setFromRotationMatrix(_wBasis);
-      _wDummy.position.copy(_wCurDir).multiplyScalar(PLANET_RADIUS + 0.085);
-      _wDummy.scale.set(curLen, 1.0, curDepth);
-      _wDummy.updateMatrix();
-      openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
-      openWaveAlphas[i] = alpha;
-      openWaveThins[i] = thin;
     }
     openOceanWavesMesh.instanceMatrix.needsUpdate = true;
     waveAlphaAttr.needsUpdate = true;

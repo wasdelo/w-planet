@@ -677,8 +677,8 @@ export function createOpenOceanWaveMaterial() {
         vWaveThin = aWaveThin;
 
         vec3 localPos = position;
-        float crestProfile = exp(-pow((uv.y - 0.55) / 0.24, 2.0)) * sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
-        localPos.y += 0.05 * crestProfile * aWaveAlpha - 0.015 * dot(localPos.xz, localPos.xz);
+        float crestLift = sin(clamp(uv.y, 0.0, 1.0) * 3.14159265) * 0.03 * aWaveAlpha;
+        localPos.y += crestLift - 0.014 * dot(localPos.xz, localPos.xz);
 
         vec4 instPos = instanceMatrix * vec4(localPos, 1.0);
         vec4 worldPos = modelMatrix * instPos;
@@ -695,20 +695,18 @@ export function createOpenOceanWaveMaterial() {
       varying vec3 vWorldNormal;
       void main() {
         if (vWaveAlpha <= 0.005) discard;
-        float bow = (1.0 - pow(vUv.x * 2.0 - 1.0, 2.0)) * 0.16;
-        float edgeX = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265), 1.35);
-        float halfW = mix(0.05, 0.22, clamp(vWaveThin, 0.0, 1.0));
-        float ridge = exp(-pow((vUv.y - (0.52 + bow)) / halfW, 2.0));
-        float trail = exp(-pow((vUv.y - (0.36 + bow)) / (halfW * 1.6), 2.0)) * 0.35;
-        float rippleMod = 0.84 + 0.16 * sin(vUv.x * 14.0 + uTime * 1.2);
-        float shape = edgeX * (ridge + trail) * rippleMod;
+        float centerX = 0.5 + sin(vUv.y * 5.2 - uTime * 1.4) * 0.11;
+        float halfW = mix(0.05, 0.21, clamp(vWaveThin, 0.0, 1.0));
+        float core = exp(-pow((vUv.x - centerX) / halfW, 2.0));
+        float lenTaper = pow(sin(clamp(vUv.y, 0.0, 1.0) * 3.14159265), 1.35);
+        float flowPulse = 0.78 + 0.22 * sin(vUv.y * 9.0 + uTime * 2.4);
+        float shape = core * lenTaper * flowPulse;
         if (shape <= 0.01) discard;
 
         vec3 nW = normalize(vWorldNormal);
         float sunLight = smoothstep(-0.35, 0.75, dot(nW, normalize(uSunDir)));
-        float crestCore = clamp(ridge * 1.15, 0.0, 1.0);
-        vec3 col = mix(vec3(0.14, 0.34, 0.56), vec3(0.56, 0.78, 0.92), crestCore) * (0.40 + 0.60 * sunLight);
-        float alpha = clamp(shape * vWaveAlpha * 0.62, 0.0, 0.72);
+        vec3 col = mix(vec3(0.10, 0.28, 0.48), vec3(0.44, 0.70, 0.88), core) * (0.38 + 0.62 * sunLight);
+        float alpha = clamp(shape * vWaveAlpha * 0.58, 0.0, 0.66);
         gl_FragColor = vec4(col, alpha);
       }
     `,

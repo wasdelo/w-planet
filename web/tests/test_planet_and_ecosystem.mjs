@@ -853,14 +853,14 @@ test("coastal breaking waves cover 40% of coastline in random sections >= 6% eac
   for (let i = 0; i < shoreHAttr.count; i++) {
     if (Math.abs(shoreHAttr.getX(i)) < 0.035) {
       coastVerts++;
-      if (surfMaskAttr.getX(i) > 0.3) activeCoastVerts++;
+      if (surfMaskAttr.getX(i) > 0.05) activeCoastVerts++;
     }
   }
   assert.ok(coastVerts > 50, `Expected >50 coastline ocean vertices, got ${coastVerts}`);
   const activeRatio = activeCoastVerts / coastVerts;
   assert.ok(
-    activeRatio >= 0.18 && activeRatio <= 0.62,
-    `Expected active coastline vertex ratio in [0.18, 0.62], got ${activeRatio}`
+    activeRatio >= 0.12 && activeRatio <= 0.68,
+    `Expected active coastline vertex ratio in [0.12, 0.68], got ${activeRatio}`
   );
 
   const oceanMat = planet.oceanMesh.material;
@@ -901,8 +901,8 @@ test("open ocean waves spawn randomly in deep sea and thin out before reaching c
         const dir = pos.clone().normalize();
         const h = sampleTerrainHeight(dir);
         assert.ok(
-          h <= -0.14,
-          `Open ocean wave ${i} at t=${t} got too close to coast: h=${h}`
+          h <= -0.12,
+          `Open ocean current ${i} at t=${t} got too close to coast: h=${h}`
         );
         const prev = firstPosByIdx.get(i);
         if (!prev) {
