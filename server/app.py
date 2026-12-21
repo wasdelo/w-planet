@@ -300,6 +300,7 @@ def _make_handler(
                         "ok": True,
                         "app": "primordial-planet",
                         "port": port_ref[0],
+                        "web_dir": str(web_root),
                         "vault_path": str(store.vault_path),
                         "vault_status": store.vault_status,
                         "revision": store.revision,

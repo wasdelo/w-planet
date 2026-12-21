@@ -1,9 +1,12 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
-static NSString *const kServerOrigin = @"http://127.0.0.1:4325";
+static NSInteger const kDefaultServerPort = 4325;
 static NSString *const kPingPath = @"/api/ping";
 static NSString *const kVaultPrefKey = @"WasdeloVaultPath";
 
@@ -27,6 +30,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 @property (nonatomic, strong) WKWebView *webView;
 @property (nonatomic, strong) NSTask * _Nullable serverTask;
 @property (nonatomic, assign) BOOL ownedSidecar;
+@property (nonatomic, copy) NSString *activeServerOrigin;
 @end
 
 @implementation AppDelegate
@@ -73,8 +77,36 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     return nil;
 }
 
-- (BOOL)pingServerOnceWithTimeout:(NSTimeInterval)timeoutSeconds outVaultPath:(NSString * _Nullable * _Nullable)outVaultPath {
-    NSURL *pingURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:kPingPath]];
+- (BOOL)isPortInUse:(NSInteger)port {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return NO;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int res = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+    close(fd);
+    return res == 0;
+}
+
+- (NSInteger)pickFreePortStartingAt:(NSInteger)startPort {
+    if (![self isPortInUse:startPort]) {
+        return startPort;
+    }
+    for (NSInteger p = 4327; p <= 4345; p++) {
+        if (![self isPortInUse:p]) {
+            return p;
+        }
+    }
+    return startPort;
+}
+
+- (BOOL)pingServerOnceOnOrigin:(NSString *)origin
+                       timeout:(NSTimeInterval)timeoutSeconds
+                  outVaultPath:(NSString * _Nullable * _Nullable)outVaultPath
+                     outWebDir:(NSString * _Nullable * _Nullable)outWebDir {
+    NSURL *pingURL = [NSURL URLWithString:[origin stringByAppendingString:kPingPath]];
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.timeoutIntervalForRequest = timeoutSeconds;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg];
@@ -82,6 +114,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     __block BOOL ok = NO;
     __block NSString *reportedVault = nil;
+    __block NSString *reportedWebDir = nil;
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:pingURL];
     req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [[session dataTaskWithRequest:req
@@ -96,6 +129,9 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                 if ([json[@"vault_path"] isKindOfClass:[NSString class]]) {
                     reportedVault = json[@"vault_path"];
                 }
+                if ([json[@"web_dir"] isKindOfClass:[NSString class]]) {
+                    reportedWebDir = json[@"web_dir"];
+                }
             }
         }
         dispatch_semaphore_signal(sem);
@@ -103,13 +139,16 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((timeoutSeconds + 0.3) * NSEC_PER_SEC)));
     [session invalidateAndCancel];
     if (outVaultPath) *outVaultPath = reportedVault;
+    if (outWebDir) *outWebDir = reportedWebDir;
     return ok;
 }
 
-- (BOOL)waitUntilServerReady:(NSTimeInterval)timeoutSeconds forTask:(NSTask * _Nullable)task {
+- (BOOL)waitUntilServerReadyOnOrigin:(NSString *)origin
+                             timeout:(NSTimeInterval)timeoutSeconds
+                             forTask:(NSTask * _Nullable)task {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeoutSeconds];
     while ([[NSDate date] compare:deadline] == NSOrderedAscending) {
-        if ([self pingServerOnceWithTimeout:0.4 outVaultPath:nil]) {
+        if ([self pingServerOnceOnOrigin:origin timeout:0.4 outVaultPath:nil outWebDir:nil]) {
             return YES;
         }
         if (task && !task.isRunning) {
@@ -181,26 +220,43 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 - (void)bootSidecarAndLoad {
     [self showSplashHTML];
     NSString *appRoot = [self bundledAppRoot];
+    NSString *expectedWebDir = [[appRoot stringByAppendingPathComponent:@"web"] stringByStandardizingPath];
     NSString *vaultPath = [self activeVaultPath];
     NSString *pythonBin = [self findPythonExecutable];
+    if (!self.activeServerOrigin) {
+        self.activeServerOrigin = [NSString stringWithFormat:@"http://127.0.0.1:%ld", (long)kDefaultServerPort];
+    }
 
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
+        NSString *defaultOrigin = [NSString stringWithFormat:@"http://127.0.0.1:%ld", (long)kDefaultServerPort];
         NSString *runningVault = nil;
-        BOOL ready = [strongSelf pingServerOnceWithTimeout:0.35 outVaultPath:&runningVault];
+        NSString *runningWebDir = nil;
+        BOOL existingReady = [strongSelf pingServerOnceOnOrigin:defaultOrigin
+                                                       timeout:0.35
+                                                  outVaultPath:&runningVault
+                                                     outWebDir:&runningWebDir];
+        BOOL canReuseExisting = existingReady &&
+            runningWebDir.length > 0 &&
+            [runningWebDir.stringByStandardizingPath isEqualToString:expectedWebDir];
+
+        BOOL ready = NO;
+        NSString *chosenOrigin = defaultOrigin;
         NSString *errDetail = nil;
 
-        if (ready) {
-            // Reusing an existing :4325 sidecar: sync vault_path if it differs from activeVaultPath
+        if (canReuseExisting) {
+            ready = YES;
             NSString *normRunning = runningVault.stringByStandardizingPath ?: @"";
             NSString *normActive = vaultPath.stringByStandardizingPath ?: @"";
             if (![normRunning isEqualToString:normActive]) {
-                [strongSelf pushVaultConfigSync:vaultPath];
+                [strongSelf pushVaultConfigSync:vaultPath onOrigin:chosenOrigin];
             }
         } else {
+            NSInteger chosenPort = [strongSelf pickFreePortStartingAt:kDefaultServerPort];
+            chosenOrigin = [NSString stringWithFormat:@"http://127.0.0.1:%ld", (long)chosenPort];
             if (!pythonBin) {
                 errDetail = @"Python 3 non trovato sul sistema (cercato in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, /usr/bin).";
             } else {
@@ -209,9 +265,9 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                 task.arguments = @[
                     @"-m", @"server.app",
                     @"--host", @"127.0.0.1",
-                    @"--port", @"4325",
+                    @"--port", [NSString stringWithFormat:@"%ld", (long)chosenPort],
                     @"--vault", vaultPath,
-                    @"--web-dir", [appRoot stringByAppendingPathComponent:@"web"]
+                    @"--web-dir", expectedWebDir
                 ];
                 task.currentDirectoryURL = [NSURL fileURLWithPath:appRoot isDirectory:YES];
                 task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
@@ -239,14 +295,14 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                 if ([task launchAndReturnError:&launchErr]) {
                     strongSelf.serverTask = task;
                     strongSelf.ownedSidecar = YES;
-                    ready = [strongSelf waitUntilServerReady:10.0 forTask:task];
+                    ready = [strongSelf waitUntilServerReadyOnOrigin:chosenOrigin timeout:10.0 forTask:task];
                     if (!ready) {
                         [strongSelf stopOwnedSidecar];
                         errRead.readabilityHandler = nil;
                         [errLock lock];
                         NSString *errTxt = [[NSString alloc] initWithData:errBuf encoding:NSUTF8StringEncoding] ?: @"";
                         [errLock unlock];
-                        errDetail = errTxt.length > 0 ? errTxt : @"Timeout avvio server locale su 127.0.0.1:4325.";
+                        errDetail = errTxt.length > 0 ? errTxt : [NSString stringWithFormat:@"Timeout avvio server locale su %@.", chosenOrigin];
                     }
                 } else {
                     errRead.readabilityHandler = nil;
@@ -256,9 +312,18 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            strongSelf.activeServerOrigin = chosenOrigin;
             if (ready) {
-                NSURL *url = [NSURL URLWithString:[kServerOrigin stringByAppendingString:@"/"]];
-                [strongSelf.webView loadRequest:[NSURLRequest requestWithURL:url]];
+                NSSet *cacheTypes = [NSSet setWithObjects:WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, nil];
+                [[WKWebsiteDataStore defaultDataStore] removeDataOfTypes:cacheTypes
+                                                           modifiedSince:[NSDate distantPast]
+                                                       completionHandler:^{
+                    NSURL *url = [NSURL URLWithString:[chosenOrigin stringByAppendingString:@"/"]];
+                    NSURLRequest *req = [NSURLRequest requestWithURL:url
+                                                         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                     timeoutInterval:30.0];
+                    [strongSelf.webView loadRequest:req];
+                }];
             } else {
                 [strongSelf showErrorHTML:(errDetail ?: @"Errore sconosciuto.")];
             }
@@ -266,8 +331,8 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     });
 }
 
-- (void)pushVaultConfigSync:(NSString *)vaultPath {
-    NSURL *cfgURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:@"/api/config/vault"]];
+- (void)pushVaultConfigSync:(NSString *)vaultPath onOrigin:(NSString *)origin {
+    NSURL *cfgURL = [NSURL URLWithString:[origin stringByAppendingString:@"/api/config/vault"]];
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.timeoutIntervalForRequest = 1.5;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg];
@@ -285,7 +350,8 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 }
 
 - (void)pushVaultConfigToSidecar:(NSString *)vaultPath {
-    NSURL *cfgURL = [NSURL URLWithString:[kServerOrigin stringByAppendingString:@"/api/config/vault"]];
+    NSString *origin = self.activeServerOrigin ?: [NSString stringWithFormat:@"http://127.0.0.1:%ld", (long)kDefaultServerPort];
+    NSURL *cfgURL = [NSURL URLWithString:[origin stringByAppendingString:@"/api/config/vault"]];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:cfgURL];
     req.HTTPMethod = @"POST";
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
@@ -328,7 +394,8 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 }
 
 - (void)openInBrowser:(id)sender {
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:kServerOrigin]];
+    NSString *origin = self.activeServerOrigin ?: [NSString stringWithFormat:@"http://127.0.0.1:%ld", (long)kDefaultServerPort];
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:origin]];
 }
 
 - (void)setupMenus {
