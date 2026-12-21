@@ -771,3 +771,52 @@ test("Island C has a natural ~10% crater lake with greenish water where no dinos
   sim.dispose();
   planet.dispose();
 });
+
+test("land dinosaurs distribute in 2:1 ratio between main continent and crater island", async () => {
+  const { createPrimordialPlanet, sampleCraterNormalizedDist } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet);
+
+  const countSides = (ids) => {
+    let mainCount = 0;
+    let craterCount = 0;
+    for (const id of ids) {
+      const st = sim.getState(id);
+      assert.ok(st, `Missing state for ${id}`);
+      assert.ok(
+        sampleCraterNormalizedDist(st.unitDir) >= 1.15,
+        `Land dinosaur ${id} spawned too close to crater lake`
+      );
+      if (st.unitDir.z >= 0) mainCount++;
+      else craterCount++;
+    }
+    return { mainCount, craterCount };
+  };
+
+  // 3 land dinosaurs -> 2 on big continent (z >= 0), 1 on crater island (z < 0)
+  const batch3 = [
+    makeCreature("l1", "land", "trex", true),
+    makeCreature("l2", "land", "triceratops", true),
+    makeCreature("l3", "land", "velociraptor", false),
+  ];
+  sim.syncPayload({ creatures: batch3, inter_creature_bridges: [], pair_affinities: [] });
+  const r3 = countSides(batch3.map((c) => c.id));
+  assert.equal(r3.mainCount, 2, `Expected 2 land dinosaurs on big continent, got ${r3.mainCount}`);
+  assert.equal(r3.craterCount, 1, `Expected 1 land dinosaur on crater island, got ${r3.craterCount}`);
+
+  // Add 3 more -> 6 total -> 4 on big continent, 2 on crater island
+  const batch6 = [
+    ...batch3,
+    makeCreature("l4", "land", "spinosaurus", true),
+    makeCreature("l5", "land", "brachiosaurus", false),
+    makeCreature("l6", "land", "ankylosaurus", false),
+  ];
+  sim.syncPayload({ creatures: batch6, inter_creature_bridges: [], pair_affinities: [] });
+  const r6 = countSides(batch6.map((c) => c.id));
+  assert.equal(r6.mainCount, 4, `Expected 4 land dinosaurs on big continent, got ${r6.mainCount}`);
+  assert.equal(r6.craterCount, 2, `Expected 2 land dinosaurs on crater island, got ${r6.craterCount}`);
+
+  sim.dispose();
+  planet.dispose();
+});

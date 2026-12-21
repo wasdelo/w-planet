@@ -20,7 +20,7 @@ function buildCandidateSphereDirections(count = 420) {
   return dirs;
 }
 
-const SPHERE_CANDIDATES = buildCandidateSphereDirections(420);
+const SPHERE_CANDIDATES = buildCandidateSphereDirections(900);
 
 function randomTangent(normal, seed) {
   const ref = Math.abs(normal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
@@ -74,7 +74,7 @@ export class EcosystemSimulator {
     return creature.species === "spinosaurus" ? 0.12 : 0.16;
   }
 
-  _pickInitialDirection(creature, idx) {
+  _pickInitialDirection(creature, idx, targetContinent = null, usedLandDirs = []) {
     const realm = creature.realm;
     const sp = creature.species;
     const wantMin = sp === "spinosaurus" ? 0.15 : realm === "land" ? 0.24 : realm === "ocean" ? -1.0 : -1.0;
@@ -90,6 +90,12 @@ export class EcosystemSimulator {
       }
     }
     let pool = matches.length > 0 ? matches : SPHERE_CANDIDATES;
+    if (realm === "land" && targetContinent) {
+      const continentPool = pool.filter((d) =>
+        targetContinent === "main" ? d.z >= 0 : d.z < 0
+      );
+      if (continentPool.length > 0) pool = continentPool;
+    }
     if (realm === "land") {
       const obstacles = this.planet?.solidObstacles || [];
       if (obstacles.length > 0) {
@@ -101,7 +107,31 @@ export class EcosystemSimulator {
             obstacles.every((obs) => d.distanceTo(obs.dir) * PLANET_RADIUS >= obs.radius + 1.25)
           );
         }
-        if (clearPool.length > 0) pool = clearPool;
+        if (clearPool.length > 0) {
+          pool = clearPool;
+        } else {
+          // Pick candidate with maximum clearance from any obstacle so step 0 never clips
+          let bestDir = pool[0];
+          let bestClearance = -Infinity;
+          for (const d of pool) {
+            let minClr = Infinity;
+            for (const obs of obstacles) {
+              const clr = d.distanceTo(obs.dir) * PLANET_RADIUS - obs.radius;
+              if (clr < minClr) minClr = clr;
+            }
+            if (minClr > bestClearance) {
+              bestClearance = minClr;
+              bestDir = d;
+            }
+          }
+          pool = [bestDir];
+        }
+      }
+      if (usedLandDirs.length > 0) {
+        const spacedPool = pool.filter((d) =>
+          usedLandDirs.every((u) => d.distanceTo(u) * PLANET_RADIUS >= 4.5)
+        );
+        if (spacedPool.length > 0) pool = spacedPool;
       }
     }
     const chosen = pool[(idx * 17 + 7) % pool.length].clone();
@@ -161,6 +191,19 @@ export class EcosystemSimulator {
       }
     }
 
+    let mainLandCount = 0;
+    let craterLandCount = 0;
+    const usedLandDirs = [];
+    for (const cData of creatures) {
+      if (cData.realm !== "land") continue;
+      const prevState = this.states.get(cData.id);
+      if (prevState) {
+        if (prevState.unitDir.z >= 0) mainLandCount++;
+        else craterLandCount++;
+        usedLandDirs.push(prevState.unitDir);
+      }
+    }
+
     creatures.forEach((cData, idx) => {
       const prevState = this.states.get(cData.id);
       if (this.actors.has(cData.id)) {
@@ -176,7 +219,18 @@ export class EcosystemSimulator {
       this.actors.set(cData.id, actor);
       this.group.add(actor.group);
 
-      const unitDir = prevState ? prevState.unitDir.clone() : this._pickInitialDirection(cData, idx);
+      let unitDir;
+      if (prevState) {
+        unitDir = prevState.unitDir.clone();
+      } else if (cData.realm === "land") {
+        const targetContinent = mainLandCount >= (craterLandCount + 1) * 2 ? "crater" : "main";
+        if (targetContinent === "main") mainLandCount++;
+        else craterLandCount++;
+        unitDir = this._pickInitialDirection(cData, idx, targetContinent, usedLandDirs);
+        usedLandDirs.push(unitDir);
+      } else {
+        unitDir = this._pickInitialDirection(cData, idx);
+      }
       const forwardDir = prevState ? prevState.forwardDir.clone() : randomTangent(unitDir, idx + 1);
       const speed = cData.realm === "sky" ? 2.4 : cData.species === "velociraptor" ? 1.85 : cData.realm === "ocean" ? 1.65 : 1.15;
 
