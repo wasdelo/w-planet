@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { generateRandomCloudSpots, loadAndPopulate3DClouds } from "./cloud_loader.js";
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
+import { createPrimordialSoupController } from "./microbe_loader.js";
 import {
   createAtmosphereMaterial,
   createCraterLakeMaterial,
@@ -991,7 +992,19 @@ export function createPrimordialPlanet(planktonList = []) {
   const galaxy = _buildGalacticBackdropGroup(galaxyTex);
   group.add(galaxy.galaxyGroup);
 
-  // 7. InstancedMesh for isolated/pair concepts (cosmic fireflies / plankton)
+  // 7. Primordial soup microbes inside Island C's crater (6 Sketchfab bacteria/cell GLBs + fallback InstancedMesh)
+  const microbeGroup = new THREE.Group();
+  microbeGroup.name = "primordial-soup-microbes";
+  group.add(microbeGroup);
+  const soupCtrl = createPrimordialSoupController(microbeGroup, {
+    center: CRATER_CENTER,
+    t1: CRATER_T1,
+    t2: CRATER_T2,
+    radiusRad: CRATER_RADIUS_RAD,
+    waterRadius: PLANET_RADIUS + CRATER_WATER_H * TERRAIN_AMP,
+    sampleCraterNormalizedDist,
+  });
+
   const planktonGeo = new THREE.SphereGeometry(0.11, 8, 8);
   const planktonMat = new THREE.MeshBasicMaterial({
     color: "#ffffff",
@@ -1011,28 +1024,8 @@ export function createPrimordialPlanet(planktonList = []) {
     const count = Math.max(0, planktonData.length);
     planktonMesh = new THREE.InstancedMesh(planktonGeo, planktonMat, Math.max(1, count));
     planktonMesh.count = count;
-    const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
-
-    for (let i = 0; i < count; i++) {
-      const y = 1 - ((i + 0.5) / Math.max(1, count)) * 2;
-      const rProj = Math.sqrt(Math.max(0, 1 - y * y));
-      const theta = i * 2.39996323 + 0.7;
-      const dir = new THREE.Vector3(Math.cos(theta) * rProj, y, Math.sin(theta) * rProj).normalize();
-      const h = sampleTerrainHeight(dir);
-      const baseR = h > 0 ? PLANET_RADIUS + h * TERRAIN_AMP + 0.9 : PLANET_RADIUS + 0.45;
-      dummy.position.copy(dir).multiplyScalar(baseR);
-      dummy.scale.setScalar(1.0);
-      dummy.updateMatrix();
-      planktonMesh.setMatrixAt(i, dummy.matrix);
-      col.set(planktonData[i]?.hex || "#93c5fd");
-      planktonMesh.setColorAt(i, col);
-      planktonData[i]._dir = dir;
-      planktonData[i]._baseR = baseR;
-    }
-    planktonMesh.instanceMatrix.needsUpdate = true;
-    if (planktonMesh.instanceColor) planktonMesh.instanceColor.needsUpdate = true;
     group.add(planktonMesh);
+    soupCtrl.rebuild(planktonData, planktonMesh);
     return planktonMesh;
   }
 
@@ -1045,6 +1038,7 @@ export function createPrimordialPlanet(planktonList = []) {
     craterLakeMesh,
     atmosphereMesh,
     floraGroup: flora.floraGroup,
+    microbeGroup,
     solidObstacles: flora.solidObstacles,
     cloudGroup: clouds.cloudGroup,
     galaxyGroup: galaxy.galaxyGroup,
@@ -1076,18 +1070,7 @@ export function createPrimordialPlanet(planktonList = []) {
       clouds.cloudGroup.rotation.y = time * 0.016;
       clouds.cloudGroup.rotation.x = Math.sin(time * 0.05) * 0.025;
 
-      if (planktonMesh && planktonData.length > 0) {
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < planktonData.length; i++) {
-          const item = planktonData[i];
-          const bob = Math.sin(time * 1.7 + i * 1.3) * 0.25;
-          dummy.position.copy(item._dir).multiplyScalar(item._baseR + bob);
-          dummy.scale.setScalar(0.85 + 0.25 * Math.sin(time * 2.4 + i));
-          dummy.updateMatrix();
-          planktonMesh.setMatrixAt(i, dummy.matrix);
-        }
-        planktonMesh.instanceMatrix.needsUpdate = true;
-      }
+      soupCtrl.update(time, planktonMesh);
     },
     dispose() {
       terrainGeo.dispose();
@@ -1106,6 +1089,7 @@ export function createPrimordialPlanet(planktonList = []) {
       flora.dispose();
       clouds.dispose();
       galaxy.dispose();
+      soupCtrl.dispose();
       planktonGeo.dispose();
       planktonMat.dispose();
       if (planktonMesh) planktonMesh.dispose();

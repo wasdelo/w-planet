@@ -1,0 +1,320 @@
+import * as THREE from "three";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+
+const UP_Y = new THREE.Vector3(0, 1, 0);
+
+export const MICROBE_SPECIES_CONFIG = {
+  bacillus: { url: "/assets/models/microbes/microbe_bacillus.glb", targetSize: 0.86 },
+  amoeba: { url: "/assets/models/microbes/microbe_amoeba.glb", targetSize: 0.94 },
+  coccus: { url: "/assets/models/microbes/microbe_coccus.glb", targetSize: 0.80 },
+  spirillum: { url: "/assets/models/microbes/microbe_spirillum.glb", targetSize: 0.90 },
+  paramecium: { url: "/assets/models/microbes/microbe_paramecium.glb", targetSize: 0.98 },
+  diatom: { url: "/assets/models/microbes/microbe_diatom.glb", targetSize: 0.84 },
+};
+
+const SPECIES_KEYS = Object.keys(MICROBE_SPECIES_CONFIG);
+
+function _hashStr(str, salt = 0) {
+  const s = String(str || "");
+  let h = (2166136261 ^ salt) >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function _extractNormalizedParts(root, targetSize) {
+  root.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(root);
+  const rawSize = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  const maxDim = Math.max(0.001, rawSize.x, rawSize.y, rawSize.z);
+  const scale = targetSize / maxDim;
+  const center = new THREE.Vector3();
+  rawBox.getCenter(center);
+
+  const normMatrix = new THREE.Matrix4()
+    .makeScale(scale, scale, scale)
+    .multiply(new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+
+  const parts = [];
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const geom = obj.geometry.clone();
+    geom.applyMatrix4(normMatrix.clone().multiply(obj.matrixWorld));
+    geom.computeVertexNormals();
+    const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    parts.push({ geometry: geom, srcMat });
+  });
+  return parts;
+}
+
+function _buildTintedMicrobeMaterial(srcMat, tintColor) {
+  const mat = srcMat
+    ? srcMat.clone()
+    : new THREE.MeshStandardMaterial({ color: tintColor.clone(), roughness: 0.45, metalness: 0.05 });
+  if (mat.color) {
+    mat.color.lerp(tintColor, 0.58);
+  } else {
+    mat.color = tintColor.clone();
+  }
+  mat.roughness = Math.min(0.65, Math.max(0.25, typeof mat.roughness === "number" ? mat.roughness : 0.45));
+  mat.metalness = 0.05;
+  mat.emissive = tintColor.clone().multiplyScalar(0.32);
+  mat.emissiveIntensity = 0.65;
+  mat.side = THREE.DoubleSide;
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/**
+ * Manages the 3D bacteria/cell models swimming inside Island C's greenish primordial soup crater.
+ */
+export function createPrimordialSoupController(soupGroup, craterSpec) {
+  const { center, t1, t2, radiusRad, waterRadius, sampleCraterNormalizedDist } = craterSpec;
+  const templates = new Map(); // species -> [{ geometry, srcMat }]
+  const agents = [];
+  const activeMeshes = [];
+  const instanceMaterials = [];
+  let currentFallbackMesh = null;
+  let disposed = false;
+
+  let draco = null;
+  if (typeof Image !== "undefined" && typeof fetch !== "undefined") {
+    const loader = new GLTFLoader();
+    draco = new DRACOLoader();
+    draco.setDecoderPath("/vendor/draco/");
+    loader.setDRACOLoader(draco);
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    for (const [species, cfg] of Object.entries(MICROBE_SPECIES_CONFIG)) {
+      loader.load(
+        cfg.url,
+        (gltf) => {
+          if (disposed) return;
+          const parts = _extractNormalizedParts(gltf.scene, cfg.targetSize);
+          if (parts.length > 0) {
+            templates.set(species, parts);
+            _rebuildMeshes();
+          }
+        },
+        undefined,
+        (err) => {
+          console.warn(`Microbe GLB load failed (${species}):`, err);
+        }
+      );
+    }
+  }
+
+  function _clearMeshes() {
+    for (const m of activeMeshes) {
+      soupGroup.remove(m);
+    }
+    activeMeshes.length = 0;
+    for (const mat of instanceMaterials) {
+      mat.dispose();
+    }
+    instanceMaterials.length = 0;
+  }
+
+  function _rebuildMeshes() {
+    _clearMeshes();
+    let mountedAny = false;
+    for (const ag of agents) {
+      const parts = templates.get(ag.species);
+      if (!parts || parts.length === 0) {
+        ag.meshGroup = null;
+        continue;
+      }
+      const g = new THREE.Group();
+      g.name = `microbe-${ag.species}-${ag.id}`;
+      for (const p of parts) {
+        const mat = _buildTintedMicrobeMaterial(p.srcMat, ag.color);
+        instanceMaterials.push(mat);
+        const mesh = new THREE.Mesh(p.geometry, mat);
+        g.add(mesh);
+      }
+      g.scale.setScalar(ag.scaleMul);
+      g.renderOrder = 3;
+      soupGroup.add(g);
+      activeMeshes.push(g);
+      ag.meshGroup = g;
+      mountedAny = true;
+    }
+    if (currentFallbackMesh) {
+      currentFallbackMesh.visible = !mountedAny;
+    }
+  }
+
+  function _tangentToSphere(u, v) {
+    return center
+      .clone()
+      .addScaledVector(t1, u)
+      .addScaledVector(t2, v)
+      .normalize();
+  }
+
+  function rebuild(planktonList = [], fallbackMesh = null) {
+    currentFallbackMesh = fallbackMesh;
+    agents.length = 0;
+    const list = planktonList || [];
+    const defaultPalette = ["#86efac", "#67e8f9", "#bef264", "#fde68a", "#a7f3d0", "#93c5fd"];
+
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const id = item?.id ?? `m-${i}`;
+      const species = SPECIES_KEYS[i % SPECIES_KEYS.length];
+      const scaleMul = 0.78 + _hashStr(id, 11) * 0.48;
+
+      const baseCol = new THREE.Color(item?.hex || defaultPalette[i % defaultPalette.length]);
+      const hsl = { h: 0, s: 0, l: 0 };
+      baseCol.getHSL(hsl);
+      const hJitter = (_hashStr(id, 23) - 0.5) * 0.10;
+      const sJitter = (_hashStr(id, 37) - 0.5) * 0.16;
+      const lJitter = (_hashStr(id, 53) - 0.5) * 0.14;
+      baseCol.setHSL(
+        (hsl.h + hJitter + 1.0) % 1.0,
+        THREE.MathUtils.clamp(hsl.s + sJitter, 0.35, 0.95),
+        THREE.MathUtils.clamp(hsl.l + lJitter, 0.40, 0.78)
+      );
+
+      // Pick initial position strictly inside the crater lake (u < 0.78)
+      let dir = center.clone();
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const ang = _hashStr(id, 71 + attempt * 7) * Math.PI * 2.0;
+        const rad = Math.sqrt(_hashStr(id, 89 + attempt * 11)) * radiusRad * 0.70;
+        const cand = _tangentToSphere(Math.cos(ang) * rad, Math.sin(ang) * rad);
+        if (sampleCraterNormalizedDist(cand) < 0.78) {
+          dir = cand;
+          break;
+        }
+      }
+
+      const headAng = _hashStr(id, 101) * Math.PI * 2.0;
+      const fwd = new THREE.Vector3()
+        .addScaledVector(t1, Math.cos(headAng))
+        .addScaledVector(t2, Math.sin(headAng));
+      fwd.addScaledVector(dir, -fwd.dot(dir)).normalize();
+
+      const ag = {
+        id,
+        species,
+        scaleMul,
+        color: baseCol,
+        dir,
+        fwd,
+        speed: 0.028 + _hashStr(id, 131) * 0.032, // rad/s inside crater
+        phase: _hashStr(id, 151) * Math.PI * 2.0,
+        meshGroup: null,
+      };
+      agents.push(ag);
+      if (item && typeof item === "object") {
+        item._dir = dir;
+        item._baseR = waterRadius - 0.02;
+      }
+    }
+
+    _rebuildMeshes();
+    update(0, fallbackMesh);
+  }
+
+  let lastTime = 0;
+  const _dummy = new THREE.Object3D();
+  const _qAlign = new THREE.Quaternion();
+  const _qFwd = new THREE.Quaternion();
+  const _qWiggle = new THREE.Quaternion();
+  const _localFwd = new THREE.Vector3(0, 0, 1);
+  const _away = new THREE.Vector3();
+  const _right = new THREE.Vector3();
+
+  function update(time, fallbackMesh = currentFallbackMesh) {
+    if (fallbackMesh) currentFallbackMesh = fallbackMesh;
+    const dt = Math.max(0, Math.min(0.1, time - lastTime));
+    lastTime = time;
+    if (agents.length === 0) return;
+
+    const col = new THREE.Color();
+    for (let i = 0; i < agents.length; i++) {
+      const ag = agents[i];
+      if (dt > 0) {
+        // Gentle organic meander inside the primordial soup
+        _right.crossVectors(ag.dir, ag.fwd).normalize();
+        const turn = Math.sin(time * 1.1 + ag.phase) * 0.85;
+        ag.fwd.addScaledVector(_right, turn * dt);
+
+        // Steer smoothly back inward before reaching the crater walls
+        const u = sampleCraterNormalizedDist(ag.dir);
+        if (u > 0.72) {
+          _away.subVectors(center, ag.dir);
+          _away.addScaledVector(ag.dir, -_away.dot(ag.dir));
+          if (_away.lengthSq() > 1e-6) {
+            ag.fwd.lerp(_away.normalize(), Math.min(1, dt * 3.8));
+          }
+        }
+        ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir));
+        if (ag.fwd.lengthSq() > 1e-6) ag.fwd.normalize();
+
+        const cand = ag.dir.clone().addScaledVector(ag.fwd, ag.speed * dt).normalize();
+        if (sampleCraterNormalizedDist(cand) < 0.84) {
+          ag.dir.copy(cand);
+        } else {
+          _away.subVectors(center, ag.dir);
+          _away.addScaledVector(ag.dir, -_away.dot(ag.dir));
+          if (_away.lengthSq() > 1e-6) ag.fwd.copy(_away.normalize());
+        }
+        ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir)).normalize();
+      }
+
+      const bob = Math.sin(time * 1.9 + ag.phase) * 0.045;
+      const r = waterRadius + 0.14 + bob;
+
+      _qAlign.setFromUnitVectors(UP_Y, ag.dir);
+      const localZ = ag.fwd.clone().applyQuaternion(_qAlign.clone().invert()).setY(0);
+      if (localZ.lengthSq() > 1e-6) localZ.normalize();
+      else localZ.set(0, 0, 1);
+      _qFwd.setFromUnitVectors(_localFwd, localZ);
+      _qWiggle.setFromEuler(
+        new THREE.Euler(
+          Math.sin(time * 2.4 + ag.phase) * 0.06,
+          Math.sin(time * 3.2 + ag.phase) * 0.14,
+          Math.cos(time * 2.1 + ag.phase) * 0.06
+        )
+      );
+
+      if (ag.meshGroup) {
+        ag.meshGroup.position.copy(ag.dir).multiplyScalar(r);
+        ag.meshGroup.quaternion.copy(_qAlign).multiply(_qFwd).multiply(_qWiggle);
+      }
+
+      if (currentFallbackMesh && i < currentFallbackMesh.count) {
+        _dummy.position.copy(ag.dir).multiplyScalar(r);
+        _dummy.scale.setScalar(ag.scaleMul);
+        _dummy.updateMatrix();
+        currentFallbackMesh.setMatrixAt(i, _dummy.matrix);
+        col.copy(ag.color);
+        currentFallbackMesh.setColorAt(i, col);
+      }
+    }
+
+    if (currentFallbackMesh && agents.length > 0) {
+      currentFallbackMesh.instanceMatrix.needsUpdate = true;
+      if (currentFallbackMesh.instanceColor) currentFallbackMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  function dispose() {
+    disposed = true;
+    _clearMeshes();
+    for (const parts of templates.values()) {
+      for (const p of parts) p.geometry.dispose();
+    }
+    templates.clear();
+    if (draco) draco.dispose();
+  }
+
+  return { rebuild, update, dispose, getAgents: () => agents };
+}

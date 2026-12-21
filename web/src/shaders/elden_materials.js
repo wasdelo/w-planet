@@ -660,7 +660,7 @@ export function createCraterLakeMaterial() {
         col = mix(col, vec3(0.24, 0.44, 0.18), edgeScum);
 
         float edgeFade = smoothstep(0.0, 0.06, vLakeDepth);
-        float depthAlpha = mix(0.94, 0.58, shallow);
+        float depthAlpha = mix(0.76, 0.44, shallow);
         float alpha = clamp((depthAlpha + fresnel * 0.08) * edgeFade, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
       }

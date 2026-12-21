@@ -136,25 +136,46 @@ test("peaceful encounter activates silent roar and golden bridges", async () => 
 });
 
 test("plankton instanced mesh matches payload count", async () => {
-  const { PLANET_RADIUS, createPrimordialPlanet } = await import("../src/planet.js");
+  const { PLANET_RADIUS, createPrimordialPlanet, sampleCraterNormalizedDist } = await import("../src/planet.js");
   const plankton = [
     { id: "p1", label: "Nota 1", hex: "#38bdf8" },
     { id: "p2", label: "Nota 2", hex: "#f5c85c" },
     { id: "p3", label: "Nota 3", hex: "#c084fc" },
     { id: "p4", label: "Nota 4", hex: "#34d399" },
+    { id: "p5", label: "Nota 5", hex: "#f87171" },
+    { id: "p6", label: "Nota 6", hex: "#a7f3d0" },
+    { id: "p7", label: "Nota 7", hex: "#fde047" },
   ];
   const planet = createPrimordialPlanet(plankton);
   assert.ok(planet.planktonMesh);
-  assert.equal(planet.planktonMesh.count, 4);
+  assert.ok(planet.microbeGroup);
+  assert.equal(planet.planktonMesh.count, 7);
 
   const mat = new THREE.Matrix4();
   const pos = new THREE.Vector3();
+  const initialDirs = [];
   for (let i = 0; i < plankton.length; i++) {
     planet.planktonMesh.getMatrixAt(i, mat);
     pos.setFromMatrixPosition(mat);
     const r = pos.length();
     assert.ok(r >= PLANET_RADIUS - 0.5 && r <= PLANET_RADIUS + 4.5, `Plankton radius out of band: ${r}`);
+    const dir = pos.clone().normalize();
+    assert.ok(sampleCraterNormalizedDist(dir) < 0.90, `Microbe ${i} spawned outside crater lake`);
+    initialDirs.push(dir);
   }
+
+  for (let t = 0.08; t <= 2.4; t += 0.08) {
+    planet.update(t);
+  }
+  let moved = 0;
+  for (let i = 0; i < plankton.length; i++) {
+    planet.planktonMesh.getMatrixAt(i, mat);
+    pos.setFromMatrixPosition(mat);
+    const dir = pos.clone().normalize();
+    assert.ok(sampleCraterNormalizedDist(dir) < 0.90, `Microbe ${i} swam outside crater lake`);
+    if (dir.angleTo(initialDirs[i]) > 1e-3) moved++;
+  }
+  assert.ok(moved === plankton.length, `Expected all microbes to swim inside crater, moved=${moved}`);
   planet.dispose();
 });
 
@@ -427,6 +448,27 @@ test("spore planet builds lush terrain, drifting clouds, galactic backdrop, mini
   assert.equal(chdr.toString("ascii"), "glTF", "Invalid glTF magic header in clouds_pack.glb");
   const cloudLoaderSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "cloud_loader.js"), "utf8");
   assert.equal(/https?:\/\//.test(cloudLoaderSrc), false, "cloud_loader.js must remain 100% offline with zero remote URLs");
+
+  // Verify all 6 downloaded bacteria/cell GLB files exist with valid glTF headers and microbe_loader is 100% offline
+  const requiredMicrobeGlbs = [
+    "microbe_bacillus.glb",
+    "microbe_amoeba.glb",
+    "microbe_coccus.glb",
+    "microbe_spirillum.glb",
+    "microbe_paramecium.glb",
+    "microbe_diatom.glb",
+  ];
+  for (const fname of requiredMicrobeGlbs) {
+    const fpath = path.join(WEB_ROOT, "assets", "models", "microbes", fname);
+    assert.ok(fs.existsSync(fpath), `Missing microbe GLB: ${fpath}`);
+    const mfd = fs.openSync(fpath, "r");
+    const mhdr = Buffer.alloc(4);
+    fs.readSync(mfd, mhdr, 0, 4, 0);
+    fs.closeSync(mfd);
+    assert.equal(mhdr.toString("ascii"), "glTF", `Invalid glTF magic header in ${fname}`);
+  }
+  const microbeLoaderSrc = fs.readFileSync(path.join(WEB_ROOT, "src", "microbe_loader.js"), "utf8");
+  assert.equal(/https?:\/\//.test(microbeLoaderSrc), false, "microbe_loader.js must remain 100% offline with zero remote URLs");
 
   planet.dispose();
 });
