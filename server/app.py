@@ -38,11 +38,15 @@ ALLOWED_SPECIES = (
     "brachiosaurus",
     "triceratops",
     "stegosaurus",
+    "ankylosaurus",
+    "parasaurolophus",
     "mosasaurus",
     "plesiosaurus",
     "ichthyosaurus",
+    "dunkleosteus",
     "pteranodon",
     "quetzalcoatlus",
+    "dimorphodon",
 )
 
 

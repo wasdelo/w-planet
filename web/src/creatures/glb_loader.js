@@ -14,11 +14,15 @@ export const SPECIES_GLB_CONFIG = {
   brachiosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["walk", "move", "idle"] },
   triceratops: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["skin", "walk", "trot", "idle"] },
   stegosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["take", "walk", "idle"] },
+  ankylosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "walk", "idle"] },
+  parasaurolophus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "walk", "idle"] },
   mosasaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   plesiosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   ichthyosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
+  dunkleosteus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   pteranodon: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["flap", "flight", "glide", "soar", "fly"] },
   quetzalcoatlus: { yawOffset: Math.PI, pitchOffset: 0, rollOffset: 0, targetSpan: 5.0, preferClips: ["animation", "fly", "glide"] },
+  dimorphodon: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "fly", "glide"] },
 };
 
 export function parseGlbBuffer(arrayBuffer) {

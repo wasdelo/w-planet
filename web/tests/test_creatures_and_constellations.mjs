@@ -52,11 +52,11 @@ function makeSampleCreatureData(species, flowAngleDeg = 60, nStars = 10) {
   };
 }
 
-test("all 11 species generate finite distinct sculpted geometries", async () => {
+test("all 15 species generate finite distinct sculpted geometries", async () => {
   const { SPECIES_IDS, getSpeciesProfile, buildCreatureBodyGeometry } = await import(
     "../src/creatures/species_profiles.js"
   );
-  assert.equal(SPECIES_IDS.length, 11);
+  assert.equal(SPECIES_IDS.length, 15);
 
   const boundsBySpecies = {};
   for (const sp of SPECIES_IDS) {
@@ -112,7 +112,7 @@ test("all 11 species generate finite distinct sculpted geometries", async () => 
   assert.ok(boundsBySpecies.spinosaurus.max.y > boundsBySpecies.velociraptor.max.y * 1.25);
 });
 
-test("constellation stars stay inside animated body across all 11 species", async () => {
+test("constellation stars stay inside animated body across all 15 species", async () => {
   const { CreatureActor } = await import("../src/creatures/creature_actor.js");
   const { SPECIES_IDS } = await import("../src/creatures/species_profiles.js");
 

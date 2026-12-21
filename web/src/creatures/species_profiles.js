@@ -8,11 +8,15 @@ export const SPECIES_IDS = [
   "brachiosaurus",
   "triceratops",
   "stegosaurus",
+  "ankylosaurus",
+  "parasaurolophus",
   "mosasaurus",
   "plesiosaurus",
   "ichthyosaurus",
+  "dunkleosteus",
   "pteranodon",
   "quetzalcoatlus",
+  "dimorphodon",
 ];
 
 const GAUSS = (t, center, width) => Math.exp(-Math.pow((t - center) / width, 2));
@@ -440,6 +444,118 @@ export const SPECIES_PROFILES = {
     ventralFlat: () => 0.03,
     legs: "wings_and_trailing",
     feature: "azhdarchid_crest",
+  },
+  ankylosaurus: {
+    id: "ankylosaurus",
+    realm: "land",
+    length: 3.9,
+    swayAmp: 0.055,
+    gaitSpeed: 1.45,
+    swimWave: 0.0,
+    wingSpan: 0.0,
+    headAttachT: 0.10,
+    headAngle: 0.08,
+    spineY: (t) => 0.72 + 0.12 * GAUSS(t, 0.44, 0.20) - 0.10 * smoothstep(0.65, 0.99, t),
+    spineZ: (t) => (0.5 - t) * 3.9,
+    rx: (t) => {
+      const taper = 1 - smoothstep(0.68, 0.98, t) * 0.72;
+      const club = 0.14 * GAUSS(t, 0.94, 0.04);
+      return Math.max(0.04, (0.09 + 0.46 * GAUSS(t, 0.44, 0.20) + club) * taper);
+    },
+    ry: (t) => {
+      const taper = 1 - smoothstep(0.68, 0.98, t) * 0.75;
+      return Math.max(0.04, (0.09 + 0.30 * GAUSS(t, 0.44, 0.20)) * taper);
+    },
+    boxiness: (t) => 0.30 * GAUSS(t, 0.44, 0.20),
+    dorsalRidge: (t) => 0.12 * GAUSS(t, 0.44, 0.20),
+    bellyDrop: (t) => 0.10 * GAUSS(t, 0.44, 0.18),
+    ventralFlat: () => 0.14,
+    legs: "quadruped_heavy",
+    feature: "brow_horns",
+  },
+  parasaurolophus: {
+    id: "parasaurolophus",
+    realm: "land",
+    length: 4.1,
+    swayAmp: 0.075,
+    gaitSpeed: 1.95,
+    swimWave: 0.0,
+    wingSpan: 0.0,
+    headAttachT: 0.085,
+    headAngle: -0.05,
+    spineY: (t) => {
+      if (t < 0.26) return 1.06 + 0.22 * GAUSS(t, 0.09, 0.09);
+      return 1.0 - (t - 0.26) * 0.12;
+    },
+    spineZ: (t) => (0.5 - t) * 4.1,
+    rx: (t) => {
+      const taper = 1 - smoothstep(0.56, 0.99, t) * 0.78;
+      return Math.max(0.032, (0.07 + 0.26 * GAUSS(t, 0.44, 0.18)) * taper);
+    },
+    ry: (t) => {
+      const taper = 1 - smoothstep(0.56, 0.99, t) * 0.76;
+      return Math.max(0.035, (0.085 + 0.38 * GAUSS(t, 0.44, 0.18)) * taper);
+    },
+    boxiness: (t) => 0.16 * GAUSS(t, 0.44, 0.18),
+    dorsalRidge: (t) => 0.10 * GAUSS(t, 0.48, 0.20),
+    bellyDrop: (t) => 0.18 * GAUSS(t, 0.42, 0.16),
+    ventralFlat: () => 0.06,
+    legs: "biped_heavy",
+    feature: "jaw_and_arms",
+  },
+  dunkleosteus: {
+    id: "dunkleosteus",
+    realm: "ocean",
+    length: 4.2,
+    swayAmp: 0.20,
+    gaitSpeed: 2.3,
+    swimWave: 0.85,
+    wingSpan: 0.0,
+    headAttachT: 0.10,
+    headAngle: 0.0,
+    spineY: (t) => Math.sin(t * Math.PI) * 0.04,
+    spineZ: (t) => (0.5 - t) * 4.2,
+    rx: (t) => {
+      const taper = 1 - smoothstep(0.50, 0.99, t) * 0.82;
+      return Math.max(0.03, (0.09 + 0.38 * GAUSS(t, 0.34, 0.18)) * taper);
+    },
+    ry: (t) => {
+      const taper = 1 - smoothstep(0.50, 0.99, t) * 0.80;
+      return Math.max(0.032, (0.10 + 0.42 * GAUSS(t, 0.34, 0.18)) * taper);
+    },
+    boxiness: (t) => 0.20 * GAUSS(t, 0.28, 0.14),
+    dorsalRidge: (t) => 0.14 * GAUSS(t, 0.40, 0.16),
+    bellyDrop: (t) => 0.16 * GAUSS(t, 0.34, 0.16),
+    ventralFlat: () => 0.04,
+    legs: "flippers_4",
+    feature: "tail_fluke",
+  },
+  dimorphodon: {
+    id: "dimorphodon",
+    realm: "sky",
+    length: 2.8,
+    swayAmp: 0.04,
+    gaitSpeed: 2.8,
+    swimWave: 0.0,
+    wingSpan: 2.4,
+    headAttachT: 0.10,
+    headAngle: 0.04,
+    spineY: (t) => (t < 0.36 ? 0.24 * Math.pow((0.36 - t) / 0.36, 1.1) : 0.0),
+    spineZ: (t) => (0.5 - t) * 2.8,
+    rx: (t) => {
+      const taper = 1 - smoothstep(0.56, 0.99, t) * 0.82;
+      return Math.max(0.03, (0.07 + 0.24 * GAUSS(t, 0.44, 0.16)) * taper);
+    },
+    ry: (t) => {
+      const taper = 1 - smoothstep(0.56, 0.99, t) * 0.82;
+      return Math.max(0.03, (0.08 + 0.24 * GAUSS(t, 0.44, 0.16)) * taper);
+    },
+    boxiness: (t) => 0.14 * GAUSS(t, 0.44, 0.16),
+    dorsalRidge: () => 0.08,
+    bellyDrop: (t) => 0.20 * GAUSS(t, 0.42, 0.14),
+    ventralFlat: () => 0.04,
+    legs: "wings_and_trailing",
+    feature: "pteranodon_crest",
   },
 };
 

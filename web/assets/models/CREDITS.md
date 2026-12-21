@@ -13,3 +13,7 @@ Tutti i modelli `.glb` inclusi o salvati in `Dinosauri GLB` appartengono ai risp
 - **Ichthyosaurus (`ichthyosaurus.glb`)**: *Hsw Echo (Ichthyosaurus)* — hsejira (`@hsejira`), CC Attribution — https://sketchfab.com/3d-models/hsw-echo-ichthyosaurus-f79e9537572f4d44a79e0d9e4526a779
 - **Pteranodon (`pteranodon.glb`)**: *Male Pteranodon - Natural Locomotion Rig* — Animal Animator (`@animalanimator`), CC Attribution — https://sketchfab.com/3d-models/male-pteranodon-natural-locomotion-rig-cfc9ae11a807447dbcaece3753ded59f
 - **Quetzalcoatlus (`quetzalcoatlus.glb`)**: *Quetzalcoatlus* — kenchoo (`@kenchoo`), CC Attribution — https://sketchfab.com/3d-models/quetzalcoatlus-9c11a18eabe740e2850a0ab1c4c90eba
+- **Ankylosaurus (`ankylosaurus.glb`)**: *Ankylosaurus Updated* — kenchoo (`@kenchoo`), CC Attribution — https://sketchfab.com/3d-models/ankylosaurus-updated-9ba4629a871c4b0fa792fc1bb629881b
+- **Parasaurolophus (`parasaurolophus.glb`)**: *Parasaurolophus* — kenchoo (`@kenchoo`), CC Attribution — https://sketchfab.com/3d-models/parasaurolophus-76e4a8b9f9b84ea4b4aaaee7cc5b7fed
+- **Dunkleosteus (`dunkleosteus.glb`)**: *Dinoraul's Dunkleosteus 1* — Sammy the Citipati (`@SammyTheCitipati`), CC Attribution — https://sketchfab.com/3d-models/dinorauls-dunkleosteus-1-739986a8369a49a0a789a6f95a459562
+- **Dimorphodon (`dimorphodon.glb`)**: *WWD dimorphodon (animated)* — seth the yutyrannus (`@slang107123456789`), CC Attribution — https://sketchfab.com/3d-models/wwd-dimorphodon-animated-b16de4ddf2bf4104a4a99f21cf93fe4d

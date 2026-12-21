@@ -36,11 +36,15 @@ SPECIES_META: dict[str, tuple[str, bool]] = {
     "brachiosaurus": ("Brachiosaurus", False),
     "triceratops": ("Triceratops", False),
     "stegosaurus": ("Stegosaurus", False),
+    "ankylosaurus": ("Ankylosaurus", False),
+    "parasaurolophus": ("Parasaurolophus", False),
     "mosasaurus": ("Mosasaurus", True),
     "plesiosaurus": ("Plesiosaurus", False),
     "ichthyosaurus": ("Ittiosauro", False),
+    "dunkleosteus": ("Dunkleosteus", True),
     "pteranodon": ("Pteranodonte", True),
     "quetzalcoatlus": ("Quetzalcoatlus", True),
+    "dimorphodon": ("Dimorphodon", True),
 }
 
 STATO_SCORE_MAP: dict[str, float] = {
@@ -416,12 +420,12 @@ def assign_species_for_realm(realm: str, realm_clusters: list[dict[str, Any]]) -
 
         # 4+ Iconic herbivores by internal topology
         for idx, c in enumerate(sorted(remaining, key=lambda x: (-x["diameter"], -x["internal_density"], x["id"]))):
-            if c["diameter"] >= 3 and idx % 3 == 0:
+            if c["diameter"] >= 3 and idx % 5 == 0:
                 result[c["id"]] = "brachiosaurus"
-            elif c["internal_density"] >= 0.5:
+            elif c["internal_density"] >= 0.55 and idx % 2 == 0:
                 result[c["id"]] = "triceratops"
             else:
-                result[c["id"]] = ("brachiosaurus", "triceratops", "stegosaurus")[idx % 3]
+                result[c["id"]] = ("brachiosaurus", "triceratops", "stegosaurus", "ankylosaurus", "parasaurolophus")[idx % 5]
         return result
 
     if realm == "ocean":
@@ -431,10 +435,12 @@ def assign_species_for_realm(realm: str, realm_clusters: list[dict[str, Any]]) -
         result[mosa["id"]] = "mosasaurus"
 
         for idx, c in enumerate(sorted(remaining, key=lambda x: (-x["diameter"], x["id"]))):
-            if c["diameter"] >= 2 and idx % 2 == 0:
+            if c["diameter"] >= 2 and idx % 3 == 0:
                 result[c["id"]] = "plesiosaurus"
-            else:
+            elif idx % 3 == 1:
                 result[c["id"]] = "ichthyosaurus"
+            else:
+                result[c["id"]] = "dunkleosteus"
         return result
 
     # Sky realm
@@ -448,7 +454,7 @@ def assign_species_for_realm(realm: str, realm_clusters: list[dict[str, Any]]) -
         result[quetz["id"]] = "quetzalcoatlus"
 
     for idx, c in enumerate(remaining):
-        result[c["id"]] = "pteranodon" if idx % 2 == 0 else "quetzalcoatlus"
+        result[c["id"]] = ("dimorphodon", "pteranodon", "quetzalcoatlus")[idx % 3]
     return result
 
 
