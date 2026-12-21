@@ -614,7 +614,7 @@ export function createCraterLakeMaterial() {
           if (strength <= 0.01) continue;
           vec3 sDir = normalize(uMicrobePos[i].xyz);
           float cosA = dot(dir, sDir);
-          if (cosA < 0.985) continue;
+          if (cosA < 0.996) continue;
 
           vec3 sFwd = uMicrobeFwd[i].xyz;
           sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
@@ -624,26 +624,18 @@ export function createCraterLakeMaterial() {
           float across = dot(rel, sRight);
           float sz = max(0.18, uMicrobeFwd[i].w);
 
-          float halfL = 1.45 * sz;
-          float u = clamp(along / max(0.18, halfL), -1.0, 1.0);
+          float halfL = 0.55 * sz;
+          float u = clamp(along / max(0.10, halfL), -1.0, 1.0);
           float taper = sqrt(max(0.0, 1.0 - u * u));
           float torsoBulge = 0.85 + 0.30 * exp(-pow((u - 0.12) * 2.4, 2.0));
-          float hullW = 0.28 * sz * taper * torsoBulge;
+          float hullW = 0.14 * sz * taper * torsoBulge;
           float dLong = max(0.0, abs(along) - halfL);
           float dLat = max(0.0, abs(across) - hullW);
           float hullDist = length(vec2(dLong, dLat));
-          float hullEnv = smoothstep(0.0, 0.04, hullDist) * exp(-hullDist * 4.8);
-          float bodyRipple = hullEnv * sin(hullDist * 22.0 - uTime * 4.2);
+          float hullEnv = smoothstep(0.0, 0.02, hullDist) * exp(-hullDist * 14.0);
+          float bodyRipple = hullEnv * sin(hullDist * 42.0 - uTime * 3.8);
 
-          float behind = -along - halfL * 0.35;
-          float wakeWidth = 0.16 * sz + max(0.0, behind) * 0.11;
-          float armDist = abs(abs(across) - wakeWidth);
-          float armRidge = exp(-armDist * armDist * 75.0);
-          float behindFade = smoothstep(-0.12 * sz, 0.25 * sz, behind) * exp(-max(0.0, behind) * 1.15);
-          float coreMask = exp(-(across * across) / (0.04 * sz * sz));
-          float tailRipple = sin(behind * 14.0 - uTime * 4.8) * 0.30 * coreMask * behindFade;
-
-          wakeH += (bodyRipple * 0.016 + (armRidge * behindFade + tailRipple) * 0.012) * strength * edgeDamp;
+          wakeH += bodyRipple * 0.006 * strength * edgeDamp;
         }
 
         vec3 displaced = position + normal * (ripple + wakeH);
@@ -694,7 +686,7 @@ export function createCraterLakeMaterial() {
           if (strength <= 0.01) continue;
           vec3 sDir = normalize(uMicrobePos[i].xyz);
           float cosA = dot(dir, sDir);
-          if (cosA < 0.985) continue;
+          if (cosA < 0.996) continue;
 
           vec3 sFwd = uMicrobeFwd[i].xyz;
           sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
@@ -704,33 +696,23 @@ export function createCraterLakeMaterial() {
           float across = dot(rel, sRight);
           float sz = max(0.18, uMicrobeFwd[i].w);
 
-          float halfL = 1.45 * sz;
-          float u = clamp(along / max(0.18, halfL), -1.0, 1.0);
+          float halfL = 0.55 * sz;
+          float u = clamp(along / max(0.10, halfL), -1.0, 1.0);
           float taper = sqrt(max(0.0, 1.0 - u * u));
           float torsoBulge = 0.85 + 0.30 * exp(-pow((u - 0.12) * 2.4, 2.0));
-          float hullW = 0.28 * sz * taper * torsoBulge;
+          float hullW = 0.14 * sz * taper * torsoBulge;
           float dLong = max(0.0, abs(along) - halfL);
           float dLat = max(0.0, abs(across) - hullW);
           float hullDist = length(vec2(dLong, dLat));
-          float hullEnv = smoothstep(0.0, 0.04, hullDist) * exp(-hullDist * 4.8);
-          float bodyRing = hullEnv * (0.5 + 0.5 * sin(hullDist * 24.0 - uTime * 4.4));
-          float bodySlope = hullEnv * cos(hullDist * 24.0 - uTime * 4.4) * 0.18 * strength;
+          float hullEnv = smoothstep(0.0, 0.02, hullDist) * exp(-hullDist * 14.0);
+          float bodyRing = hullEnv * (0.5 + 0.5 * sin(hullDist * 42.0 - uTime * 3.8));
+          float bodySlope = hullEnv * cos(hullDist * 42.0 - uTime * 3.8) * 0.10 * strength;
 
-          float behind = -along - halfL * 0.35;
-          float wakeWidth = 0.16 * sz + max(0.0, behind) * 0.11;
-          float armDist = abs(abs(across) - wakeWidth);
-          float armMask = exp(-armDist * armDist * 90.0);
-          float behindFade = smoothstep(-0.12 * sz, 0.25 * sz, behind) * exp(-max(0.0, behind) * 1.15);
-          float coreMask = exp(-(across * across) / (0.04 * sz * sz));
-          float tailChurn = (0.5 + 0.5 * sin(behind * 14.0 - uTime * 4.8)) * coreMask * behindFade;
-
-          float localWake = (bodyRing * 0.65 + armMask * behindFade * 0.72 + tailChurn * 0.45) * strength;
-          wakeTint += localWake * smoothstep(0.28, 0.72, ripples + 0.24);
+          wakeTint += bodyRing * strength * smoothstep(0.28, 0.72, ripples + 0.24);
 
           float sideSign = across >= 0.0 ? 1.0 : -1.0;
-          float armSlope = (across - sideSign * wakeWidth) * armMask * behindFade * strength;
           vec2 outDir2 = hullDist > 1e-4 ? vec2(sign(along) * dLong, sign(across) * dLat) / hullDist : vec2(0.0, sideSign);
-          wakeNormalOffset += sRight * (armSlope * 0.15 + outDir2.y * bodySlope) + sFwd * (outDir2.x * bodySlope - tailChurn * 0.12 * strength);
+          wakeNormalOffset += sRight * (outDir2.y * bodySlope) + sFwd * (outDir2.x * bodySlope);
         }
 
         vec3 waveNormal = normalize(nWorld - grad * 0.28 - wakeNormalOffset);
@@ -753,12 +735,12 @@ export function createCraterLakeMaterial() {
 
         float edgeScum = smoothstep(0.16, 0.01, vLakeDepth) * smoothstep(0.42, 0.76, ripples) * 0.28;
         col = mix(col, vec3(0.24, 0.44, 0.18), edgeScum);
-        float wakeAmt = clamp(wakeTint * 0.30, 0.0, 0.26);
+        float wakeAmt = clamp(wakeTint * 0.18, 0.0, 0.16);
         col = mix(col, vec3(0.32, 0.60, 0.34), wakeAmt);
 
         float edgeFade = smoothstep(0.0, 0.06, vLakeDepth);
         float depthAlpha = mix(0.76, 0.44, shallow);
-        float alpha = clamp((depthAlpha + fresnel * 0.08 + wakeAmt * 0.06) * edgeFade, 0.0, 0.96);
+        float alpha = clamp((depthAlpha + fresnel * 0.08 + wakeAmt * 0.03) * edgeFade, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
       }
     `,
