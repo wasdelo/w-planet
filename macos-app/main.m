@@ -394,6 +394,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     [win setFrameAutosaveName:@"PrimordialPlanetMainWindow"];
 
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+    cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     WKWebView *wv = [[WKWebView alloc] initWithFrame:rect configuration:cfg];
     [wv setValue:@NO forKey:@"drawsBackground"];
     wv.navigationDelegate = self;

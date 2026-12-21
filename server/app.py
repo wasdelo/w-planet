@@ -226,7 +226,7 @@ def _make_handler(
             self.end_headers()
             self.wfile.write(raw)
 
-        def _serve_static(self, rel_url_path: str) -> None:
+        def _serve_static(self, rel_url_path: str, head_only: bool = False) -> None:
             rel = rel_url_path.lstrip("/") or "index.html"
             candidate = (web_root / rel).resolve()
             if not candidate.is_relative_to(web_root) or not candidate.is_file():
@@ -235,12 +235,60 @@ def _make_handler(
             ext = candidate.suffix.lower()
             ctype = MIME_OVERRIDES.get(ext) or mimetypes.guess_type(str(candidate))[0] or "application/octet-stream"
             data = candidate.read_bytes()
+            total_len = len(data)
+
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes="):
+                spec = range_hdr[6:].split(",", 1)[0].strip()
+                if "-" in spec:
+                    start_s, end_s = spec.split("-", 1)
+                    try:
+                        if start_s == "":
+                            suffix_len = int(end_s)
+                            start = max(0, total_len - suffix_len)
+                            end = total_len - 1
+                        else:
+                            start = int(start_s)
+                            end = int(end_s) if end_s else total_len - 1
+                    except ValueError:
+                        self.send_error(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        return
+
+                    if total_len == 0 or start < 0 or start >= total_len or end < start:
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{total_len}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+
+                    end = min(end, total_len - 1)
+                    chunk = data[start : end + 1]
+                    self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{total_len}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    if not head_only:
+                        self.wfile.write(chunk)
+                    return
+
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(total_len))
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
-            self.wfile.write(data)
+            if not head_only:
+                self.wfile.write(data)
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            if not parsed.path.startswith("/api/"):
+                self._serve_static(parsed.path, head_only=True)
+                return
+            self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)
 
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)

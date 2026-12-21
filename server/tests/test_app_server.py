@@ -197,6 +197,46 @@ class AppServerTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_static_audio_range_and_head_requests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            vault_dir = tmp_path / "vault"
+            web_dir = tmp_path / "web"
+            audio_dir = web_dir / "assets" / "audio"
+            audio_dir.mkdir(parents=True)
+            (web_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+            fake_mp3 = bytes(range(256)) * 16  # 4096 bytes
+            (audio_dir / "tour_theme.mp3").write_bytes(fake_mp3)
+            _write_mini_vault(vault_dir)
+
+            server, store = create_http_server("127.0.0.1", 0, vault_dir, web_dir, watch_interval=0.5)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                conn.request("GET", "/assets/audio/tour_theme.mp3", headers={"Range": "bytes=0-1023"})
+                resp = conn.getresponse()
+                body = resp.read()
+                self.assertEqual(resp.status, 206)
+                self.assertEqual(resp.getheader("Content-Type"), "audio/mpeg")
+                self.assertEqual(resp.getheader("Accept-Ranges"), "bytes")
+                self.assertEqual(resp.getheader("Content-Range"), f"bytes 0-1023/{len(fake_mp3)}")
+                self.assertEqual(body, fake_mp3[:1024])
+
+                conn.request("HEAD", "/assets/audio/tour_theme.mp3")
+                hresp = conn.getresponse()
+                hbody = hresp.read()
+                self.assertEqual(hresp.status, 200)
+                self.assertEqual(hresp.getheader("Accept-Ranges"), "bytes")
+                self.assertEqual(hresp.getheader("Content-Length"), str(len(fake_mp3)))
+                self.assertEqual(hbody, b"")
+            finally:
+                conn.close()
+                store.stop()
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
