@@ -255,6 +255,12 @@ class GraphEcosystemTests(unittest.TestCase):
                 self.assertLessEqual(s["radial_r"], 0.78)
                 self.assertTrue(s["obsidian_url"].startswith("obsidian://open?vault="))
 
+        # Multiple clusters in the same domain receive distinct analogous shades
+        from server.graph_ecosystem import _color_for_domain
+        shades = {_color_for_domain("Comunicazione e Marketing", False, i)[0] for i in range(4)}
+        self.assertEqual(len(shades), 4)
+        self.assertEqual(_color_for_domain("Comunicazione e Marketing", True, 2)[0], "#f5c85c")
+
     def test_degenerate_small_and_monolithic_graphs(self) -> None:
         empty_snap = VaultSnapshot("/tmp/empty", "ok", [], {}, "empty")
         empty_payload = build_planet_payload(empty_snap, today="2026-12-12")

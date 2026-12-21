@@ -1005,7 +1005,7 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
     uGaitSpeed: { value: Number.isFinite(opts.gaitSpeed) ? opts.gaitSpeed : 2.2 },
   };
   mat.userData.eldenUniforms = eldenUniforms;
-  mat.customProgramCacheKey = () => "elden-photoreal-glb-v2";
+  mat.customProgramCacheKey = () => "elden-photoreal-glb-v3";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, eldenUniforms);
@@ -1085,9 +1085,9 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
         float eldenVeins = smoothstep(0.56 - uGrainDensity * 0.16, 0.78, eldenNebula);
 
         float eldenRadiance = mix(0.48, 1.38, clamp(uMasteryValue, 0.0, 1.0));
-        vec3 eldenAbyssCore = mix(vec3(0.02, 0.04, 0.09), uBaseColor * 0.42, 0.34 + eldenNebula * 0.42);
-        vec3 eldenLitRelief = min(outgoingLight * mix(vec3(0.65), uBaseColor, 0.62), vec3(1.10));
-        vec3 eldenGoldIridescent = mix(uRimColor, vec3(1.0, 0.85, 0.45), 0.45 + 0.25 * sin(uTime * 0.7 + vEldenLocalPos.x * 2.0));
+        vec3 eldenAbyssCore = mix(vec3(0.02, 0.04, 0.09), uBaseColor * 0.58, 0.42 + eldenNebula * 0.42);
+        vec3 eldenLitRelief = min(outgoingLight * mix(vec3(0.55), uBaseColor * 1.15, 0.74), vec3(1.15));
+        vec3 eldenGoldIridescent = mix(uRimColor, uBaseColor * 1.28 + vec3(0.12), 0.28 + 0.16 * sin(uTime * 0.7 + vEldenLocalPos.x * 2.0));
 
         vec3 eldenCol = eldenAbyssCore * eldenRadiance;
         eldenCol += eldenLitRelief * (0.55 + 0.65 * eldenRadiance);

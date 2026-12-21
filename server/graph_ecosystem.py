@@ -12,14 +12,43 @@ from urllib.parse import quote
 
 from server.vault_parser import NoteRecord, VaultSnapshot, extract_note_wikilinks
 
-DOMAIN_PALETTE: dict[str, tuple[str, str]] = {
-    "Comunicazione e Marketing": ("#ff9e44", "#ffe0a3"),
-    "Informatica e AI": ("#38bdf8", "#bae6fd"),
-    "Design e Semiotica Visiva": ("#c084fc", "#f5d0fe"),
-    "Filosofia e Worldbuilding": ("#34d399", "#a7f3d0"),
-    "Letture, Filosofia e Lingue": ("#34d399", "#a7f3d0"),
-    "Trasversale": ("#f5c85c", "#fff0b3"),
+DOMAIN_PALETTE_FAMILIES: dict[str, list[tuple[str, str]]] = {
+    "Comunicazione e Marketing": [
+        ("#ff9e44", "#ffe0a3"),
+        ("#f43f5e", "#fda4af"),
+        ("#ec4899", "#f9a8d4"),
+        ("#eab308", "#fef08a"),
+        ("#fb7185", "#fecdd3"),
+        ("#e879f9", "#f5d0fe"),
+    ],
+    "Informatica e AI": [
+        ("#38bdf8", "#bae6fd"),
+        ("#3b82f6", "#bfdbfe"),
+        ("#06b6d4", "#a5f3fc"),
+        ("#6366f1", "#c7d2fe"),
+        ("#0ea5e9", "#e0f2fe"),
+    ],
+    "Design e Semiotica Visiva": [
+        ("#c084fc", "#f5d0fe"),
+        ("#8b5cf6", "#ddd6fe"),
+        ("#d946ef", "#f5d0fe"),
+        ("#a78bfa", "#ede9fe"),
+    ],
+    "Filosofia e Worldbuilding": [
+        ("#34d399", "#a7f3d0"),
+        ("#10b981", "#6ee7b7"),
+        ("#14b8a6", "#99f6e4"),
+        ("#84cc16", "#d9f99d"),
+    ],
+    "Letture, Filosofia e Lingue": [
+        ("#34d399", "#a7f3d0"),
+        ("#10b981", "#6ee7b7"),
+        ("#14b8a6", "#99f6e4"),
+        ("#84cc16", "#d9f99d"),
+    ],
 }
+
+DOMAIN_PALETTE: dict[str, tuple[str, str]] = {k: v[0] for k, v in DOMAIN_PALETTE_FAMILIES.items()}
 
 FALLBACK_PALETTE: list[tuple[str, str]] = [
     ("#60a5fa", "#bfdbfe"),
@@ -102,12 +131,13 @@ def _infer_note_area(note: NoteRecord, stem_map: dict[str, str], note_by_path: d
     return "Trasversale"
 
 
-def _color_for_domain(domain: str, is_hybrid_gold: bool) -> tuple[str, str]:
+def _color_for_domain(domain: str, is_hybrid_gold: bool, variant_idx: int = 0) -> tuple[str, str]:
     if is_hybrid_gold or domain == "Trasversale":
         return ("#f5c85c", "#fff0b3")
-    if domain in DOMAIN_PALETTE:
-        return DOMAIN_PALETTE[domain]
-    idx = sum(ord(ch) for ch in domain) % len(FALLBACK_PALETTE)
+    if domain in DOMAIN_PALETTE_FAMILIES:
+        family = DOMAIN_PALETTE_FAMILIES[domain]
+        return family[variant_idx % len(family)]
+    idx = (sum(ord(ch) for ch in domain) + variant_idx) % len(FALLBACK_PALETTE)
     return FALLBACK_PALETTE[idx]
 
 
@@ -668,6 +698,7 @@ def build_planet_payload(
     min_n = min((c["concept_count"] for c in raw_clusters), default=3)
 
     creatures: list[dict[str, Any]] = []
+    domain_seen_count: dict[str, int] = defaultdict(int)
     for cl in raw_clusters:
         cid = cl["id"]
         realm = realm_map[cid]
@@ -694,7 +725,9 @@ def build_planet_payload(
         else:
             domain = "Trasversale"
             is_hybrid_gold = True
-        hex_col, rim_hex = _color_for_domain(domain, is_hybrid_gold)
+        variant_idx = domain_seen_count[domain]
+        domain_seen_count[domain] += 1
+        hex_col, rim_hex = _color_for_domain(domain, is_hybrid_gold, variant_idx)
 
         # Bertin #7: Orientamento -> internal cosmic nebula flow angle 15..90 deg
         flow_angle_deg = round(15.0 + cl["vitality"] * 75.0, 2)
