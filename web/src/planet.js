@@ -289,8 +289,8 @@ function _buildMiniatureFloraGroup() {
 
   const minDotTree = Math.cos(0.42 / PLANET_RADIUS);
   const minDotBush = Math.cos(0.32 / PLANET_RADIUS);
-  const minDotRock = Math.cos(0.45 / PLANET_RADIUS);
-  const minDotHeroRock = Math.cos(2.6 / PLANET_RADIUS);
+  const minDotRock = Math.cos(0.55 / PLANET_RADIUS);
+  const minDotHeroRock = Math.cos(3.2 / PLANET_RADIUS);
   const minDotSat = Math.cos(0.28 / PLANET_RADIUS);
   const minDotCoast = Math.cos(0.50 / PLANET_RADIUS);
 
@@ -307,6 +307,11 @@ function _buildMiniatureFloraGroup() {
         0.5 *
           Math.sin(dir.x * 11.5 + dir.y * 10.3 - dir.z * 12.1) *
           Math.cos(dir.z * 9.8 - dir.x * 10.7 + dir.y * 11.4);
+      const rockCluster =
+        0.5 +
+        0.5 *
+          Math.sin(dir.x * 7.8 - dir.y * 9.1 + dir.z * 6.7) *
+          Math.cos(dir.z * 8.4 + dir.x * 6.9 - dir.y * 7.5);
       if (_hash01(i * 11 + 5) >= 0.25 + 0.75 * clump) continue;
 
       if (h > 0.11 && beachW < 0.35 && lush > 0.36 && slope < 7.5 && treeSpots.length < 260) {
@@ -350,13 +355,18 @@ function _buildMiniatureFloraGroup() {
             }
           }
         }
-      } else if (h > 0.12 && beachW < 0.35 && lush >= 0.18 && lush <= 0.60 && mossRockSpots.length < 100) {
+      } else if (h > 0.13 && beachW < 0.10 && lush >= 0.06 && lush <= 0.19 && mossRockSpots.length < 45) {
         if (_isFarEnough(mossRockSpots, dir, minDotRock)) {
-          mossRockSpots.push({ dir, h, seed: i, scaleMul: 0.80 + _hash01(i * 41 + 1) * 0.42 });
-          if (_hash01(i * 41 + 2) > 0.5 && mossRockSpots.length < 100) {
+          mossRockSpots.push({ dir, h, seed: i, scaleMul: 0.78 + _hash01(i * 41 + 1) * 0.40 });
+          if (_hash01(i * 41 + 2) > 0.5 && mossRockSpots.length < 45) {
             const sDir = _offsetTangentDir(dir, 0.40 + _hash01(i * 43 + 3) * 0.70, _hash01(i * 43 + 4) * Math.PI * 2.0);
             const sH = sampleTerrainHeight(sDir);
-            if (sH > 0.12 && _isFarEnough(mossRockSpots, sDir, minDotSat)) {
+            if (
+              sH > 0.13 &&
+              sampleBeachWeight(sDir) < 0.10 &&
+              sampleLushBiomeWeight(sDir) <= 0.19 &&
+              _isFarEnough(mossRockSpots, sDir, minDotSat)
+            ) {
               mossRockSpots.push({
                 dir: sDir,
                 h: sH,
@@ -366,40 +376,53 @@ function _buildMiniatureFloraGroup() {
             }
           }
         }
-      } else if (h > 0.13 && beachW < 0.30 && lush < 0.36 && (rockSpots.length < 240 || heroRockSpots.length < 50)) {
-        if (h > 0.16 && beachW < 0.28 && lush < 0.34 && _hash01(i * 49 + 7) > 0.52 && heroRockSpots.length < 50) {
+      } else if (h > 0.14 && beachW < 0.10 && lush < 0.18 && (rockSpots.length < 210 || heroRockSpots.length < 38)) {
+        if (h > 0.17 && beachW < 0.09 && lush < 0.17 && rockCluster > 0.42 && _hash01(i * 49 + 7) > 0.45 && heroRockSpots.length < 38) {
           if (_isFarEnough(heroRockSpots, dir, minDotHeroRock)) {
             heroRockSpots.push({ dir, h, seed: i, scaleMul: 0.88 + _hash01(i * 51 + 1) * 0.42 });
-            const talusCount = 2 + (_hash01(i * 51 + 2) > 0.45 ? 1 : 0);
-            for (let s = 0; s < talusCount && rockSpots.length < 240; s++) {
-              const dist = 0.65 + _hash01(i * 57 + s * 5 + 3) * 0.85;
-              const ang = _hash01(i * 57 + s * 5 + 7) * Math.PI * 2.0;
+            const ridgeAng = _hash01(i * 51 + 9) * Math.PI * 2.0;
+            const talusCount = 2 + Math.floor(_hash01(i * 51 + 2) * 3); // 2-4 talus satellites
+            for (let s = 0; s < talusCount && rockSpots.length < 210; s++) {
+              const tNorm = s / Math.max(1, talusCount - 1);
+              const dist = 0.55 + tNorm * 0.65 + _hash01(i * 57 + s * 5 + 3) * 0.35;
+              const ang = ridgeAng + (_hash01(i * 57 + s * 5 + 7) - 0.5) * 1.45;
               const sDir = _offsetTangentDir(dir, dist, ang);
               const sH = sampleTerrainHeight(sDir);
-              if (sH > 0.13 && sampleBeachWeight(sDir) < 0.30 && sampleLushBiomeWeight(sDir) < 0.38 && _isFarEnough(rockSpots, sDir, minDotSat)) {
+              if (
+                sH > 0.14 &&
+                sampleBeachWeight(sDir) < 0.10 &&
+                sampleLushBiomeWeight(sDir) < 0.19 &&
+                _isFarEnough(rockSpots, sDir, minDotSat)
+              ) {
                 rockSpots.push({
                   dir: sDir,
                   h: sH,
                   seed: i * 63 + s + 5,
-                  scaleMul: 0.45 + _hash01(i * 69 + s * 3 + 5) * 0.38,
+                  scaleMul: Math.max(0.34, 0.70 - tNorm * 0.28 + _hash01(i * 69 + s * 3 + 5) * 0.18),
                 });
               }
             }
           }
-        } else if (rockSpots.length < 240 && _isFarEnough(rockSpots, dir, minDotRock)) {
-          rockSpots.push({ dir, h, seed: i, scaleMul: 0.80 + _hash01(i * 53 + 1) * 0.45 });
-          const satCount = _hash01(i * 53 + 2) > 0.35 ? 2 : 1;
-          for (let s = 0; s < satCount && rockSpots.length < 240; s++) {
-            const dist = 0.40 + _hash01(i * 59 + s * 5 + 3) * 0.70;
-            const ang = _hash01(i * 59 + s * 5 + 7) * Math.PI * 2.0;
+        } else if (rockCluster > 0.36 && rockSpots.length < 210 && _isFarEnough(rockSpots, dir, minDotRock)) {
+          rockSpots.push({ dir, h, seed: i, scaleMul: 0.78 + _hash01(i * 53 + 1) * 0.46 });
+          const clusterAng = _hash01(i * 53 + 11) * Math.PI * 2.0;
+          const satCount = 1 + Math.floor(_hash01(i * 53 + 2) * 3); // 1-3 satellites (2-4 stones total)
+          for (let s = 0; s < satCount && rockSpots.length < 210; s++) {
+            const dist = 0.38 + _hash01(i * 59 + s * 5 + 3) * 0.80;
+            const ang = clusterAng + (_hash01(i * 59 + s * 5 + 7) - 0.5) * 1.8;
             const sDir = _offsetTangentDir(dir, dist, ang);
             const sH = sampleTerrainHeight(sDir);
-            if (sH > 0.13 && sampleBeachWeight(sDir) < 0.32 && sampleLushBiomeWeight(sDir) < 0.40 && _isFarEnough(rockSpots, sDir, minDotSat)) {
+            if (
+              sH > 0.14 &&
+              sampleBeachWeight(sDir) < 0.10 &&
+              sampleLushBiomeWeight(sDir) < 0.19 &&
+              _isFarEnough(rockSpots, sDir, minDotSat)
+            ) {
               rockSpots.push({
                 dir: sDir,
                 h: sH,
                 seed: i * 61 + s + 3,
-                scaleMul: 0.42 + _hash01(i * 67 + s * 3 + 5) * 0.34,
+                scaleMul: 0.38 + _hash01(i * 67 + s * 3 + 5) * 0.36,
               });
             }
           }
@@ -424,9 +447,9 @@ function _buildMiniatureFloraGroup() {
       if (
         treeSpots.length >= 260 &&
         undergrowthSpots.length >= 420 &&
-        mossRockSpots.length >= 100 &&
-        rockSpots.length >= 240 &&
-        heroRockSpots.length >= 50 &&
+        mossRockSpots.length >= 45 &&
+        rockSpots.length >= 210 &&
+        heroRockSpots.length >= 38 &&
         coastalPalmSpots.length >= 65 &&
         beachGrassSpots.length >= 140 &&
         driftwoodSpots.length >= 45 &&

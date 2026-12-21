@@ -105,7 +105,7 @@ export const FLORA_SPECIES_CONFIG = {
     targetHeight: 1.15,
     targetSize: 1.55,
     normalizeByMaxDim: true,
-    embedOffset: -0.14,
+    embedOffset: -0.18,
     minH: 0.16,
     maxH: 0.95,
   },
@@ -115,7 +115,7 @@ export const FLORA_SPECIES_CONFIG = {
     targetHeight: 1.20,
     targetSize: 1.42,
     normalizeByMaxDim: true,
-    embedOffset: -0.12,
+    embedOffset: -0.16,
     minH: 0.22,
     maxH: 0.95,
   },
@@ -213,18 +213,18 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
     mat.transparent = false;
     mat.depthWrite = true;
   }
+  const isRock =
+    layer === "rock" || layer === "inland_rock" || layer === "inland_rock_hero" || layer === "coastal_rock";
+  const isRockOrWood = isRock || layer === "driftwood";
   if (typeof mat.roughness === "number") {
-    mat.roughness = Math.max(mat.roughness, 0.74);
+    mat.roughness = Math.max(mat.roughness, isRock ? 0.88 : 0.74);
   }
   if (typeof mat.metalness === "number") {
     mat.metalness = 0.0;
   }
-  const isRockOrWood =
-    layer === "rock" ||
-    layer === "inland_rock" ||
-    layer === "inland_rock_hero" ||
-    layer === "coastal_rock" ||
-    layer === "driftwood";
+  if (mat.color && species === "desert_boulder") {
+    mat.color.multiply(new THREE.Color("#626e75"));
+  }
   if (mat.color && !isRockOrWood) {
     if (species === "grass_clump" || species === "tropical_shrub" || species === "jungle_tree") {
       mat.color.multiply(new THREE.Color("#568f24"));
