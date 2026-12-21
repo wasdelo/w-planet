@@ -1224,7 +1224,7 @@ export function createPrimordialPlanet(planktonList = []) {
   const CURRENT_COUNT = 7;
   const STREAKS_PER_CURRENT = 5;
   const OPEN_WAVE_COUNT = CURRENT_COUNT * STREAKS_PER_CURRENT;
-  const openWaveGeo = new THREE.PlaneGeometry(1.0, 1.0, 4, 12);
+  const openWaveGeo = new THREE.PlaneGeometry(1.0, 1.0, 12, 4);
   openWaveGeo.rotateX(-Math.PI / 2);
   const openWaveAlphas = new Float32Array(OPEN_WAVE_COUNT);
   const openWaveThins = new Float32Array(OPEN_WAVE_COUNT);
@@ -1276,7 +1276,7 @@ export function createPrimordialPlanet(planktonList = []) {
     slot.cycleIdx = cycleIdx;
     const rand = _mulberry32(openWaveBaseSeed + cIdx * 1931 + cycleIdx * 7919 + 31);
     slot.angSpeed = 0.020 + rand() * 0.008;
-    slot.curveRate = (rand() - 0.5) * 0.44;
+    slot.curveRate = (rand() - 0.5) * 0.16;
     slot.baseLength = 1.65 + rand() * 0.75;
     slot.baseWidth = 0.30 + rand() * 0.14;
 
@@ -1399,7 +1399,7 @@ export function createPrimordialPlanet(planktonList = []) {
 
         const thin = Math.max(0.08, (0.22 + 0.78 * fadeOut) * (0.18 + 0.82 * coastClear));
         const curLen = slot.baseLength * streak.lengthMul * (0.45 + 0.55 * fadeIn * (0.35 + 0.65 * fadeOut) * (0.4 + 0.6 * coastClear));
-        const curWidth = slot.baseWidth * streak.widthMul * thin;
+        const curDepth = slot.baseWidth * streak.widthMul * thin;
 
         _wRight.crossVectors(_wCurDir, _wCurFwd).normalize();
         _wCurFwd.crossVectors(_wRight, _wCurDir).normalize();
@@ -1407,7 +1407,7 @@ export function createPrimordialPlanet(planktonList = []) {
 
         _wDummy.quaternion.setFromRotationMatrix(_wBasis);
         _wDummy.position.copy(_wCurDir).multiplyScalar(PLANET_RADIUS + 0.085);
-        _wDummy.scale.set(curWidth, 1.0, curLen);
+        _wDummy.scale.set(curLen, 1.0, curDepth);
         _wDummy.updateMatrix();
         openOceanWavesMesh.setMatrixAt(idx, _wDummy.matrix);
         openWaveAlphas[idx] = alpha;

@@ -677,7 +677,7 @@ export function createOpenOceanWaveMaterial() {
         vWaveThin = aWaveThin;
 
         vec3 localPos = position;
-        float crestLift = sin(clamp(uv.y, 0.0, 1.0) * 3.14159265) * 0.03 * aWaveAlpha;
+        float crestLift = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265) * exp(-pow((uv.y - 0.52) / 0.25, 2.0)) * 0.035 * aWaveAlpha;
         localPos.y += crestLift - 0.014 * dot(localPos.xz, localPos.xz);
 
         vec4 instPos = instanceMatrix * vec4(localPos, 1.0);
@@ -695,12 +695,12 @@ export function createOpenOceanWaveMaterial() {
       varying vec3 vWorldNormal;
       void main() {
         if (vWaveAlpha <= 0.005) discard;
-        float centerX = 0.5 + sin(vUv.y * 5.2 - uTime * 1.4) * 0.11;
-        float halfW = mix(0.05, 0.21, clamp(vWaveThin, 0.0, 1.0));
-        float core = exp(-pow((vUv.x - centerX) / halfW, 2.0));
-        float lenTaper = pow(sin(clamp(vUv.y, 0.0, 1.0) * 3.14159265), 1.35);
-        float flowPulse = 0.78 + 0.22 * sin(vUv.y * 9.0 + uTime * 2.4);
-        float shape = core * lenTaper * flowPulse;
+        float centerY = 0.50 + (1.0 - pow(vUv.x * 2.0 - 1.0, 2.0)) * 0.12 + sin(vUv.x * 6.283 + uTime * 1.1) * 0.04;
+        float halfH = mix(0.05, 0.20, clamp(vWaveThin, 0.0, 1.0));
+        float core = exp(-pow((vUv.y - centerY) / halfH, 2.0));
+        float lenTaper = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265), 1.35);
+        float shimmer = 0.82 + 0.18 * sin(vUv.x * 10.0 - uTime * 1.8);
+        float shape = core * lenTaper * shimmer;
         if (shape <= 0.01) discard;
 
         vec3 nW = normalize(vWorldNormal);

@@ -883,6 +883,8 @@ test("open ocean waves spawn randomly in deep sea and thin out before reaching c
 
   const mat = new THREE.Matrix4();
   const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
   const firstPosByIdx = new Map();
   let movedCount = 0;
   let maxActiveCount = 0;
@@ -897,7 +899,11 @@ test("open ocean waves spawn randomly in deep sea and thin out before reaching c
         if (alpha > 0.05) activeCount++;
         assert.ok(thin > 0.0 && thin <= 1.0, `Wave ${i} at t=${t} has invalid thin=${thin}`);
         wavesMesh.getMatrixAt(i, mat);
-        pos.setFromMatrixPosition(mat);
+        mat.decompose(pos, quat, scale);
+        assert.ok(
+          scale.x > scale.z,
+          `Wave ${i} at t=${t} must have long side parallel to coast (scale.x=${scale.x} > scale.z=${scale.z})`
+        );
         const dir = pos.clone().normalize();
         const h = sampleTerrainHeight(dir);
         assert.ok(
