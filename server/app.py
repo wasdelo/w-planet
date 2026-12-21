@@ -29,6 +29,7 @@ MIME_OVERRIDES = {
     ".png": "image/png",
     ".glb": "model/gltf-binary",
     ".wasm": "application/wasm",
+    ".mp3": "audio/mpeg",
 }
 
 ALLOWED_SPECIES = (

@@ -257,8 +257,14 @@ test("selectCrater and focusOnCrater enter CRATER mode and stepBack returns to O
 });
 
 test("PlanetTourController starts at trex, follows 10s, visits nearest unvisited without repeats, and returns to orbit", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
   const THREE = await import("three");
   const { ContemplativeCameraController, PlanetTourController } = await import("../src/camera_hud.js");
+
+  const audioPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "assets", "audio", "tour_theme.mp3");
+  assert.ok(fs.existsSync(audioPath) && fs.statSync(audioPath).size > 10000, "Missing tour_theme.mp3 asset");
 
   const makeActor = (id, species, dirArr) => {
     const dir = new THREE.Vector3(...dirArr).normalize();
@@ -288,11 +294,24 @@ test("PlanetTourController starts at trex, follows 10s, visits nearest unvisited
 
   const cam = new ContemplativeCameraController();
   let resetCalls = 0;
+  let playCount = 0;
+  let pauseCount = 0;
+  const mockAudio = {
+    currentTime: 5,
+    play() {
+      playCount += 1;
+      return Promise.resolve();
+    },
+    pause() {
+      pauseCount += 1;
+    },
+  };
   const tour = new PlanetTourController({
     cameraCtrl: cam,
     dwellDuration: 10.0,
     transitionDuration: 1.0,
     planetRadius: 28.0,
+    audio: mockAudio,
     onResetOrbit: () => {
       resetCalls += 1;
     },
@@ -307,9 +326,12 @@ test("PlanetTourController starts at trex, follows 10s, visits nearest unvisited
     _quatInverse: new THREE.Quaternion(),
   };
 
+  assert.equal(playCount, 0, "Audio must not play before tour starts");
   const visitOrder = [];
   let minCamR = Infinity;
   assert.equal(tour.start(camera, controls, sim), true);
+  assert.equal(playCount, 1, "Audio must start playing when tour starts");
+  assert.equal(mockAudio.currentTime, 0, "Audio must start from 0");
   assert.equal(tour.currentActorId, "a-trex", "Tour must start at T. rex");
   visitOrder.push(tour.currentActorId);
 
@@ -331,6 +353,8 @@ test("PlanetTourController starts at trex, follows 10s, visits nearest unvisited
   }
 
   assert.equal(tour.active, false, "Tour should finish after visiting all dinosaurs");
+  assert.equal(pauseCount, 1, "Audio must pause when tour finishes");
+  assert.equal(mockAudio.currentTime, 0, "Audio must reset when tour finishes");
   assert.equal(cam.mode, "ORBIT", "Tour completion must return camera to ORBIT");
   assert.equal(resetCalls, 1, "Tour completion must invoke onResetOrbit");
   assert.deepEqual(visitOrder, ["a-trex", "a-raptor", "a-brachio", "a-mosa"]);
@@ -365,8 +389,21 @@ test("PlanetTourController stop() exits tour early and restores normal orbit", a
 
   const cam = new ContemplativeCameraController();
   let resetCalls = 0;
+  let playCount = 0;
+  let pauseCount = 0;
+  const mockAudio = {
+    currentTime: 12,
+    play() {
+      playCount += 1;
+      return Promise.resolve();
+    },
+    pause() {
+      pauseCount += 1;
+    },
+  };
   const tour = new PlanetTourController({
     cameraCtrl: cam,
+    audio: mockAudio,
     onResetOrbit: () => {
       resetCalls += 1;
     },
@@ -382,11 +419,15 @@ test("PlanetTourController stop() exits tour early and restores normal orbit", a
 
   tour.start(camera, controls, sim);
   assert.equal(tour.active, true);
+  assert.equal(playCount, 1);
   assert.equal(controls.enabled, false);
 
+  mockAudio.currentTime = 4.2;
   tour.stop(controls, { resetView: true });
   assert.equal(tour.active, false);
   assert.equal(tour.phase, "IDLE");
+  assert.equal(pauseCount, 1, "Audio must pause immediately on early exit");
+  assert.equal(mockAudio.currentTime, 0, "Audio must reset to 0 on early exit");
   assert.equal(controls.enabled, true);
   assert.equal(cam.mode, "ORBIT");
   assert.equal(resetCalls, 1);

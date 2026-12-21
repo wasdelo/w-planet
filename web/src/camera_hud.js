@@ -318,6 +318,8 @@ export class PlanetTourController {
     dwellDuration = 10.0,
     transitionDuration = 3.8,
     planetRadius = 28.0,
+    audio = null,
+    audioSrc = "/assets/audio/tour_theme.mp3",
     onStateChange = null,
     onResetOrbit = null,
   }) {
@@ -327,6 +329,18 @@ export class PlanetTourController {
     this.planetRadius = planetRadius;
     this.onStateChange = onStateChange;
     this.onResetOrbit = onResetOrbit;
+
+    if (audio) {
+      this._audio = audio;
+    } else if (typeof Audio !== "undefined" && audioSrc) {
+      const el = new Audio(audioSrc);
+      el.loop = true;
+      el.preload = "auto";
+      el.volume = 0.85;
+      this._audio = el;
+    } else {
+      this._audio = null;
+    }
 
     this.active = false;
     this.phase = "IDLE"; // "IDLE" | "TRANSITION" | "FOLLOW"
@@ -356,6 +370,18 @@ export class PlanetTourController {
     this.dwellElapsed = 0;
     this.transitionElapsed = 0;
 
+    if (this._audio) {
+      try {
+        this._audio.currentTime = 0;
+      } catch {
+        // Ignore currentTime errors before metadata loads
+      }
+      const playRes = this._audio.play?.();
+      if (playRes && typeof playRes.catch === "function") {
+        playRes.catch(() => {});
+      }
+    }
+
     this._beginTransition(camera, controls, first);
     return true;
   }
@@ -367,6 +393,14 @@ export class PlanetTourController {
     this.currentActorId = null;
     this.dwellElapsed = 0;
     this.transitionElapsed = 0;
+    if (this._audio) {
+      try {
+        this._audio.pause?.();
+        this._audio.currentTime = 0;
+      } catch {
+        // Ignore audio reset errors
+      }
+    }
     if (controls) controls.enabled = true;
     if (resetView) {
       this.cameraCtrl.resetOrbit();
