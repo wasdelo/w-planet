@@ -686,16 +686,21 @@ test("Island C has a natural ~10% crater lake with greenish water where no dinos
   const bPos = new THREE.Vector3();
   const bScale = new THREE.Vector3();
   const bQuat = new THREE.Quaternion();
+  const alphaAttr = planet.craterBubblesMesh.geometry.attributes.aBubbleAlpha;
+  assert.ok(alphaAttr, "Expected aBubbleAlpha attribute on craterBubblesMesh");
   let minBScale = Infinity;
   let maxBScale = 0;
   let sawActiveBubble = false;
   let sawHiddenBubble = false;
+  let sawFadingAlpha = false;
   for (let t = 0; t <= 16.0; t += 0.4) {
     planet.update(t);
     for (let i = 0; i < planet.craterBubblesMesh.count; i++) {
       planet.craterBubblesMesh.getMatrixAt(i, bMat);
       bMat.decompose(bPos, bQuat, bScale);
       const sx = bScale.x;
+      const a = alphaAttr.getX(i);
+      if (a > 0.05 && a < 0.90) sawFadingAlpha = true;
       if (sx > 0.01) {
         sawActiveBubble = true;
         minBScale = Math.min(minBScale, sx);
@@ -710,6 +715,7 @@ test("Island C has a natural ~10% crater lake with greenish water where no dinos
     }
   }
   assert.ok(sawActiveBubble && sawHiddenBubble, "Expected crater bubbles to rise and disappear over time");
+  assert.ok(sawFadingAlpha, "Expected crater bubbles to fade out smoothly via aBubbleAlpha");
   assert.ok(maxBScale > minBScale * 1.4, `Expected varied bubble sizes, got [${minBScale}, ${maxBScale}]`);
 
   // Verify crater basin depth, raised rim, and ~10% Island C area ratio

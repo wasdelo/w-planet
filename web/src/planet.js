@@ -957,9 +957,13 @@ export function createPrimordialPlanet(planktonList = []) {
   craterLakeMesh.name = "spore-crater-lake";
   group.add(craterLakeMesh);
 
-  // 2c. Simmering primordial soup bubbles & pop rings on crater surface
+  // 2c. Simmering primordial soup bubbles that rise and fade out smoothly (no pop rings)
   const BUBBLE_COUNT = 18;
   const bubbleGeo = new THREE.SphereGeometry(1, 14, 10);
+  const bubbleAlphas = new Float32Array(BUBBLE_COUNT);
+  const bubbleAlphaAttr = new THREE.InstancedBufferAttribute(bubbleAlphas, 1);
+  bubbleGeo.setAttribute("aBubbleAlpha", bubbleAlphaAttr);
+
   const bubbleMat = new THREE.MeshStandardMaterial({
     color: "#a7f3b0",
     emissive: "#2f6b36",
@@ -967,27 +971,22 @@ export function createPrimordialPlanet(planktonList = []) {
     roughness: 0.12,
     metalness: 0.04,
     transparent: true,
-    opacity: 0.60,
+    opacity: 0.62,
     depthWrite: false,
   });
+  bubbleMat.customProgramCacheKey = () => "primordial-bubble-alpha-v1";
+  bubbleMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aBubbleAlpha;\nvarying float vBubbleAlpha;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBubbleAlpha = aBubbleAlpha;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vBubbleAlpha;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vBubbleAlpha;");
+  };
   const craterBubblesMesh = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_COUNT);
   craterBubblesMesh.name = "primordial-soup-bubbles";
   craterBubblesMesh.renderOrder = 4;
   group.add(craterBubblesMesh);
-
-  const popRingGeo = new THREE.CircleGeometry(1.0, 20);
-  popRingGeo.rotateX(-Math.PI / 2);
-  const popRingMat = new THREE.MeshBasicMaterial({
-    color: "#b7f4be",
-    transparent: true,
-    opacity: 0.20,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const craterPopRingsMesh = new THREE.InstancedMesh(popRingGeo, popRingMat, BUBBLE_COUNT);
-  craterPopRingsMesh.name = "primordial-soup-pop-ripples";
-  craterPopRingsMesh.renderOrder = 3;
-  group.add(craterPopRingsMesh);
 
   const _bDummy = new THREE.Object3D();
   const _bQuat = new THREE.Quaternion();
@@ -997,7 +996,7 @@ export function createPrimordialPlanet(planktonList = []) {
     for (let i = 0; i < BUBBLE_COUNT; i++) {
       const period = 6.5 + _hash01(i * 13 + 7) * 7.5;
       const offset = _hash01(i * 17 + 3) * period;
-      const activeDur = 2.6 + _hash01(i * 19 + 5) * 2.4;
+      const activeDur = 2.8 + _hash01(i * 19 + 5) * 2.4;
       const tCycle = time + offset;
       const cycleIdx = Math.floor(tCycle / period);
       const localT = tCycle - cycleIdx * period;
@@ -1026,54 +1025,43 @@ export function createPrimordialPlanet(planktonList = []) {
         let curR = lakeR;
         let sxz = 0;
         let sy = 0;
+        let alpha = 0;
         if (p < 0.22) {
           const k = p / 0.22;
           const ease = k * (2 - k);
           curR = lakeR - 0.14 + (0.14 + maxR * 0.32) * ease;
           sxz = maxR * ease * 1.04;
           sy = maxR * ease * 0.85;
-        } else if (p < 0.86) {
+          alpha = THREE.MathUtils.smoothstep(p, 0.0, 0.22);
+        } else if (p < 0.62) {
           curR = lakeR + maxR * 0.32;
           sxz = maxR * 1.06;
           sy = maxR * (0.78 + 0.07 * Math.sin(time * 4.5 + i));
+          alpha = 1.0;
         } else {
-          const k = (p - 0.86) / 0.14;
-          const swell = k < 0.55 ? 1.0 + (k / 0.55) * 0.12 : 1.12 * Math.max(0, 1.0 - (k - 0.55) / 0.45);
-          curR = lakeR + maxR * (0.32 + k * 0.06);
-          sxz = maxR * 1.06 * swell;
-          sy = maxR * 0.80 * swell;
+          const fadeT = (p - 0.62) / 0.38;
+          const gentleGrow = 1.0 + 0.08 * fadeT;
+          curR = lakeR + maxR * 0.32;
+          sxz = maxR * 1.06 * gentleGrow;
+          sy = maxR * (0.78 + 0.05 * Math.sin(time * 4.5 + i)) * gentleGrow;
+          alpha = Math.pow(Math.max(0, 1.0 - fadeT), 1.5);
         }
         _bDummy.quaternion.copy(_bQuat);
         _bDummy.position.copy(_bDir).multiplyScalar(curR);
         _bDummy.scale.set(sxz, sy, sxz);
         _bDummy.updateMatrix();
         craterBubblesMesh.setMatrixAt(i, _bDummy.matrix);
+        bubbleAlphas[i] = alpha;
       } else {
         _bDummy.position.copy(_bDir).multiplyScalar(lakeR);
         _bDummy.scale.setScalar(0);
         _bDummy.updateMatrix();
         craterBubblesMesh.setMatrixAt(i, _bDummy.matrix);
-      }
-
-      const ringStart = activeDur * 0.92;
-      const ringDur = 0.75;
-      if (localT >= ringStart && localT < activeDur + ringDur) {
-        const rk = (localT - ringStart) / (activeDur - ringStart + ringDur);
-        const rScale = maxR * (1.0 + rk * 1.4) * (rk > 0.75 ? Math.max(0, 1 - (rk - 0.75) / 0.25) : 1.0);
-        _bDummy.quaternion.copy(_bQuat);
-        _bDummy.position.copy(_bDir).multiplyScalar(lakeR + 0.015);
-        _bDummy.scale.set(rScale, rScale, rScale);
-        _bDummy.updateMatrix();
-        craterPopRingsMesh.setMatrixAt(i, _bDummy.matrix);
-      } else {
-        _bDummy.position.copy(_bDir).multiplyScalar(lakeR);
-        _bDummy.scale.setScalar(0);
-        _bDummy.updateMatrix();
-        craterPopRingsMesh.setMatrixAt(i, _bDummy.matrix);
+        bubbleAlphas[i] = 0;
       }
     }
     craterBubblesMesh.instanceMatrix.needsUpdate = true;
-    craterPopRingsMesh.instanceMatrix.needsUpdate = true;
+    bubbleAlphaAttr.needsUpdate = true;
   }
   _updateCraterBubbles(0);
 
@@ -1224,9 +1212,6 @@ export function createPrimordialPlanet(planktonList = []) {
       bubbleGeo.dispose();
       bubbleMat.dispose();
       craterBubblesMesh.dispose();
-      popRingGeo.dispose();
-      popRingMat.dispose();
-      craterPopRingsMesh.dispose();
       atmoGeo.dispose();
       atmoMat.dispose();
       floraLoaderHandle.dispose();
