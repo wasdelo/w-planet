@@ -281,6 +281,7 @@ function _buildMiniatureFloraGroup() {
   const undergrowthSpots = [];
   const mossRockSpots = [];
   const rockSpots = [];
+  const heroRockSpots = [];
   const coastalPalmSpots = [];
   const beachGrassSpots = [];
   const driftwoodSpots = [];
@@ -289,6 +290,7 @@ function _buildMiniatureFloraGroup() {
   const minDotTree = Math.cos(0.42 / PLANET_RADIUS);
   const minDotBush = Math.cos(0.32 / PLANET_RADIUS);
   const minDotRock = Math.cos(0.45 / PLANET_RADIUS);
+  const minDotHeroRock = Math.cos(2.6 / PLANET_RADIUS);
   const minDotSat = Math.cos(0.28 / PLANET_RADIUS);
   const minDotCoast = Math.cos(0.50 / PLANET_RADIUS);
 
@@ -364,11 +366,30 @@ function _buildMiniatureFloraGroup() {
             }
           }
         }
-      } else if (h > 0.13 && beachW < 0.30 && lush < 0.36 && rockSpots.length < 180) {
-        if (_isFarEnough(rockSpots, dir, minDotRock)) {
+      } else if (h > 0.13 && beachW < 0.30 && lush < 0.36 && (rockSpots.length < 240 || heroRockSpots.length < 50)) {
+        if (h > 0.16 && beachW < 0.28 && lush < 0.34 && _hash01(i * 49 + 7) > 0.52 && heroRockSpots.length < 50) {
+          if (_isFarEnough(heroRockSpots, dir, minDotHeroRock)) {
+            heroRockSpots.push({ dir, h, seed: i, scaleMul: 0.88 + _hash01(i * 51 + 1) * 0.42 });
+            const talusCount = 2 + (_hash01(i * 51 + 2) > 0.45 ? 1 : 0);
+            for (let s = 0; s < talusCount && rockSpots.length < 240; s++) {
+              const dist = 0.65 + _hash01(i * 57 + s * 5 + 3) * 0.85;
+              const ang = _hash01(i * 57 + s * 5 + 7) * Math.PI * 2.0;
+              const sDir = _offsetTangentDir(dir, dist, ang);
+              const sH = sampleTerrainHeight(sDir);
+              if (sH > 0.13 && sampleBeachWeight(sDir) < 0.30 && sampleLushBiomeWeight(sDir) < 0.38 && _isFarEnough(rockSpots, sDir, minDotSat)) {
+                rockSpots.push({
+                  dir: sDir,
+                  h: sH,
+                  seed: i * 63 + s + 5,
+                  scaleMul: 0.45 + _hash01(i * 69 + s * 3 + 5) * 0.38,
+                });
+              }
+            }
+          }
+        } else if (rockSpots.length < 240 && _isFarEnough(rockSpots, dir, minDotRock)) {
           rockSpots.push({ dir, h, seed: i, scaleMul: 0.80 + _hash01(i * 53 + 1) * 0.45 });
           const satCount = _hash01(i * 53 + 2) > 0.35 ? 2 : 1;
-          for (let s = 0; s < satCount && rockSpots.length < 180; s++) {
+          for (let s = 0; s < satCount && rockSpots.length < 240; s++) {
             const dist = 0.40 + _hash01(i * 59 + s * 5 + 3) * 0.70;
             const ang = _hash01(i * 59 + s * 5 + 7) * Math.PI * 2.0;
             const sDir = _offsetTangentDir(dir, dist, ang);
@@ -404,7 +425,8 @@ function _buildMiniatureFloraGroup() {
         treeSpots.length >= 260 &&
         undergrowthSpots.length >= 420 &&
         mossRockSpots.length >= 100 &&
-        rockSpots.length >= 180 &&
+        rockSpots.length >= 240 &&
+        heroRockSpots.length >= 50 &&
         coastalPalmSpots.length >= 65 &&
         beachGrassSpots.length >= 140 &&
         driftwoodSpots.length >= 45 &&
@@ -493,6 +515,7 @@ function _buildMiniatureFloraGroup() {
     ...coastalPalmSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.75, kind: "coastal_palm" })),
     ...mossRockSpots.filter((_, idx) => idx % 3 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "moss_rock" })),
     ...rockSpots.filter((_, idx) => idx % 4 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "rock" })),
+    ...heroRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.95, kind: "rock_outcrop" })),
     ...coastalRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.70, kind: "coastal_rock" })),
     ...driftwoodSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.60, kind: "driftwood" })),
   ];
@@ -504,6 +527,7 @@ function _buildMiniatureFloraGroup() {
     undergrowthSpots,
     mossRockSpots,
     rockSpots,
+    heroRockSpots,
     coastalPalmSpots,
     beachGrassSpots,
     driftwoodSpots,
@@ -823,6 +847,7 @@ export function createPrimordialPlanet(planktonList = []) {
       undergrowthSpots: flora.undergrowthSpots,
       mossRockSpots: flora.mossRockSpots,
       inlandRockSpots: flora.rockSpots,
+      heroRockSpots: flora.heroRockSpots,
       coastalPalmSpots: flora.coastalPalmSpots,
       beachGrassSpots: flora.beachGrassSpots,
       driftwoodSpots: flora.driftwoodSpots,

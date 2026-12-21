@@ -72,32 +72,72 @@ export const FLORA_SPECIES_CONFIG = {
   moss_rock: {
     url: "/assets/models/flora/moss_rock.glb",
     layer: "rock",
-    targetHeight: 0.52,
-    targetSize: 0.64,
+    targetHeight: 0.62,
+    targetSize: 0.78,
     normalizeByMaxDim: true,
-    embedOffset: -0.04,
+    embedOffset: -0.05,
     minH: 0.08,
     maxH: 0.64,
   },
   boulder_rock: {
     url: "/assets/models/flora/boulder_rock.glb",
     layer: "inland_rock",
-    targetHeight: 0.44,
-    targetSize: 0.68,
+    targetHeight: 0.56,
+    targetSize: 0.84,
     normalizeByMaxDim: true,
-    embedOffset: -0.05,
+    embedOffset: -0.06,
     minH: 0.10,
-    maxH: 0.68,
+    maxH: 0.95,
   },
   cliff_stone: {
     url: "/assets/models/flora/cliff_stone.glb",
     layer: "inland_rock",
-    targetHeight: 0.52,
-    targetSize: 0.78,
+    targetHeight: 0.80,
+    targetSize: 1.18,
     normalizeByMaxDim: true,
-    embedOffset: -0.06,
+    embedOffset: -0.09,
     minH: 0.14,
-    maxH: 0.68,
+    maxH: 0.95,
+  },
+  rock_outcrop: {
+    url: "/assets/models/flora/rock_outcrop.glb",
+    layer: "inland_rock_hero",
+    targetHeight: 1.15,
+    targetSize: 1.55,
+    normalizeByMaxDim: true,
+    embedOffset: -0.14,
+    minH: 0.16,
+    maxH: 0.95,
+  },
+  rock_spire: {
+    url: "/assets/models/flora/rock_spire.glb",
+    layer: "inland_rock_hero",
+    targetHeight: 1.20,
+    targetSize: 1.42,
+    normalizeByMaxDim: true,
+    embedOffset: -0.12,
+    minH: 0.22,
+    maxH: 0.95,
+  },
+  desert_boulder: {
+    url: "/assets/models/flora/desert_boulder.glb",
+    layer: "inland_rock",
+    targetHeight: 0.72,
+    targetSize: 1.12,
+    normalizeByMaxDim: true,
+    embedOffset: -0.09,
+    minH: 0.13,
+    maxH: 0.95,
+  },
+  scree_stones: {
+    url: "/assets/models/flora/scree_stones.glb",
+    layer: "inland_rock",
+    targetHeight: 0.36,
+    targetSize: 0.86,
+    normalizeByMaxDim: true,
+    embedOffset: -0.05,
+    minH: 0.12,
+    maxH: 0.95,
   },
   coastal_palm: {
     url: "/assets/models/flora/coastal_palm.glb",
@@ -146,8 +186,13 @@ function _pickLayerSpecies(spot, layer, idx = 0) {
     if (idx % 6 === 0 && pool.includes("grass_clump")) return "grass_clump";
     if (dense.length > 0) return dense[idx % dense.length];
   }
-  if (layer === "inland_rock" && pool.includes("cliff_stone") && pool.includes("boulder_rock")) {
-    return idx % 3 === 0 ? "boulder_rock" : "cliff_stone";
+  if (layer === "inland_rock") {
+    const order = ["cliff_stone", "desert_boulder", "boulder_rock", "scree_stones"].filter((k) => pool.includes(k));
+    if (order.length > 0) return order[idx % order.length];
+  }
+  if (layer === "inland_rock_hero") {
+    const order = ["rock_outcrop", "rock_spire"].filter((k) => pool.includes(k));
+    if (order.length > 0) return order[idx % order.length];
   }
   return pool[idx % pool.length];
 }
@@ -175,7 +220,11 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
     mat.metalness = 0.0;
   }
   const isRockOrWood =
-    layer === "rock" || layer === "inland_rock" || layer === "coastal_rock" || layer === "driftwood";
+    layer === "rock" ||
+    layer === "inland_rock" ||
+    layer === "inland_rock_hero" ||
+    layer === "coastal_rock" ||
+    layer === "driftwood";
   if (mat.color && !isRockOrWood) {
     if (species === "grass_clump" || species === "tropical_shrub" || species === "jungle_tree") {
       mat.color.multiply(new THREE.Color("#568f24"));
@@ -261,6 +310,7 @@ export function loadAndPopulatePrehistoricFlora(
   const driftwoodSpots = Array.isArray(spotsInput) ? [] : spotsInput.driftwoodSpots || [];
   const coastalRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.coastalRockSpots || [];
   const inlandRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.inlandRockSpots || [];
+  const heroRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.heroRockSpots || [];
 
   for (let i = 0; i < treeSpots.length; i++) {
     buckets[_pickLayerSpecies(treeSpots[i], "tree", i)].push(treeSpots[i]);
@@ -270,6 +320,9 @@ export function loadAndPopulatePrehistoricFlora(
   }
   for (let i = 0; i < inlandRockSpots.length; i++) {
     buckets[_pickLayerSpecies(inlandRockSpots[i], "inland_rock", i)].push(inlandRockSpots[i]);
+  }
+  for (let i = 0; i < heroRockSpots.length; i++) {
+    buckets[_pickLayerSpecies(heroRockSpots[i], "inland_rock_hero", i)].push(heroRockSpots[i]);
   }
   for (const spot of mossRockSpots) {
     buckets.moss_rock.push(spot);
@@ -335,7 +388,12 @@ export function loadAndPopulatePrehistoricFlora(
             qTilt.setFromEuler(new THREE.Euler(tiltX, 0, tiltZ));
             dummy.quaternion.copy(qAlign).multiply(qYaw).multiply(qTilt);
             dummy.position.copy(dir).multiplyScalar(groundR);
-            if (cfg.layer === "rock" || cfg.layer === "inland_rock" || cfg.layer === "coastal_rock") {
+            if (
+              cfg.layer === "rock" ||
+              cfg.layer === "inland_rock" ||
+              cfg.layer === "inland_rock_hero" ||
+              cfg.layer === "coastal_rock"
+            ) {
               const sx = sc * (0.82 + ((seed * 0.414213) % 1.0) * 0.40);
               const sy = sc * (0.68 + ((seed * 0.732050) % 1.0) * 0.44);
               const sz = sc * (0.82 + ((seed * 0.236067) % 1.0) * 0.40);

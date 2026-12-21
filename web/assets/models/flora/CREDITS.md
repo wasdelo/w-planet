@@ -81,3 +81,23 @@ All 4 prehistoric tree `.glb` models in `web/assets/models/flora/` were download
     - **Author**: DJMaesen (`@bumstrum`, https://sketchfab.com/bumstrum)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/cliff-082da1166a814c6e9c9e6c1b38159e4e
+
+17. **`rock_outcrop.glb`** — *Lone Rock*
+    - **Author**: jerryfisher (`@jerryfisher`, https://sketchfab.com/jerryfisher)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/lone-rock-1fabea51facd41ec8396e115b585a8ad
+
+18. **`desert_boulder.glb`** — *Eroded Desert Rock*
+    - **Author**: bilgehan.korkmaz (`@bilgehan.korkmaz`, https://sketchfab.com/bilgehan.korkmaz)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/eroded-desert-rock-b6f6b255971d4b91bb708e406671535a
+
+19. **`rock_spire.glb`** — *Rock - Basalt*
+    - **Author**: yonimantz (`@yonimantz09`, https://sketchfab.com/yonimantz09)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/rock-basalt-9c42ca8140994bfca5029cf61b431214
+
+20. **`scree_stones.glb`** — *Stone Pile01*
+    - **Author**: Fabi_G (`@plasmaernst`, https://sketchfab.com/plasmaernst)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/stone-pile01-2aaf12b5892e4f81afd3e1dd4c5c197b
