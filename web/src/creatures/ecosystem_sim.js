@@ -1,5 +1,12 @@
 import * as THREE from "three";
-import { PLANET_RADIUS, TERRAIN_AMP, sampleTerrainGradient, sampleTerrainHeight } from "../planet.js";
+import {
+  CRATER_CENTER,
+  PLANET_RADIUS,
+  TERRAIN_AMP,
+  sampleCraterNormalizedDist,
+  sampleTerrainGradient,
+  sampleTerrainHeight,
+} from "../planet.js";
 import { CreatureActor } from "./creature_actor.js";
 
 function buildCandidateSphereDirections(count = 420) {
@@ -76,15 +83,24 @@ export class EcosystemSimulator {
     const matches = [];
     for (const d of SPHERE_CANDIDATES) {
       const h = sampleTerrainHeight(d);
-      if (h >= wantMin && h <= wantMax) matches.push(d);
+      if (h >= wantMin && h <= wantMax) {
+        if (realm !== "land" || sampleCraterNormalizedDist(d) >= 1.25) {
+          matches.push(d);
+        }
+      }
     }
     let pool = matches.length > 0 ? matches : SPHERE_CANDIDATES;
     if (realm === "land") {
       const obstacles = this.planet?.solidObstacles || [];
       if (obstacles.length > 0) {
-        const clearPool = pool.filter((d) =>
+        let clearPool = pool.filter((d) =>
           obstacles.every((obs) => d.distanceTo(obs.dir) * PLANET_RADIUS >= obs.radius + 1.5)
         );
+        if (clearPool.length === 0) {
+          clearPool = pool.filter((d) =>
+            obstacles.every((obs) => d.distanceTo(obs.dir) * PLANET_RADIUS >= obs.radius + 1.25)
+          );
+        }
         if (clearPool.length > 0) pool = clearPool;
       }
     }
@@ -300,14 +316,14 @@ export class EcosystemSimulator {
             if (tA.lengthSq() > 1e-6) {
               const candA = sa.unitDir.clone().addScaledVector(tA.normalize(), corrA).normalize();
               const minLandA = this._minLandHeight(a.data);
-              if (a.data.realm !== "land" || sampleTerrainHeight(candA) > minLandA) {
+              if (a.data.realm !== "land" || (sampleTerrainHeight(candA) > minLandA && sampleCraterNormalizedDist(candA) >= 1.12)) {
                 sa.unitDir.copy(candA);
               }
             }
             if (tB.lengthSq() > 1e-6) {
               const candB = sb.unitDir.clone().addScaledVector(tB.normalize(), corrB).normalize();
               const minLandB = this._minLandHeight(b.data);
-              if (b.data.realm !== "land" || sampleTerrainHeight(candB) > minLandB) {
+              if (b.data.realm !== "land" || (sampleTerrainHeight(candB) > minLandB && sampleCraterNormalizedDist(candB) >= 1.12)) {
                 sb.unitDir.copy(candB);
               }
             }
@@ -404,6 +420,16 @@ export class EcosystemSimulator {
             force.addScaledVector(grad, 12.0);
           }
         }
+        // Keep all land dinosaurs outside Island C's greenish crater lake
+        const craterU = sampleCraterNormalizedDist(st.unitDir);
+        const craterUAhead = sampleCraterNormalizedDist(lookAhead);
+        if (craterU < 1.32 || craterUAhead < 1.24) {
+          const awayCrater = st.unitDir.clone().sub(CRATER_CENTER);
+          awayCrater.addScaledVector(st.unitDir, -awayCrater.dot(st.unitDir));
+          if (awayCrater.lengthSq() > 1e-6) {
+            force.addScaledVector(awayCrater.normalize(), 16.0);
+          }
+        }
         // Soft repulsion from solid terrestrial/coastal props (trees, palms, rocks, driftwood)
         for (const obs of obstacles) {
           const minClearance = obs.radius + dinoR;
@@ -443,7 +469,10 @@ export class EcosystemSimulator {
       const minLandH = this._minLandHeight(actor.data);
       const safeToAdvance =
         actor.data.realm === "sky" ||
-        (actor.data.realm === "land" && nextH > minLandH && (actor.data.species !== "spinosaurus" || nextH <= 0.28)) ||
+        (actor.data.realm === "land" &&
+          nextH > minLandH &&
+          sampleCraterNormalizedDist(nextUnit) >= 1.12 &&
+          (actor.data.species !== "spinosaurus" || nextH <= 0.28)) ||
         (actor.data.realm === "ocean" && nextH < -0.06);
 
       if (safeToAdvance) {
@@ -471,7 +500,7 @@ export class EcosystemSimulator {
             away.normalize();
             const pushAng = (minClearance - worldDist + 0.05) / Math.max(1, st.radius);
             const pushed = st.unitDir.clone().addScaledVector(away, pushAng).normalize();
-            if (sampleTerrainHeight(pushed) > minLandH) {
+            if (sampleTerrainHeight(pushed) > minLandH && sampleCraterNormalizedDist(pushed) >= 1.12) {
               st.unitDir.copy(pushed);
             }
             // Deflect forwardDir tangentially around the obstacle

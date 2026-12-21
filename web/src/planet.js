@@ -3,6 +3,7 @@ import { generateRandomCloudSpots, loadAndPopulate3DClouds } from "./cloud_loade
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
 import {
   createAtmosphereMaterial,
+  createCraterLakeMaterial,
   createGalacticNebulaMaterial,
   createGalacticStarMaterial,
   createOceanMaterial,
@@ -20,6 +21,32 @@ export const CONTINENT_A_CENTER = new THREE.Vector3(-0.34, 0.44, 0.83).normalize
 export const CONTINENT_B_CENTER = new THREE.Vector3(0.26, -0.34, 0.90).normalize();
 export const STRAIT_MIDPOINT = new THREE.Vector3(-0.04, 0.03, 0.998).normalize();
 export const ISLAND_C_CENTER = new THREE.Vector3(-0.10, -0.08, -0.99).normalize();
+
+// Natural circular volcanic/impact crater (~10% of Island C) filled with greenish water
+export const CRATER_CENTER = new THREE.Vector3(-0.145, -0.01, -0.989).normalize();
+export const CRATER_RADIUS_RAD = 0.212;
+export const CRATER_WATER_H = 0.44;
+const CRATER_T1 = new THREE.Vector3().crossVectors(UP_Y, CRATER_CENTER).normalize();
+const CRATER_T2 = new THREE.Vector3().crossVectors(CRATER_CENTER, CRATER_T1).normalize();
+
+function _craterNormalizedDistXYZ(x, y, z) {
+  const dot = Math.max(-1.0, Math.min(1.0, x * CRATER_CENTER.x + y * CRATER_CENTER.y + z * CRATER_CENTER.z));
+  const ang = Math.acos(dot);
+  if (ang > CRATER_RADIUS_RAD * 2.2) return 3.0;
+  const p1 = x * CRATER_T1.x + y * CRATER_T1.y + z * CRATER_T1.z;
+  const p2 = x * CRATER_T2.x + y * CRATER_T2.y + z * CRATER_T2.z;
+  const theta = Math.atan2(p2, p1);
+  const rJitter =
+    1.0 +
+    0.11 * Math.sin(theta * 2.0 + 0.7) +
+    0.08 * Math.cos(theta * 3.0 - 1.1) +
+    0.05 * Math.sin(theta * 5.0 + 2.3);
+  return ang / (CRATER_RADIUS_RAD * rJitter);
+}
+
+export function sampleCraterNormalizedDist(unitDir) {
+  return _craterNormalizedDistXYZ(unitDir.x, unitDir.y, unitDir.z);
+}
 
 const STRAIT_P1 = new THREE.Vector3(-0.21, 0.19, 0.96).normalize();
 const STRAIT_P2 = new THREE.Vector3(0.14, -0.14, 0.98).normalize();
@@ -163,7 +190,21 @@ function _sampleTerrainHeightXYZ(x, y, z) {
   const hLand = -0.18 + beachScale * 0.04 + gentleSlope + hillBoost + (ridge + n3) * ridgeWeight;
 
   const shoreBlend = THREE.MathUtils.smoothstep(landMask, shoreStart - 0.03, shoreStart + 0.03);
-  const h = hSea * (1.0 - shoreBlend) + hLand * shoreBlend;
+  let h = hSea * (1.0 - shoreBlend) + hLand * shoreBlend;
+
+  const craterU = _craterNormalizedDistXYZ(x, y, z);
+  if (craterU < 1.65) {
+    const bowlMask = 1.0 - THREE.MathUtils.smoothstep(craterU, 0.92, 1.15);
+    const floorH = 0.22 + 0.34 * Math.pow(THREE.MathUtils.clamp(craterU / 0.98, 0.0, 1.0), 1.9) + n3 * 0.6;
+    const rimEnv = Math.exp(-Math.pow((craterU - 1.12) / 0.18, 2.0));
+    const rimBump = rimEnv * (0.20 + 0.05 * Math.sin(x * 18.0 + y * 15.0));
+    const rimFloor = 0.56 + 0.05 * Math.sin(x * 16.0 - z * 14.0);
+    h = h * (1.0 - bowlMask) + floorH * bowlMask + rimBump * (1.0 - bowlMask * 0.45);
+    if (craterU >= 0.92 && craterU <= 1.38) {
+      const holdMask = 1.0 - THREE.MathUtils.smoothstep(Math.abs(craterU - 1.10), 0.08, 0.28);
+      h = Math.max(h, rimFloor * holdMask + h * (1.0 - holdMask));
+    }
+  }
   return THREE.MathUtils.clamp(h, -1.0, 1.0);
 }
 
@@ -198,7 +239,8 @@ export function sampleLushBiomeWeight(unitDir) {
   const beachTop = 0.07 + beachScale * 0.13;
   const coastGate = THREE.MathUtils.smoothstep(h, beachTop * 0.65, beachTop + 0.08);
   const raw = macro * (0.65 + 0.35 * elevGate) * coastGate;
-  return THREE.MathUtils.smoothstep(raw, 0.26, 0.54);
+  const craterWallFade = THREE.MathUtils.smoothstep(_craterNormalizedDistXYZ(x, y, z), 0.98, 1.24);
+  return THREE.MathUtils.smoothstep(raw, 0.26, 0.54) * craterWallFade;
 }
 
 export function classifyBiome(unitDir) {
@@ -297,6 +339,7 @@ function _buildMiniatureFloraGroup() {
   const totalCandidates = 10000;
   for (let i = 0; i < totalCandidates; i++) {
     const dir = _randomSphereDir(i + 1);
+    if (sampleCraterNormalizedDist(dir) < 1.08) continue;
     const h = sampleTerrainHeight(dir);
     const beachW = sampleBeachWeight(dir);
     if (h > -0.02 && h < 0.68) {
@@ -854,6 +897,65 @@ export function createPrimordialPlanet(planktonList = []) {
   oceanMesh.name = "spore-ocean";
   group.add(oceanMesh);
 
+  // 2b. Elevated greenish crater lake inside Island C's natural crater
+  const lakeRadialSegs = 24;
+  const lakeAngSegs = 48;
+  const lakeVertCount = (lakeRadialSegs + 1) * (lakeAngSegs + 1);
+  const lakePos = new Float32Array(lakeVertCount * 3);
+  const lakeNorm = new Float32Array(lakeVertCount * 3);
+  const lakeDepths = new Float32Array(lakeVertCount);
+  const lakeIndices = [];
+  const lakeR = PLANET_RADIUS + CRATER_WATER_H * TERRAIN_AMP;
+  const lakeMaxAng = CRATER_RADIUS_RAD * 1.24;
+  const tmpDir = new THREE.Vector3();
+  let lp = 0;
+  for (let r = 0; r <= lakeRadialSegs; r++) {
+    const ang = (r / lakeRadialSegs) * lakeMaxAng;
+    const sinA = Math.sin(ang);
+    const cosA = Math.cos(ang);
+    for (let a = 0; a <= lakeAngSegs; a++) {
+      const th = (a / lakeAngSegs) * Math.PI * 2.0;
+      const cosT = Math.cos(th);
+      const sinT = Math.sin(th);
+      tmpDir
+        .set(
+          CRATER_CENTER.x * cosA + (CRATER_T1.x * cosT + CRATER_T2.x * sinT) * sinA,
+          CRATER_CENTER.y * cosA + (CRATER_T1.y * cosT + CRATER_T2.y * sinT) * sinA,
+          CRATER_CENTER.z * cosA + (CRATER_T1.z * cosT + CRATER_T2.z * sinT) * sinA
+        )
+        .normalize();
+      const idx3 = lp * 3;
+      lakePos[idx3] = tmpDir.x * lakeR;
+      lakePos[idx3 + 1] = tmpDir.y * lakeR;
+      lakePos[idx3 + 2] = tmpDir.z * lakeR;
+      lakeNorm[idx3] = tmpDir.x;
+      lakeNorm[idx3 + 1] = tmpDir.y;
+      lakeNorm[idx3 + 2] = tmpDir.z;
+      const craterU = sampleCraterNormalizedDist(tmpDir);
+      lakeDepths[lp] =
+        craterU > 1.02 ? 0.0 : THREE.MathUtils.clamp((CRATER_WATER_H - sampleTerrainHeight(tmpDir)) / 0.24, 0.0, 1.0);
+      lp++;
+    }
+  }
+  for (let r = 0; r < lakeRadialSegs; r++) {
+    for (let a = 0; a < lakeAngSegs; a++) {
+      const i0 = r * (lakeAngSegs + 1) + a;
+      const i1 = i0 + 1;
+      const i2 = i0 + (lakeAngSegs + 1);
+      const i3 = i2 + 1;
+      lakeIndices.push(i0, i2, i1, i1, i2, i3);
+    }
+  }
+  const craterLakeGeo = new THREE.BufferGeometry();
+  craterLakeGeo.setAttribute("position", new THREE.BufferAttribute(lakePos, 3));
+  craterLakeGeo.setAttribute("normal", new THREE.BufferAttribute(lakeNorm, 3));
+  craterLakeGeo.setAttribute("aLakeDepth", new THREE.BufferAttribute(lakeDepths, 1));
+  craterLakeGeo.setIndex(lakeIndices);
+  const craterLakeMat = createCraterLakeMaterial();
+  const craterLakeMesh = new THREE.Mesh(craterLakeGeo, craterLakeMat);
+  craterLakeMesh.name = "spore-crater-lake";
+  group.add(craterLakeMesh);
+
   // 3. Delicate semi-transparent atmosphere enclosing all 3D clouds and flying dinosaurs (no glowing white halo)
   const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 11.2, 64, 48);
   const atmoMat = createAtmosphereMaterial();
@@ -940,6 +1042,7 @@ export function createPrimordialPlanet(planktonList = []) {
     group,
     terrainMesh,
     oceanMesh,
+    craterLakeMesh,
     atmosphereMesh,
     floraGroup: flora.floraGroup,
     solidObstacles: flora.solidObstacles,
@@ -951,6 +1054,7 @@ export function createPrimordialPlanet(planktonList = []) {
     rebuildPlankton,
     update(time, swimmers = []) {
       if (oceanMat.uniforms?.uTime) oceanMat.uniforms.uTime.value = time;
+      if (craterLakeMat.uniforms?.uTime) craterLakeMat.uniforms.uTime.value = time;
       if (oceanMat.uniforms?.uSwimmerPos && oceanMat.uniforms?.uSwimmerFwd) {
         const posArr = oceanMat.uniforms.uSwimmerPos.value;
         const fwdArr = oceanMat.uniforms.uSwimmerFwd.value;
@@ -994,6 +1098,8 @@ export function createPrimordialPlanet(planktonList = []) {
       if (galaxyTex) galaxyTex.dispose();
       oceanGeo.dispose();
       oceanMat.dispose();
+      craterLakeGeo.dispose();
+      craterLakeMat.dispose();
       atmoGeo.dispose();
       atmoMat.dispose();
       floraLoaderHandle.dispose();

@@ -50,8 +50,18 @@ test("elden materials export valid uniforms and glsl", async () => {
   const filMat = mats.createDorsalFilamentsMaterial(sampleBertin);
   const starMat = mats.createCoreStarMaterial("#ffd780");
   const oceanMat = mats.createOceanMaterial();
+  const lakeMat = mats.createCraterLakeMaterial();
   const atmoMat = mats.createAtmosphereMaterial();
-  assert.ok(filMat.isShaderMaterial && starMat.isShaderMaterial && oceanMat.isShaderMaterial && atmoMat.isShaderMaterial);
+  assert.ok(
+    filMat.isShaderMaterial &&
+      starMat.isShaderMaterial &&
+      oceanMat.isShaderMaterial &&
+      lakeMat.isShaderMaterial &&
+      atmoMat.isShaderMaterial
+  );
+  assert.match(lakeMat.vertexShader, /aLakeDepth/);
+  assert.match(lakeMat.fragmentShader, /vLakeDepth/);
+  assert.ok("uTime" in lakeMat.uniforms && "uSunDir" in lakeMat.uniforms);
   assert.match(oceanMat.vertexShader, /uTime/);
   assert.match(oceanMat.vertexShader, /vWaveHeight/);
   assert.match(oceanMat.vertexShader, /vWakeHeight/);

@@ -577,6 +577,97 @@ export function createOceanMaterial() {
   });
 }
 
+export function createCraterLakeMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      attribute float aLakeDepth;
+      varying float vLakeDepth;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying vec3 vLocalPos;
+      void main() {
+        vLakeDepth = aLakeDepth;
+        vec3 dir = normalize(position);
+        float edgeDamp = smoothstep(0.0, 0.14, aLakeDepth);
+        float ripple =
+          (sin(dot(dir, vec3(0.6, 0.5, 0.6)) * 55.0 + uTime * 1.4) * 0.008 +
+            cos(dot(dir, vec3(-0.7, 0.4, 0.5)) * 78.0 - uTime * 1.8) * 0.005) *
+          edgeDamp;
+        vec3 displaced = position + normal * ripple;
+        vLocalPos = displaced;
+        vec4 wp = modelMatrix * vec4(displaced, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying float vLakeDepth;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying vec3 vLocalPos;
+
+      ${NOISE_GLSL}
+
+      float lakeWaveField(vec3 p, float t) {
+        float w1 = fbm3D(p * 0.55 + vec3(t * 0.04, -t * 0.03, t * 0.035));
+        float w2 = fbm3D(p * 1.35 + vec3(-t * 0.06, t * 0.045, -t * 0.05));
+        return w1 * 0.62 + w2 * 0.38;
+      }
+
+      void main() {
+        if (vLakeDepth <= 0.002) discard;
+        vec3 nWorld = normalize(vNormalWorld);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        vec3 sunDir = normalize(uSunDir);
+
+        float eps = 0.14;
+        float ripples = lakeWaveField(vLocalPos, uTime);
+        float rx = lakeWaveField(vLocalPos + vec3(eps, 0.0, 0.0), uTime) - ripples;
+        float ry = lakeWaveField(vLocalPos + vec3(0.0, eps, 0.0), uTime) - ripples;
+        float rz = lakeWaveField(vLocalPos + vec3(0.0, 0.0, eps), uTime) - ripples;
+        vec3 grad = vec3(rx, ry, rz) / eps;
+        grad -= nWorld * dot(grad, nWorld);
+        vec3 waveNormal = normalize(nWorld - grad * 0.28);
+
+        float fresnel = pow(1.0 - max(0.0, dot(waveNormal, viewDir)), 2.5);
+        float sunLight = smoothstep(-0.35, 0.75, dot(waveNormal, sunDir));
+        vec3 halfVec = normalize(sunDir + viewDir);
+        float spec = pow(max(0.0, dot(waveNormal, halfVec)), 36.0) * 0.26 * sunLight;
+
+        float shallow = 1.0 - smoothstep(0.05, 0.60, vLakeDepth);
+        vec3 deepGreen = vec3(0.03, 0.16, 0.07);
+        vec3 midJade = vec3(0.08, 0.30, 0.13);
+        vec3 shallowAlgae = vec3(0.18, 0.40, 0.16);
+        vec3 skySheen = vec3(0.10, 0.28, 0.16);
+
+        vec3 baseGreen = mix(mix(deepGreen, midJade, 0.35 + 0.65 * sunLight), shallowAlgae, shallow * 0.72);
+        vec3 col = mix(baseGreen, skySheen, fresnel * 0.34 + smoothstep(0.45, 0.80, ripples) * 0.16);
+        col *= (0.68 + 0.38 * sunLight);
+        col += vec3(0.70, 0.92, 0.72) * spec;
+
+        float edgeScum = smoothstep(0.16, 0.01, vLakeDepth) * smoothstep(0.42, 0.76, ripples) * 0.28;
+        col = mix(col, vec3(0.24, 0.44, 0.18), edgeScum);
+
+        float edgeFade = smoothstep(0.0, 0.06, vLakeDepth);
+        float depthAlpha = mix(0.94, 0.58, shallow);
+        float alpha = clamp((depthAlpha + fresnel * 0.08) * edgeFade, 0.0, 0.96);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
 export function createAtmosphereMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,

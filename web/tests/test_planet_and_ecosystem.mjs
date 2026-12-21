@@ -620,3 +620,70 @@ test("land and ocean dinosaurs periodically pause with restBlend while sky creat
   sim.dispose();
   planet.dispose();
 });
+
+test("Island C has a natural ~10% crater lake with greenish water where no dinosaur can swim", async () => {
+  const {
+    CRATER_CENTER,
+    CRATER_WATER_H,
+    createPrimordialPlanet,
+    sampleCraterNormalizedDist,
+    sampleTerrainHeight,
+  } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+
+  const planet = createPrimordialPlanet([]);
+  assert.ok(planet.craterLakeMesh, "Expected craterLakeMesh on planet");
+
+  // Verify crater basin depth, raised rim, and ~10% Island C area ratio
+  const hCenter = sampleTerrainHeight(CRATER_CENTER);
+  assert.ok(hCenter < CRATER_WATER_H && hCenter > 0.15, `Expected crater floor below water (${CRATER_WATER_H}) & above ocean, got ${hCenter}`);
+
+  const rimDir = CRATER_CENTER.clone().add(new THREE.Vector3(0.24, 0, 0)).normalize();
+  assert.ok(sampleTerrainHeight(rimDir) > CRATER_WATER_H, "Expected raised crater rim above crater water level");
+
+  let islandC = 0;
+  let craterArea = 0;
+  const N = 12000;
+  for (let i = 0; i < N; i++) {
+    const y = 1 - ((i + 0.5) / N) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = i * 2.39996323;
+    const d = new THREE.Vector3(Math.cos(phi) * r, y, Math.sin(phi) * r);
+    if (d.z < -0.2 && sampleTerrainHeight(d) > 0.02) {
+      islandC++;
+      if (sampleCraterNormalizedDist(d) < 1.0) craterArea++;
+    }
+  }
+  const areaRatio = craterArea / Math.max(1, islandC);
+  assert.ok(areaRatio >= 0.075 && areaRatio <= 0.135, `Expected crater area ~10% of Island C, got ${(areaRatio * 100).toFixed(1)}%`);
+
+  // Verify no land or ocean dinosaur can enter the crater lake even when steered toward it
+  const sim = new EcosystemSimulator(planet);
+  sim.syncPayload({
+    creatures: [
+      makeCreature("c-land", "land", "trex", true),
+      makeCreature("c-ocean", "ocean", "mosasaurus", true),
+    ],
+    inter_creature_bridges: [],
+    pair_affinities: [],
+  });
+  const lSt = sim.getState("c-land");
+  const edgeDir = CRATER_CENTER.clone().add(new THREE.Vector3(0.32, 0.08, 0)).normalize();
+  lSt.unitDir.copy(edgeDir);
+  lSt.forwardDir.copy(CRATER_CENTER).sub(edgeDir).normalize();
+
+  for (let step = 0; step < 120; step++) {
+    sim.step(0.05, step * 0.05);
+    assert.ok(
+      sampleCraterNormalizedDist(sim.getState("c-land").unitDir) >= 1.08,
+      `Land dinosaur entered crater lake at step ${step}`
+    );
+    assert.ok(
+      sampleCraterNormalizedDist(sim.getState("c-ocean").unitDir) >= 1.08,
+      `Ocean dinosaur entered crater lake at step ${step}`
+    );
+  }
+
+  sim.dispose();
+  planet.dispose();
+});
