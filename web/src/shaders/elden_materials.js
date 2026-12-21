@@ -402,10 +402,19 @@ export function createOceanMaterial() {
       void main() {
         vDepth = aDepth;
         vec3 dir = normalize(position);
-        float w1 = sin(dot(dir, vec3(0.76, 0.38, 0.52)) * 18.0 + uTime * 1.15) * 0.055;
-        float w2 = sin(dot(dir, vec3(-0.48, 0.72, 0.50)) * 31.0 - uTime * 1.55) * 0.038;
-        float w3 = sin(dot(dir, vec3(0.32, -0.64, 0.70)) * 48.0 + uTime * 2.05) * 0.024;
-        float w4 = sin(dot(dir, vec3(-0.82, -0.24, 0.52)) * 68.0 - uTime * 2.45) * 0.014;
+        vec3 wDir = normalize(
+          dir +
+            0.09 *
+              vec3(
+                sin(dir.y * 5.2 + dir.z * 4.7 + uTime * 0.14),
+                sin(dir.z * 5.4 - dir.x * 4.5 - uTime * 0.12),
+                cos(dir.x * 4.9 + dir.y * 5.1 + uTime * 0.15)
+              )
+        );
+        float w1 = sin(dot(wDir, vec3(0.76, 0.38, 0.52)) * 18.0 + uTime * 0.36) * 0.048;
+        float w2 = sin(dot(wDir, vec3(-0.48, 0.72, 0.50)) * 31.0 - uTime * 0.48) * 0.032;
+        float w3 = sin(dot(wDir, vec3(0.32, -0.64, 0.70)) * 48.0 + uTime * 0.64) * 0.020;
+        float w4 = sin(dot(wDir, vec3(-0.82, -0.24, 0.52)) * 68.0 - uTime * 0.82) * 0.012;
         float coastDamp = smoothstep(0.0, 0.10, aDepth);
 
         float wakeH = 0.0;
@@ -434,7 +443,7 @@ export function createOceanMaterial() {
           float dLat = max(0.0, abs(across) - hullW);
           float hullDist = length(vec2(dLong, dLat));
           float hullEnv = smoothstep(0.0, 0.10, hullDist) * exp(-hullDist * 2.15);
-          float bodyRipple = hullEnv * sin(hullDist * 10.5 - uTime * 5.6);
+          float bodyRipple = hullEnv * sin(hullDist * 10.5 - uTime * 3.0);
 
           // 2. Narrow trailing V-wake behind the rear torso
           float behind = -along - halfL * 0.40;
@@ -445,7 +454,7 @@ export function createOceanMaterial() {
 
           // 3. Fine tail-fin ripples along the narrow wake core
           float coreMask = exp(-(across * across) / (0.10 * sz * sz));
-          float tailRipple = sin(behind * 7.2 - uTime * 6.4) * 0.30 * coreMask * behindFade;
+          float tailRipple = sin(behind * 7.2 - uTime * 3.4) * 0.30 * coreMask * behindFade;
 
           wakeH += (bodyRipple * 0.036 + (armRidge * behindFade + tailRipple) * 0.028) * strength;
         }
@@ -477,10 +486,11 @@ export function createOceanMaterial() {
       ${NOISE_GLSL}
 
       float oceanWaveField(vec3 p, float t) {
-        float wBroad = fbm3D(p * 0.24 + vec3(t * 0.055, -t * 0.038, t * 0.048));
-        float wMed = fbm3D(p * 0.58 + vec3(-t * 0.085, t * 0.062, -t * 0.072));
-        float wFine = fbm3D(p * 1.30 + vec3(t * 0.115, t * 0.092, -t * 0.105));
-        return wBroad * 0.52 + wMed * 0.32 + wFine * 0.16;
+        float wBroad = fbm3D(p * 0.24 + vec3(t * 0.018, -t * 0.012, t * 0.016));
+        vec3 pWarp = p + vec3(wBroad - 0.5) * 1.4;
+        float wMed = fbm3D(pWarp * 0.58 + vec3(-t * 0.026, t * 0.020, -t * 0.022));
+        float wFine = fbm3D(pWarp * 1.30 + vec3(t * 0.038, t * 0.030, -t * 0.034));
+        return wBroad * 0.48 + wMed * 0.34 + wFine * 0.18;
       }
 
       void main() {
@@ -523,8 +533,8 @@ export function createOceanMaterial() {
           float dLat = max(0.0, abs(across) - hullW);
           float hullDist = length(vec2(dLong, dLat));
           float hullEnv = smoothstep(0.0, 0.10, hullDist) * exp(-hullDist * 2.15);
-          float bodyRing = hullEnv * (0.5 + 0.5 * sin(hullDist * 11.5 - uTime * 5.8));
-          float bodySlope = hullEnv * cos(hullDist * 11.5 - uTime * 5.8) * 0.18 * strength;
+          float bodyRing = hullEnv * (0.5 + 0.5 * sin(hullDist * 11.5 - uTime * 3.0));
+          float bodySlope = hullEnv * cos(hullDist * 11.5 - uTime * 3.0) * 0.18 * strength;
 
           float behind = -along - halfL * 0.40;
           float wakeWidth = 0.18 * sz + max(0.0, behind) * 0.11;
@@ -533,7 +543,7 @@ export function createOceanMaterial() {
           float behindFade = smoothstep(-0.15 * sz, 0.35 * sz, behind) * exp(-max(0.0, behind) * 0.55);
 
           float coreMask = exp(-(across * across) / (0.10 * sz * sz));
-          float tailChurn = (0.5 + 0.5 * sin(behind * 7.2 - uTime * 6.4)) * coreMask * behindFade;
+          float tailChurn = (0.5 + 0.5 * sin(behind * 7.2 - uTime * 3.4)) * coreMask * behindFade;
 
           float localFoam = (bodyRing * 0.58 + armMask * behindFade * 0.65 + tailChurn * 0.42) * strength;
           wakeFoam += localFoam * smoothstep(0.32, 0.72, ripples + 0.20);
@@ -555,9 +565,12 @@ export function createOceanMaterial() {
         vec3 abyssWater = vec3(0.004, 0.018, 0.072);
         vec3 sunlitDeep = vec3(0.012, 0.052, 0.165);
         vec3 shallowCoast = vec3(0.028, 0.105, 0.265);
-        vec3 skyRim = vec3(0.08, 0.22, 0.46);
+        vec3 skyRim = vec3(0.05, 0.16, 0.36);
 
-        float crestTint = smoothstep(0.02, 0.11, vWaveHeight) * 0.12 + smoothstep(0.54, 0.84, ripples) * 0.09 + clamp(vWakeHeight * 0.45, 0.0, 0.07);
+        float crestTint =
+          smoothstep(0.04, 0.13, vWaveHeight) * smoothstep(0.38, 0.78, ripples) * 0.045 +
+          smoothstep(0.56, 0.86, ripples) * 0.055 +
+          clamp(vWakeHeight * 0.35, 0.0, 0.05);
         vec3 baseBlue = mix(mix(abyssWater, sunlitDeep, 0.30 + 0.70 * sunLight), shallowCoast, shallowMask * 0.75);
         vec3 col = mix(baseBlue, skyRim, fresnel * 0.45 + crestTint);
         col *= (0.58 + 0.50 * sunLight);
