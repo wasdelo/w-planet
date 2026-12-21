@@ -870,3 +870,53 @@ test("coastal breaking waves cover 40% of coastline in random sections >= 6% eac
 
   planet.dispose();
 });
+
+test("open ocean waves spawn randomly in deep sea and thin out before reaching coast", async () => {
+  const { createPrimordialPlanet, sampleTerrainHeight } = await import("../src/planet.js");
+  const planet = createPrimordialPlanet([]);
+
+  const wavesMesh = planet.openOceanWavesMesh;
+  assert.ok(wavesMesh && wavesMesh.isInstancedMesh, "Expected openOceanWavesMesh to be an InstancedMesh");
+  const alphaAttr = wavesMesh.geometry.getAttribute("aWaveAlpha");
+  const thinAttr = wavesMesh.geometry.getAttribute("aWaveThin");
+  assert.ok(alphaAttr && thinAttr, "Expected aWaveAlpha and aWaveThin attributes on openOceanWavesMesh");
+
+  const mat = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const firstPosByIdx = new Map();
+  let movedCount = 0;
+  let maxActiveCount = 0;
+
+  for (const t of [0.0, 2.5, 5.0, 8.5, 12.0]) {
+    planet.update(t, []);
+    let activeCount = 0;
+    for (let i = 0; i < wavesMesh.count; i++) {
+      const alpha = alphaAttr.getX(i);
+      const thin = thinAttr.getX(i);
+      if (alpha > 0.01) {
+        if (alpha > 0.05) activeCount++;
+        assert.ok(thin > 0.0 && thin <= 1.0, `Wave ${i} at t=${t} has invalid thin=${thin}`);
+        wavesMesh.getMatrixAt(i, mat);
+        pos.setFromMatrixPosition(mat);
+        const dir = pos.clone().normalize();
+        const h = sampleTerrainHeight(dir);
+        assert.ok(
+          h <= -0.14,
+          `Open ocean wave ${i} at t=${t} got too close to coast: h=${h}`
+        );
+        const prev = firstPosByIdx.get(i);
+        if (!prev) {
+          firstPosByIdx.set(i, pos.clone());
+        } else if (prev.distanceTo(pos) > 0.02) {
+          movedCount++;
+        }
+      }
+    }
+    if (activeCount > maxActiveCount) maxActiveCount = activeCount;
+  }
+
+  assert.ok(maxActiveCount >= 4, `Expected at least 4 active open ocean waves, got ${maxActiveCount}`);
+  assert.ok(movedCount >= 3, `Expected open ocean waves to move over time, movedCount=${movedCount}`);
+
+  planet.dispose();
+});

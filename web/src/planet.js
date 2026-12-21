@@ -8,6 +8,7 @@ import {
   createGalacticNebulaMaterial,
   createGalacticStarMaterial,
   createOceanMaterial,
+  createOpenOceanWaveMaterial,
   createSporeCloudMaterial,
   createTriplanarPlanetMaterial,
 } from "./shaders/elden_materials.js";
@@ -1219,6 +1220,186 @@ export function createPrimordialPlanet(planktonList = []) {
   oceanMesh.name = "spore-ocean";
   group.add(oceanMesh);
 
+  // 2a. Small randomly spawning open-ocean wavelets that glide and thin out before reaching any coast
+  const OPEN_WAVE_COUNT = 28;
+  const openWaveGeo = new THREE.PlaneGeometry(1.0, 1.0, 10, 4);
+  openWaveGeo.rotateX(-Math.PI / 2);
+  const openWaveAlphas = new Float32Array(OPEN_WAVE_COUNT);
+  const openWaveThins = new Float32Array(OPEN_WAVE_COUNT);
+  const waveAlphaAttr = new THREE.InstancedBufferAttribute(openWaveAlphas, 1);
+  const waveThinAttr = new THREE.InstancedBufferAttribute(openWaveThins, 1);
+  openWaveGeo.setAttribute("aWaveAlpha", waveAlphaAttr);
+  openWaveGeo.setAttribute("aWaveThin", waveThinAttr);
+
+  const openWaveMat = createOpenOceanWaveMaterial();
+  const openOceanWavesMesh = new THREE.InstancedMesh(openWaveGeo, openWaveMat, OPEN_WAVE_COUNT);
+  openOceanWavesMesh.name = "spore-open-ocean-waves";
+  openOceanWavesMesh.renderOrder = 3;
+  openOceanWavesMesh.frustumCulled = false;
+  group.add(openOceanWavesMesh);
+
+  const openWaveBaseSeed = Math.floor(Math.random() * 1e9);
+  const openWaveSlots = Array.from({ length: OPEN_WAVE_COUNT }, (_, i) => {
+    const r0 = _mulberry32(openWaveBaseSeed + i * 977 + 13);
+    const period = 6.5 + r0() * 6.0;
+    return {
+      period,
+      offset: r0() * period,
+      activeDur: 4.2 + r0() * 2.8,
+      cycleIdx: -1,
+      dir0: new THREE.Vector3(0, 1, 0),
+      fwd0: new THREE.Vector3(1, 0, 0),
+      angSpeed: 0.015,
+      maxLength: 1.2,
+      maxDepth: 0.42,
+    };
+  });
+
+  const _wDummy = new THREE.Object3D();
+  const _wBasis = new THREE.Matrix4();
+  const _wCurDir = new THREE.Vector3();
+  const _wCurFwd = new THREE.Vector3();
+  const _wRight = new THREE.Vector3();
+  const _wT1 = new THREE.Vector3();
+  const _wT2 = new THREE.Vector3();
+  const _wAhead = new THREE.Vector3();
+
+  function _initOpenWaveSlot(slot, i, cycleIdx) {
+    slot.cycleIdx = cycleIdx;
+    const rand = _mulberry32(openWaveBaseSeed + i * 1931 + cycleIdx * 7919 + 31);
+    slot.angSpeed = 0.015 + rand() * 0.008;
+    slot.maxLength = 0.95 + rand() * 0.90;
+    slot.maxDepth = 0.32 + rand() * 0.24;
+
+    // Pick a deep open-sea spawn point
+    let found = false;
+    for (let attempt = 0; attempt < 36; attempt++) {
+      const z = rand() * 2.0 - 1.0;
+      const phi = rand() * Math.PI * 2.0;
+      const rProj = Math.sqrt(Math.max(0.0, 1.0 - z * z));
+      _wCurDir.set(Math.cos(phi) * rProj, z, Math.sin(phi) * rProj).normalize();
+      if (_sampleTerrainHeightXYZ(_wCurDir.x, _wCurDir.y, _wCurDir.z) < -0.24) {
+        slot.dir0.copy(_wCurDir);
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      slot.dir0.set(0.75, 0.35, -0.55).normalize();
+    }
+
+    // Pick a random tangent heading that stays in open sea
+    const ref = Math.abs(slot.dir0.y) < 0.9 ? UP_Y : new THREE.Vector3(1, 0, 0);
+    _wT1.crossVectors(ref, slot.dir0).normalize();
+    _wT2.crossVectors(slot.dir0, _wT1).normalize();
+    let bestHeading = rand() * Math.PI * 2.0;
+    let bestAheadH = 1.0;
+    for (let a = 0; a < 8; a++) {
+      const ang = rand() * Math.PI * 2.0;
+      _wCurFwd
+        .copy(_wT1)
+        .multiplyScalar(Math.cos(ang))
+        .addScaledVector(_wT2, Math.sin(ang))
+        .normalize();
+      const lookAng = slot.angSpeed * slot.activeDur * 0.8;
+      _wAhead
+        .copy(slot.dir0)
+        .multiplyScalar(Math.cos(lookAng))
+        .addScaledVector(_wCurFwd, Math.sin(lookAng))
+        .normalize();
+      const hAhead = _sampleTerrainHeightXYZ(_wAhead.x, _wAhead.y, _wAhead.z);
+      if (hAhead < -0.18) {
+        bestHeading = ang;
+        break;
+      }
+      if (hAhead < bestAheadH) {
+        bestAheadH = hAhead;
+        bestHeading = ang;
+      }
+    }
+    slot.fwd0
+      .copy(_wT1)
+      .multiplyScalar(Math.cos(bestHeading))
+      .addScaledVector(_wT2, Math.sin(bestHeading))
+      .normalize();
+  }
+
+  function _updateOpenOceanWaves(time) {
+    for (let i = 0; i < OPEN_WAVE_COUNT; i++) {
+      const slot = openWaveSlots[i];
+      const tCycle = time + slot.offset;
+      const cycleIdx = Math.floor(tCycle / slot.period);
+      const localT = tCycle - cycleIdx * slot.period;
+
+      if (slot.cycleIdx !== cycleIdx) {
+        _initOpenWaveSlot(slot, i, cycleIdx);
+      }
+
+      if (localT >= slot.activeDur) {
+        _wDummy.position.set(0, 0, 0);
+        _wDummy.scale.setScalar(0);
+        _wDummy.updateMatrix();
+        openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
+        openWaveAlphas[i] = 0.0;
+        openWaveThins[i] = 0.0;
+        continue;
+      }
+
+      const travelAng = slot.angSpeed * localT;
+      const cosA = Math.cos(travelAng);
+      const sinA = Math.sin(travelAng);
+      _wCurDir.copy(slot.dir0).multiplyScalar(cosA).addScaledVector(slot.fwd0, sinA).normalize();
+      _wCurFwd.copy(slot.fwd0).multiplyScalar(cosA).addScaledVector(slot.dir0, -sinA).normalize();
+
+      const h = _sampleTerrainHeightXYZ(_wCurDir.x, _wCurDir.y, _wCurDir.z);
+      const coastClear = THREE.MathUtils.smoothstep(-h, 0.14, 0.30);
+      if (coastClear <= 0.005) {
+        _wDummy.position.set(0, 0, 0);
+        _wDummy.scale.setScalar(0);
+        _wDummy.updateMatrix();
+        openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
+        openWaveAlphas[i] = 0.0;
+        openWaveThins[i] = 0.0;
+        continue;
+      }
+
+      const p = localT / slot.activeDur;
+      const fadeIn = THREE.MathUtils.smoothstep(p, 0.0, 0.22);
+      const fadeOut = 1.0 - THREE.MathUtils.smoothstep(p, 0.48, 1.0);
+      const alpha = fadeIn * fadeOut * coastClear;
+
+      if (alpha <= 0.005) {
+        _wDummy.position.set(0, 0, 0);
+        _wDummy.scale.setScalar(0);
+        _wDummy.updateMatrix();
+        openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
+        openWaveAlphas[i] = 0.0;
+        openWaveThins[i] = 0.0;
+        continue;
+      }
+
+      const thin = Math.max(0.10, (0.25 + 0.75 * fadeOut) * (0.20 + 0.80 * coastClear));
+      const curLen = slot.maxLength * (0.45 + 0.55 * fadeIn * (0.35 + 0.65 * fadeOut) * (0.4 + 0.6 * coastClear));
+      const curDepth = slot.maxDepth * thin;
+
+      _wRight.crossVectors(_wCurDir, _wCurFwd).normalize();
+      _wCurFwd.crossVectors(_wRight, _wCurDir).normalize();
+      _wBasis.makeBasis(_wRight, _wCurDir, _wCurFwd);
+
+      _wDummy.quaternion.setFromRotationMatrix(_wBasis);
+      _wDummy.position.copy(_wCurDir).multiplyScalar(PLANET_RADIUS + 0.085);
+      _wDummy.scale.set(curLen, 1.0, curDepth);
+      _wDummy.updateMatrix();
+      openOceanWavesMesh.setMatrixAt(i, _wDummy.matrix);
+      openWaveAlphas[i] = alpha;
+      openWaveThins[i] = thin;
+    }
+    openOceanWavesMesh.instanceMatrix.needsUpdate = true;
+    waveAlphaAttr.needsUpdate = true;
+    waveThinAttr.needsUpdate = true;
+  }
+  _updateOpenOceanWaves(0);
+
   // 2b. Elevated greenish crater lake inside Island C's natural crater
   const lakeRadialSegs = 24;
   const lakeAngSegs = 48;
@@ -1464,6 +1645,7 @@ export function createPrimordialPlanet(planktonList = []) {
     group,
     terrainMesh,
     oceanMesh,
+    openOceanWavesMesh,
     coastalSurf: {
       totalCoastLen: coastalSurf.totalCoastLen,
       activeFraction: coastalSurf.activeFraction,
@@ -1484,6 +1666,8 @@ export function createPrimordialPlanet(planktonList = []) {
     rebuildPlankton,
     update(time, swimmers = []) {
       if (oceanMat.uniforms?.uTime) oceanMat.uniforms.uTime.value = time;
+      if (openWaveMat.uniforms?.uTime) openWaveMat.uniforms.uTime.value = time;
+      _updateOpenOceanWaves(time);
       if (craterLakeMat.uniforms?.uTime) craterLakeMat.uniforms.uTime.value = time;
       if (oceanMat.uniforms?.uSwimmerPos && oceanMat.uniforms?.uSwimmerFwd) {
         const posArr = oceanMat.uniforms.uSwimmerPos.value;
@@ -1533,6 +1717,9 @@ export function createPrimordialPlanet(planktonList = []) {
       if (galaxyTex) galaxyTex.dispose();
       oceanGeo.dispose();
       oceanMat.dispose();
+      openWaveGeo.dispose();
+      openWaveMat.dispose();
+      openOceanWavesMesh.dispose();
       craterLakeGeo.dispose();
       craterLakeMat.dispose();
       bubbleGeo.dispose();
