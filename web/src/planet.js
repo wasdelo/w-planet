@@ -1039,6 +1039,7 @@ export function createPrimordialPlanet(planktonList = []) {
     atmosphereMesh,
     floraGroup: flora.floraGroup,
     microbeGroup,
+    craterWorldCenter: CRATER_CENTER.clone().multiplyScalar(PLANET_RADIUS + CRATER_WATER_H * TERRAIN_AMP),
     solidObstacles: flora.solidObstacles,
     cloudGroup: clouds.cloudGroup,
     galaxyGroup: galaxy.galaxyGroup,
@@ -1071,6 +1072,21 @@ export function createPrimordialPlanet(planktonList = []) {
       clouds.cloudGroup.rotation.x = Math.sin(time * 0.05) * 0.025;
 
       soupCtrl.update(time, planktonMesh);
+      if (craterLakeMat.uniforms?.uMicrobePos && craterLakeMat.uniforms?.uMicrobeFwd) {
+        const mPosArr = craterLakeMat.uniforms.uMicrobePos.value;
+        const mFwdArr = craterLakeMat.uniforms.uMicrobeFwd.value;
+        const mSwimmers = soupCtrl.getSwimmers();
+        const mn = Math.min(mPosArr.length, mSwimmers.length);
+        for (let i = 0; i < mPosArr.length; i++) {
+          if (i < mn) {
+            const s = mSwimmers[i];
+            mPosArr[i].set(s.dir.x, s.dir.y, s.dir.z, s.intensity ?? 1.0);
+            mFwdArr[i].set(s.forward.x, s.forward.y, s.forward.z, s.scale ?? 0.28);
+          } else {
+            mPosArr[i].set(0, 1, 0, 0);
+          }
+        }
+      }
     },
     dispose() {
       terrainGeo.dispose();

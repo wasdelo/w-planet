@@ -182,13 +182,13 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         THREE.MathUtils.clamp(hsl.l + lJitter, 0.40, 0.78)
       );
 
-      // Pick initial position strictly inside the crater lake (u < 0.78)
+      // Pick initial position well inside the crater lake (u < 0.56) away from edges
       let dir = center.clone();
       for (let attempt = 0; attempt < 16; attempt++) {
         const ang = _hashStr(id, 71 + attempt * 7) * Math.PI * 2.0;
-        const rad = Math.sqrt(_hashStr(id, 89 + attempt * 11)) * radiusRad * 0.70;
+        const rad = Math.sqrt(_hashStr(id, 89 + attempt * 11)) * radiusRad * 0.50;
         const cand = _tangentToSphere(Math.cos(ang) * rad, Math.sin(ang) * rad);
-        if (sampleCraterNormalizedDist(cand) < 0.78) {
+        if (sampleCraterNormalizedDist(cand) < 0.56) {
           dir = cand;
           break;
         }
@@ -207,7 +207,7 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         color: baseCol,
         dir,
         fwd,
-        speed: 0.028 + _hashStr(id, 131) * 0.032, // rad/s inside crater
+        speed: 0.008 + _hashStr(id, 131) * 0.009, // calm primordial swim inside crater
         phase: _hashStr(id, 151) * Math.PI * 2.0,
         meshGroup: null,
       };
@@ -243,23 +243,23 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       if (dt > 0) {
         // Gentle organic meander inside the primordial soup
         _right.crossVectors(ag.dir, ag.fwd).normalize();
-        const turn = Math.sin(time * 1.1 + ag.phase) * 0.85;
+        const turn = Math.sin(time * 0.65 + ag.phase) * 0.55;
         ag.fwd.addScaledVector(_right, turn * dt);
 
-        // Steer smoothly back inward before reaching the crater walls
+        // Steer smoothly back inward well before reaching the crater rim
         const u = sampleCraterNormalizedDist(ag.dir);
-        if (u > 0.72) {
+        if (u > 0.54) {
           _away.subVectors(center, ag.dir);
           _away.addScaledVector(ag.dir, -_away.dot(ag.dir));
           if (_away.lengthSq() > 1e-6) {
-            ag.fwd.lerp(_away.normalize(), Math.min(1, dt * 3.8));
+            ag.fwd.lerp(_away.normalize(), Math.min(1, dt * 4.2));
           }
         }
         ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir));
         if (ag.fwd.lengthSq() > 1e-6) ag.fwd.normalize();
 
         const cand = ag.dir.clone().addScaledVector(ag.fwd, ag.speed * dt).normalize();
-        if (sampleCraterNormalizedDist(cand) < 0.84) {
+        if (sampleCraterNormalizedDist(cand) < 0.64) {
           ag.dir.copy(cand);
         } else {
           _away.subVectors(center, ag.dir);
@@ -269,7 +269,7 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir)).normalize();
       }
 
-      const bob = Math.sin(time * 1.9 + ag.phase) * 0.045;
+      const bob = Math.sin(time * 1.4 + ag.phase) * 0.035;
       const r = waterRadius + 0.14 + bob;
 
       _qAlign.setFromUnitVectors(UP_Y, ag.dir);
@@ -279,9 +279,9 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       _qFwd.setFromUnitVectors(_localFwd, localZ);
       _qWiggle.setFromEuler(
         new THREE.Euler(
-          Math.sin(time * 2.4 + ag.phase) * 0.06,
-          Math.sin(time * 3.2 + ag.phase) * 0.14,
-          Math.cos(time * 2.1 + ag.phase) * 0.06
+          Math.sin(time * 1.4 + ag.phase) * 0.05,
+          Math.sin(time * 1.8 + ag.phase) * 0.10,
+          Math.cos(time * 1.3 + ag.phase) * 0.05
         )
       );
 
@@ -316,5 +316,14 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
     if (draco) draco.dispose();
   }
 
-  return { rebuild, update, dispose, getAgents: () => agents };
+  function getSwimmers() {
+    return agents.slice(0, 12).map((ag) => ({
+      dir: ag.dir,
+      forward: ag.fwd,
+      intensity: 1.0,
+      scale: ag.scaleMul * 0.28,
+    }));
+  }
+
+  return { rebuild, update, dispose, getAgents: () => agents, getSwimmers };
 }

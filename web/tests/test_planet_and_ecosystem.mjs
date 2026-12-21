@@ -172,10 +172,14 @@ test("plankton instanced mesh matches payload count", async () => {
     planet.planktonMesh.getMatrixAt(i, mat);
     pos.setFromMatrixPosition(mat);
     const dir = pos.clone().normalize();
-    assert.ok(sampleCraterNormalizedDist(dir) < 0.90, `Microbe ${i} swam outside crater lake`);
+    assert.ok(sampleCraterNormalizedDist(dir) < 0.70, `Microbe ${i} swam too close to crater edge`);
     if (dir.angleTo(initialDirs[i]) > 1e-3) moved++;
   }
   assert.ok(moved === plankton.length, `Expected all microbes to swim inside crater, moved=${moved}`);
+  assert.ok(
+    planet.craterLakeMesh.material.uniforms.uMicrobePos.value[0].w > 0.5,
+    "Expected crater lake shader uMicrobePos uniform populated by swimming microbes"
+  );
   planet.dispose();
 });
 

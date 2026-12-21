@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sampleCraterNormalizedDist } from "./planet.js";
 
 export const BERTIN_VARIABLES = [
   { key: "position", label: "1. Posizione", desc: "Regno (Cielo / Terra / Oceano) dalla trasversalità + attrazione verso ponti condivisi." },
@@ -25,6 +26,8 @@ export class ContemplativeCameraController {
     this.mode = "ORBIT";
     this.selectedCreatureId = null;
     this.selectedStarId = null;
+    this.isCraterSelected = false;
+    this._craterAnchor = new THREE.Vector3();
     this.targetShellFade = 1.0;
     this.immersionThreshold = 5.8;
     this.exitImmersionThreshold = 6.5;
@@ -42,6 +45,7 @@ export class ContemplativeCameraController {
   selectCreature(creatureId) {
     this.selectedCreatureId = creatureId;
     this.selectedStarId = null;
+    this.isCraterSelected = false;
     this.mode = "COMPANION";
     this.targetShellFade = 1.0;
     this._autoImmersionLatched = false;
@@ -53,6 +57,7 @@ export class ContemplativeCameraController {
   selectStar(creatureId, starId) {
     this.selectedCreatureId = creatureId;
     this.selectedStarId = starId;
+    this.isCraterSelected = false;
     this.mode = "CONSTELLATION";
     this.targetShellFade = 0.18;
     this._autoImmersionLatched = false;
@@ -78,6 +83,37 @@ export class ContemplativeCameraController {
     }
   }
 
+  selectCrater() {
+    this.selectedCreatureId = null;
+    this.selectedStarId = null;
+    this.isCraterSelected = true;
+    this.mode = "CRATER";
+    this.targetShellFade = 1.0;
+    this._autoImmersionLatched = false;
+    this._hasPrevAnchor = false;
+    this._hasLateralFollow = false;
+    this._userInteracting = false;
+    this._wheelCooldown = 0;
+  }
+
+  focusOnCrater(camera, controls, craterCenterPos) {
+    if (!craterCenterPos) return;
+    this._craterAnchor.copy(craterCenterPos);
+    const outDir = craterCenterPos.clone().normalize();
+    const ref = Math.abs(outDir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const side = new THREE.Vector3().crossVectors(ref, outDir).normalize();
+    const tangentUp = new THREE.Vector3().crossVectors(outDir, side).normalize();
+    this._alignCameraUp(camera, controls, tangentUp, 1.0);
+    const dist = 13.5;
+    const camGoal = craterCenterPos
+      .clone()
+      .addScaledVector(outDir, dist * 0.90)
+      .addScaledVector(side, dist * 0.38);
+    controls.target.copy(craterCenterPos);
+    camera.position.copy(camGoal);
+    camera.lookAt(craterCenterPos);
+  }
+
   stepBack() {
     if (this.mode === "CONSTELLATION") {
       this.mode = "COMPANION";
@@ -87,7 +123,7 @@ export class ContemplativeCameraController {
       if (this._hasLateralFollow) {
         this._followDistance = Math.max(this._followDistance, this._companionDistance || 16.0);
       }
-    } else if (this.mode === "COMPANION") {
+    } else if (this.mode === "COMPANION" || this.mode === "CRATER") {
       this.resetOrbit();
     }
   }
@@ -96,6 +132,7 @@ export class ContemplativeCameraController {
     this.mode = "ORBIT";
     this.selectedCreatureId = null;
     this.selectedStarId = null;
+    this.isCraterSelected = false;
     this.targetShellFade = 1.0;
     this._autoImmersionLatched = false;
     this._hasPrevAnchor = false;
@@ -205,6 +242,10 @@ export class ContemplativeCameraController {
   }
 
   updateThreeCamera(camera, controls, simulator, dt) {
+    if (this.mode === "CRATER" && this.isCraterSelected) {
+      controls.target.lerp(this._craterAnchor, Math.min(1, dt * 6.0));
+      return;
+    }
     if (this.mode === "ORBIT" || !this.selectedCreatureId) {
       const zero = new THREE.Vector3(0, 0, 0);
       controls.target.lerp(zero, Math.min(1, dt * 4.5));
@@ -350,7 +391,7 @@ export function initHudController({
     currentPayload = payload;
     const st = payload?.stats || {};
     if (statsEl) {
-      statsEl.textContent = `Cielo ${st.sky_count ?? 0} · Terra ${st.land_count ?? 0} · Oceano ${st.ocean_count ?? 0} · Lucciole ${st.plankton_count ?? 0}`;
+      statsEl.textContent = `Cielo ${st.sky_count ?? 0} · Terra ${st.land_count ?? 0} · Oceano ${st.ocean_count ?? 0} · Microbi ${st.plankton_count ?? 0}`;
     }
     if (bannerEl) {
       if (payload.vault_status === "permission_denied") {
@@ -401,9 +442,79 @@ export function initHudController({
   }
 
   function renderCard() {
-    if (!cardEl || !currentPayload || cameraCtrl.mode === "ORBIT" || !cameraCtrl.selectedCreatureId) {
+    if (!cardEl || !currentPayload || cameraCtrl.mode === "ORBIT") {
       cardEl?.classList.remove("is-minimized");
       cardEl?.classList.add("hidden");
+      return;
+    }
+
+    if (cameraCtrl.mode === "CRATER") {
+      const microbes = currentPayload.plankton || [];
+      if (isCardMinimized) {
+        cardEl.classList.add("is-minimized");
+        cardEl.classList.remove("hidden");
+        cardEl.innerHTML = `
+          <button id="btn-expand-card" class="card-minimized-btn" type="button" title="Espandi scheda: Brodo Primordiale" aria-label="Espandi scheda">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+              <line x1="7" y1="9" x2="17" y2="9"></line>
+              <line x1="7" y1="13" x2="14" y2="13"></line>
+            </svg>
+          </button>
+        `;
+        cardEl.querySelector("#btn-expand-card")?.addEventListener("click", () => {
+          isCardMinimized = false;
+          renderCard();
+        });
+        return;
+      }
+
+      cardEl.classList.remove("is-minimized");
+      const listHtml =
+        microbes.length > 0
+          ? `<div class="crater-microbe-list">${microbes
+              .map(
+                (m) => `
+              <div class="crater-microbe-item">
+                <span class="crater-microbe-dot" style="background:${escapeHtml(m.hex || "#86efac")}"></span>
+                <div class="crater-microbe-meta">
+                  <div class="crater-microbe-name">${escapeHtml(m.label || m.id)}</div>
+                  <div class="crater-microbe-area">${escapeHtml(m.area || "Concetto isolato")}${m.excerpt ? ` · ${escapeHtml(m.excerpt)}` : ""}</div>
+                </div>
+                <a class="crater-microbe-open" href="${escapeHtml(m.obsidian_url || "#")}">Apri</a>
+              </div>`
+              )
+              .join("")}</div>`
+          : `<div class="card-excerpt">Nessun concetto isolato nel brodo primordiale in questa vista (tutti i concetti formano dinosauri).</div>`;
+
+      cardEl.innerHTML = `
+        <div class="card-head">
+          <div class="card-eyebrow">Brodo Primordiale · Cratere</div>
+          <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+        </div>
+        <div class="card-title">Microbi nel Cratere (${microbes.length})</div>
+        ${listHtml}
+        <div class="card-actions">
+          <button id="btn-back-orbit" class="card-btn card-btn-secondary" type="button">Torna all'Orbita</button>
+        </div>
+      `;
+      cardEl.classList.remove("hidden");
+      cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
+        isCardMinimized = true;
+        renderCard();
+      });
+      cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
+        isCardMinimized = false;
+        cameraCtrl.resetOrbit();
+        if (onResetOrbit) onResetOrbit();
+        renderCard();
+      });
+      return;
+    }
+
+    if (!cameraCtrl.selectedCreatureId) {
+      cardEl.classList.remove("is-minimized");
+      cardEl.classList.add("hidden");
       return;
     }
     const creature = (currentPayload.creatures || []).find((c) => c.id === cameraCtrl.selectedCreatureId);
@@ -628,18 +739,22 @@ export function initHudController({
         return;
       }
     }
-    if (planet?.planktonMesh && cameraCtrl.mode === "ORBIT") {
-      const pHits = raycaster.intersectObject(planet.planktonMesh, false);
-      if (pHits.length > 0 && Number.isInteger(pHits[0].instanceId)) {
-        const pl = currentPayload?.plankton?.[pHits[0].instanceId];
-        if (pl && tooltipEl) {
-          tooltipEl.innerHTML = `<strong>✦ Lucciola</strong> · ${escapeHtml(pl.label)} (${escapeHtml(pl.area)})`;
-          tooltipEl.style.left = `${ev.clientX + 14}px`;
-          tooltipEl.style.top = `${ev.clientY + 14}px`;
-          tooltipEl.classList.remove("hidden");
-          canvas.style.cursor = "pointer";
-          return;
-        }
+    if (cameraCtrl.mode === "ORBIT") {
+      const craterTargets = [];
+      if (planet?.microbeGroup) craterTargets.push(planet.microbeGroup);
+      if (planet?.craterLakeMesh) craterTargets.push(planet.craterLakeMesh);
+      const cHits = craterTargets.length > 0 ? raycaster.intersectObjects(craterTargets, true) : [];
+      const insideCrater = cHits.some(
+        (h) => h.object !== planet?.craterLakeMesh || sampleCraterNormalizedDist(h.point.clone().normalize()) < 1.02
+      );
+      if (insideCrater && tooltipEl) {
+        const count = (currentPayload?.plankton || []).length;
+        tooltipEl.innerHTML = `<strong>Brodo Primordiale</strong> · ${count} ${count === 1 ? "microbo" : "microbi"}`;
+        tooltipEl.style.left = `${ev.clientX + 14}px`;
+        tooltipEl.style.top = `${ev.clientY + 14}px`;
+        tooltipEl.classList.remove("hidden");
+        canvas.style.cursor = "pointer";
+        return;
       }
     }
     tooltipEl?.classList.add("hidden");
@@ -686,25 +801,20 @@ export function initHudController({
       return;
     }
 
-    if (planet?.planktonMesh) {
-      const pHits = raycaster.intersectObject(planet.planktonMesh, false);
-      if (pHits.length > 0 && Number.isInteger(pHits[0].instanceId)) {
-        const pl = currentPayload?.plankton?.[pHits[0].instanceId];
-        if (pl && cardEl) {
-          cardEl.innerHTML = `
-            <div class="card-eyebrow">Lucciola Stellare · ${escapeHtml(pl.area || "Inbox")}</div>
-            <div class="card-title">${escapeHtml(pl.label)}</div>
-            <div class="card-excerpt">${escapeHtml(pl.excerpt || "Concetto isolato pronto a condensarsi con almeno 3 collegamenti.")}</div>
-            <div class="card-actions">
-              <a class="card-btn" href="${escapeHtml(pl.obsidian_url || "#")}">Apri in Obsidian</a>
-              <button id="btn-close-plankton" class="card-btn card-btn-secondary" type="button">Chiudi</button>
-            </div>
-          `;
-          cardEl.classList.remove("hidden");
-          cardEl.querySelector("#btn-close-plankton")?.addEventListener("click", () => {
-            cardEl.classList.add("hidden");
-          });
-        }
+    const craterTargets = [];
+    if (planet?.microbeGroup) craterTargets.push(planet.microbeGroup);
+    if (planet?.craterLakeMesh) craterTargets.push(planet.craterLakeMesh);
+    if (craterTargets.length > 0) {
+      const cHits = raycaster.intersectObjects(craterTargets, true);
+      const insideCrater = cHits.some(
+        (h) => h.object !== planet?.craterLakeMesh || sampleCraterNormalizedDist(h.point.clone().normalize()) < 1.02
+      );
+      if (insideCrater) {
+        tooltipEl?.classList.add("hidden");
+        isCardMinimized = false;
+        cameraCtrl.selectCrater();
+        cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter);
+        renderCard();
       }
     }
   });

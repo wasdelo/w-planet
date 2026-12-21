@@ -60,7 +60,12 @@ test("elden materials export valid uniforms and glsl", async () => {
       atmoMat.isShaderMaterial
   );
   assert.match(lakeMat.vertexShader, /aLakeDepth/);
+  assert.match(lakeMat.vertexShader, /uMicrobePos/);
   assert.match(lakeMat.fragmentShader, /vLakeDepth/);
+  assert.match(lakeMat.fragmentShader, /uMicrobePos/);
+  assert.match(lakeMat.fragmentShader, /uMicrobeFwd/);
+  assert.equal(lakeMat.uniforms.uMicrobePos.value.length, 12);
+  assert.equal(lakeMat.uniforms.uMicrobeFwd.value.length, 12);
   assert.ok("uTime" in lakeMat.uniforms && "uSunDir" in lakeMat.uniforms);
   assert.match(oceanMat.vertexShader, /uTime/);
   assert.match(oceanMat.vertexShader, /vWaveHeight/);

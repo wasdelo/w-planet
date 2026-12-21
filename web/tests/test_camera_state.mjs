@@ -227,3 +227,31 @@ test("companion follow keeps horizon level with sky on top and restores world up
   }
   assert.ok(camera.up.dot(new THREE.Vector3(0, 1, 0)) > 0.98, "resetOrbit must restore camera.up toward world +Y");
 });
+
+test("selectCrater and focusOnCrater enter CRATER mode and stepBack returns to ORBIT", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController } = await import("../src/camera_hud.js");
+  const cam = new ContemplativeCameraController();
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+  const controls = {
+    target: new THREE.Vector3(0, 0, 0),
+    _quat: new THREE.Quaternion(),
+    _quatInverse: new THREE.Quaternion(),
+  };
+  const craterPos = new THREE.Vector3(-4.2, -0.3, -28.9);
+
+  cam.selectCrater();
+  assert.equal(cam.mode, "CRATER");
+  assert.equal(cam.isCraterSelected, true);
+
+  cam.focusOnCrater(camera, controls, craterPos);
+  assert.ok(controls.target.distanceTo(craterPos) < 1e-4, "focusOnCrater must target crater center");
+  assert.ok(camera.position.distanceTo(craterPos) > 10.0, "focusOnCrater must frame crater from overview distance");
+
+  cam.updateThreeCamera(camera, controls, { getActor: () => null }, 0.05);
+  assert.equal(cam.mode, "CRATER", "CRATER mode must persist during updateThreeCamera");
+
+  cam.stepBack();
+  assert.equal(cam.mode, "ORBIT");
+  assert.equal(cam.isCraterSelected, false);
+});
