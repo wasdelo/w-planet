@@ -33,6 +33,7 @@
         <input id="toggle-noise" type="checkbox" />
         <span>Sistema / Mail</span>
       </label>
+      <button id="btn-tour" class="hud-pill" type="button">Tour</button>
       <button id="btn-reset" class="hud-pill hud-pill-ghost" type="button">Orbita</button>
     </div>
   </header>
@@ -50,6 +51,11 @@
   </aside>
 
   <aside id="hud-card" class="glass-panel hidden" aria-live="polite"></aside>
+
+  <div id="hud-tour-bar" class="glass-panel hidden" role="status" aria-live="polite">
+    <span id="hud-tour-label"></span>
+    <button id="btn-exit-tour" class="hud-pill hud-pill-exit-tour" type="button">Esci dal tour</button>
+  </div>
 
   <div id="hud-hint">Trascina per orbitare · Scroll per zoom · Click su un dinosauro o stella · Esc per risalire</div>
 

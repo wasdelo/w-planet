@@ -312,6 +312,205 @@ export class ContemplativeCameraController {
   }
 }
 
+export class PlanetTourController {
+  constructor({
+    cameraCtrl,
+    dwellDuration = 10.0,
+    transitionDuration = 3.8,
+    planetRadius = 28.0,
+    onStateChange = null,
+    onResetOrbit = null,
+  }) {
+    this.cameraCtrl = cameraCtrl;
+    this.dwellDuration = dwellDuration;
+    this.transitionDuration = transitionDuration;
+    this.planetRadius = planetRadius;
+    this.onStateChange = onStateChange;
+    this.onResetOrbit = onResetOrbit;
+
+    this.active = false;
+    this.phase = "IDLE"; // "IDLE" | "TRANSITION" | "FOLLOW"
+    this.visitedIds = new Set();
+    this.currentActorId = null;
+    this.stopIndex = 0;
+    this.totalStops = 0;
+    this.dwellElapsed = 0;
+    this.transitionElapsed = 0;
+
+    this._startPos = new THREE.Vector3();
+    this._startTarget = new THREE.Vector3();
+    this._startUp = new THREE.Vector3(0, 1, 0);
+    this._sideSign = 1;
+  }
+
+  start(camera, controls, simulator) {
+    const actors = simulator?.getActors ? simulator.getActors() : [];
+    if (!actors || actors.length === 0) return false;
+
+    const first = actors.find((a) => a.data?.species === "trex") || actors[0];
+    this.visitedIds.clear();
+    this.visitedIds.add(first.id);
+    this.totalStops = actors.length;
+    this.stopIndex = 1;
+    this.active = true;
+    this.dwellElapsed = 0;
+    this.transitionElapsed = 0;
+
+    this._beginTransition(camera, controls, first);
+    return true;
+  }
+
+  stop(controls, { resetView = true } = {}) {
+    if (!this.active) return;
+    this.active = false;
+    this.phase = "IDLE";
+    this.currentActorId = null;
+    this.dwellElapsed = 0;
+    this.transitionElapsed = 0;
+    if (controls) controls.enabled = true;
+    if (resetView) {
+      this.cameraCtrl.resetOrbit();
+      this.onResetOrbit?.();
+    }
+    this.onStateChange?.(this.getStatus());
+  }
+
+  _computeGoalPose(actor, refCamPos, lockedSideSign = null) {
+    const target = actor.group.position.clone();
+    const dist = this.cameraCtrl.computeCompanionDistance(actor);
+    const up = target.lengthSq() > 1e-6 ? target.clone().normalize() : WORLD_UP.clone();
+
+    if (actor.group.quaternion) {
+      const q = actor.group.quaternion;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
+      const sideSign =
+        lockedSideSign ?? (refCamPos.clone().sub(target).dot(right) < 0 ? -1 : 1);
+      const localOffsetDir = new THREE.Vector3(sideSign * 0.97, 0.22, 0.0).normalize();
+      const worldOffset = localOffsetDir.applyQuaternion(q).multiplyScalar(dist);
+      return { camPos: target.clone().add(worldOffset), target, up, dist, sideSign };
+    }
+
+    const outDir = up.clone();
+    const side = new THREE.Vector3().crossVectors(outDir, WORLD_UP);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    side.normalize();
+    const camPos = target
+      .clone()
+      .addScaledVector(outDir, dist * 0.55)
+      .addScaledVector(side, dist * 0.72);
+    return { camPos, target, up, dist, sideSign: 1 };
+  }
+
+  _beginTransition(camera, controls, nextActor) {
+    this._startPos.copy(camera.position);
+    this._startTarget.copy(controls?.target || nextActor.group.position);
+    this._startUp.copy(camera.up).normalize();
+    const initGoal = this._computeGoalPose(nextActor, camera.position);
+    this._sideSign = initGoal.sideSign;
+
+    this.currentActorId = nextActor.id;
+    this.phase = "TRANSITION";
+    this.transitionElapsed = 0;
+    this.dwellElapsed = 0;
+    if (controls) controls.enabled = false;
+    this.cameraCtrl.selectCreature(nextActor.id);
+    this.onStateChange?.(this.getStatus());
+  }
+
+  _advanceToNext(camera, controls, simulator, fromPos) {
+    const actors = simulator?.getActors ? simulator.getActors() : [];
+    let best = null;
+    let bestDist = Infinity;
+    for (const a of actors) {
+      if (this.visitedIds.has(a.id)) continue;
+      const d = fromPos ? a.group.position.distanceTo(fromPos) : 0;
+      if (d < bestDist) {
+        bestDist = d;
+        best = a;
+      }
+    }
+    if (!best) {
+      this.stop(controls, { resetView: true });
+      return;
+    }
+    this.visitedIds.add(best.id);
+    this.stopIndex += 1;
+    this._beginTransition(camera, controls, best);
+  }
+
+  update(dt, camera, controls, simulator) {
+    if (!this.active) return;
+
+    const actor = simulator?.getActor ? simulator.getActor(this.currentActorId) : null;
+    if (!actor) {
+      this._advanceToNext(camera, controls, simulator, this._startTarget);
+      return;
+    }
+
+    if (this.phase === "TRANSITION") {
+      this.transitionElapsed += dt;
+      const t = Math.min(1.0, this.transitionElapsed / Math.max(0.05, this.transitionDuration));
+      const ease = t * t * (3.0 - 2.0 * t);
+
+      const goal = this._computeGoalPose(actor, this._startPos, this._sideSign);
+      const pos = new THREE.Vector3().lerpVectors(this._startPos, goal.camPos, ease);
+
+      // Keep a smooth planetary clearance arc so long transitions never clip through the planet
+      const minClearR = this.planetRadius + 12.0;
+      const arcBoost = Math.sin(ease * Math.PI);
+      const startDir = this._startPos.lengthSq() > 1e-6 ? this._startPos.clone().normalize() : WORLD_UP;
+      const goalDir = goal.camPos.lengthSq() > 1e-6 ? goal.camPos.clone().normalize() : WORLD_UP;
+      const angSpan = Math.acos(THREE.MathUtils.clamp(startDir.dot(goalDir), -1.0, 1.0));
+      const desiredArcR = Math.max(
+        minClearR,
+        THREE.MathUtils.lerp(this._startPos.length(), goal.camPos.length(), ease) + angSpan * 6.0 * arcBoost
+      );
+      if (pos.length() < desiredArcR && pos.lengthSq() > 1e-6) {
+        pos.normalize().multiplyScalar(desiredArcR);
+      }
+
+      if (controls?.target) {
+        controls.target.lerpVectors(this._startTarget, goal.target, ease);
+      }
+      this.cameraCtrl._alignCameraUp(camera, controls, goal.up, Math.min(1.0, dt * 3.5 + ease * 0.25));
+      camera.position.copy(pos);
+      camera.lookAt(controls?.target || goal.target);
+
+      if (t >= 1.0) {
+        this.phase = "FOLLOW";
+        this.dwellElapsed = 0;
+        if (controls) controls.enabled = true;
+        this.cameraCtrl.selectCreature(actor.id);
+        this.cameraCtrl.focusOnActor(camera, controls, actor, goal.dist);
+        this.onStateChange?.(this.getStatus());
+      }
+      return;
+    }
+
+    if (this.phase === "FOLLOW") {
+      this.dwellElapsed += dt;
+      if (this.dwellElapsed >= this.dwellDuration) {
+        this._advanceToNext(camera, controls, simulator, actor.group.position);
+      }
+    }
+  }
+
+  getStatus() {
+    return {
+      active: this.active,
+      phase: this.phase,
+      currentActorId: this.currentActorId,
+      stopIndex: this.stopIndex,
+      totalStops: this.totalStops,
+      remainingSec: Math.max(0, Math.ceil(this.dwellDuration - this.dwellElapsed)),
+    };
+  }
+
+  isTransitioning() {
+    return this.active && this.phase === "TRANSITION";
+  }
+}
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replaceAll("&", "&amp;")
@@ -322,6 +521,7 @@ function escapeHtml(str) {
 
 export function initHudController({
   cameraCtrl,
+  tourCtrl = null,
   camera,
   controls,
   renderer,
@@ -340,6 +540,10 @@ export function initHudController({
   const labelsEl = document.getElementById("hud-star-labels");
   const btnBertin = document.getElementById("btn-bertin");
   const btnCloseBertin = document.getElementById("btn-close-bertin");
+  const btnTour = document.getElementById("btn-tour");
+  const tourBarEl = document.getElementById("hud-tour-bar");
+  const tourLabelEl = document.getElementById("hud-tour-label");
+  const btnExitTour = document.getElementById("btn-exit-tour");
   const btnReset = document.getElementById("btn-reset");
   const toggleNoise = document.getElementById("toggle-noise");
 
@@ -352,6 +556,36 @@ export function initHudController({
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pointerDownPos = { x: 0, y: 0 };
+  let lastTourActive = null;
+  let lastTourText = "";
+
+  function updateTourUi(status) {
+    const active = Boolean(status?.active);
+    let labelText = "";
+    if (active) {
+      const actor = status.currentActorId ? simulator.getActor(status.currentActorId) : null;
+      const name = actor?.data?.species_label || actor?.data?.title || "Dinosauro";
+      labelText =
+        status.phase === "TRANSITION"
+          ? `Tour ${status.stopIndex}/${status.totalStops} · Spostamento verso ${name}…`
+          : `Tour ${status.stopIndex}/${status.totalStops} · ${name} · ${status.remainingSec}s`;
+    }
+
+    if (lastTourActive !== active) {
+      lastTourActive = active;
+      if (btnTour) {
+        btnTour.textContent = active ? "Esci dal tour" : "Tour";
+        btnTour.classList.toggle("is-tour-active", active);
+      }
+      if (tourBarEl) {
+        tourBarEl.classList.toggle("hidden", !active);
+      }
+    }
+    if (tourLabelEl && labelText !== lastTourText) {
+      lastTourText = labelText;
+      tourLabelEl.textContent = labelText;
+    }
+  }
 
   function syncHoveredListHighlight() {
     if (!cardEl) return;
@@ -388,7 +622,36 @@ export function initHudController({
     drawerEl.classList.add("hidden");
     btnBertin?.classList.remove("active");
   });
+  btnTour?.addEventListener("click", () => {
+    if (!tourCtrl) return;
+    if (tourCtrl.active) {
+      isCardMinimized = false;
+      showStarCallouts = false;
+      hoveredStarId = null;
+      hoverFromCanvas = false;
+      tourCtrl.stop(controls, { resetView: true });
+      renderCard();
+    } else {
+      isCardMinimized = false;
+      showStarCallouts = false;
+      hoveredStarId = null;
+      hoverFromCanvas = false;
+      tooltipEl?.classList.add("hidden");
+      tourCtrl.start(camera, controls, simulator);
+      renderCard();
+    }
+  });
+  btnExitTour?.addEventListener("click", () => {
+    if (!tourCtrl) return;
+    isCardMinimized = false;
+    showStarCallouts = false;
+    hoveredStarId = null;
+    hoverFromCanvas = false;
+    tourCtrl.stop(controls, { resetView: true });
+    renderCard();
+  });
   btnReset?.addEventListener("click", () => {
+    if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
     isCardMinimized = false;
     showStarCallouts = false;
     hoveredStarId = null;
@@ -995,6 +1258,7 @@ export function initHudController({
           }
         }
         cameraCtrl.selectStar(ownerId, starData.id);
+        if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
         renderCard();
         return;
       }
@@ -1004,6 +1268,7 @@ export function initHudController({
     if (creatureHits.length > 0) {
       const cid = creatureHits[0].object.userData.creatureId;
       tooltipEl?.classList.add("hidden");
+      if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
       cameraCtrl.selectCreature(cid);
       const act = simulator.getActor(cid);
       if (act) cameraCtrl.focusOnActor(camera, controls, act);
@@ -1022,6 +1287,7 @@ export function initHudController({
       if (insideCrater) {
         tooltipEl?.classList.add("hidden");
         isCardMinimized = false;
+        if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
         cameraCtrl.selectCrater();
         cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter);
         renderCard();
@@ -1030,6 +1296,15 @@ export function initHudController({
   });
 
   canvas.addEventListener("dblclick", () => {
+    if (tourCtrl?.active) {
+      isCardMinimized = false;
+      showStarCallouts = false;
+      hoveredStarId = null;
+      hoverFromCanvas = false;
+      tourCtrl.stop(controls, { resetView: true });
+      renderCard();
+      return;
+    }
     if (cameraCtrl.mode !== "ORBIT") {
       cameraCtrl.stepBack();
       if (cameraCtrl.mode === "ORBIT") {
@@ -1045,6 +1320,15 @@ export function initHudController({
 
   window.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
+      if (tourCtrl?.active) {
+        isCardMinimized = false;
+        showStarCallouts = false;
+        hoveredStarId = null;
+        hoverFromCanvas = false;
+        tourCtrl.stop(controls, { resetView: true });
+        renderCard();
+        return;
+      }
       cameraCtrl.stepBack();
       if (cameraCtrl.mode === "ORBIT") {
         isCardMinimized = false;
@@ -1061,6 +1345,7 @@ export function initHudController({
     updateStatsAndBanner,
     renderCard,
     updateStarLabels,
+    updateTourUi,
     getHighlightedStarId: () => hoveredStarId || cameraCtrl.selectedStarId,
   };
 }

@@ -255,3 +255,139 @@ test("selectCrater and focusOnCrater enter CRATER mode and stepBack returns to O
   assert.equal(cam.mode, "ORBIT");
   assert.equal(cam.isCraterSelected, false);
 });
+
+test("PlanetTourController starts at trex, follows 10s, visits nearest unvisited without repeats, and returns to orbit", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController, PlanetTourController } = await import("../src/camera_hud.js");
+
+  const makeActor = (id, species, dirArr) => {
+    const dir = new THREE.Vector3(...dirArr).normalize();
+    return {
+      id,
+      scaleFactor: 1.0,
+      data: { id, species, species_label: species, title: id },
+      group: {
+        position: dir.clone().multiplyScalar(29),
+        quaternion: new THREE.Quaternion(),
+      },
+      constellation: { getStarWorldPosition: () => false },
+    };
+  };
+
+  // Placed so nearest-neighbor chain from trex is: trex -> raptor -> brachio -> mosa
+  const actors = [
+    makeActor("a-brachio", "brachiosaurus", [0.85, 0.25, 0.45]),
+    makeActor("a-trex", "trex", [0.0, 0.0, 1.0]),
+    makeActor("a-raptor", "velociraptor", [0.35, 0.10, 0.93]),
+    makeActor("a-mosa", "mosasaurus", [0.0, 0.0, -1.0]),
+  ];
+  const sim = {
+    getActors: () => actors,
+    getActor: (id) => actors.find((a) => a.id === id) || null,
+  };
+
+  const cam = new ContemplativeCameraController();
+  let resetCalls = 0;
+  const tour = new PlanetTourController({
+    cameraCtrl: cam,
+    dwellDuration: 10.0,
+    transitionDuration: 1.0,
+    planetRadius: 28.0,
+    onResetOrbit: () => {
+      resetCalls += 1;
+    },
+  });
+
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 450);
+  camera.position.set(0, 42, 108);
+  const controls = {
+    enabled: true,
+    target: new THREE.Vector3(0, 0, 0),
+    _quat: new THREE.Quaternion(),
+    _quatInverse: new THREE.Quaternion(),
+  };
+
+  const visitOrder = [];
+  let minCamR = Infinity;
+  assert.equal(tour.start(camera, controls, sim), true);
+  assert.equal(tour.currentActorId, "a-trex", "Tour must start at T. rex");
+  visitOrder.push(tour.currentActorId);
+
+  let prevId = tour.currentActorId;
+  let guard = 0;
+  while (tour.active && guard < 2000) {
+    guard += 1;
+    tour.update(0.25, camera, controls, sim);
+    if (!tour.isTransitioning()) {
+      cam.updateThreeCamera(camera, controls, sim, 0.25);
+    }
+    if (tour.active) {
+      minCamR = Math.min(minCamR, camera.position.length());
+      if (tour.currentActorId && tour.currentActorId !== prevId) {
+        visitOrder.push(tour.currentActorId);
+        prevId = tour.currentActorId;
+      }
+    }
+  }
+
+  assert.equal(tour.active, false, "Tour should finish after visiting all dinosaurs");
+  assert.equal(cam.mode, "ORBIT", "Tour completion must return camera to ORBIT");
+  assert.equal(resetCalls, 1, "Tour completion must invoke onResetOrbit");
+  assert.deepEqual(visitOrder, ["a-trex", "a-raptor", "a-brachio", "a-mosa"]);
+  assert.equal(new Set(visitOrder).size, 4, "Tour must never repeat a dinosaur");
+  assert.ok(minCamR >= 28.0 + 4.0, `Tour camera clipped too close to planet: minR=${minCamR}`);
+});
+
+test("PlanetTourController stop() exits tour early and restores normal orbit", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController, PlanetTourController } = await import("../src/camera_hud.js");
+
+  const actors = [
+    {
+      id: "a-trex",
+      scaleFactor: 1.0,
+      data: { id: "a-trex", species: "trex", species_label: "T. rex" },
+      group: { position: new THREE.Vector3(0, 0, 29), quaternion: new THREE.Quaternion() },
+      constellation: { getStarWorldPosition: () => false },
+    },
+    {
+      id: "a-ptero",
+      scaleFactor: 1.0,
+      data: { id: "a-ptero", species: "pteranodon", species_label: "Pteranodon" },
+      group: { position: new THREE.Vector3(0, 34, 0), quaternion: new THREE.Quaternion() },
+      constellation: { getStarWorldPosition: () => false },
+    },
+  ];
+  const sim = {
+    getActors: () => actors,
+    getActor: (id) => actors.find((a) => a.id === id) || null,
+  };
+
+  const cam = new ContemplativeCameraController();
+  let resetCalls = 0;
+  const tour = new PlanetTourController({
+    cameraCtrl: cam,
+    onResetOrbit: () => {
+      resetCalls += 1;
+    },
+  });
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 450);
+  camera.position.set(0, 42, 108);
+  const controls = {
+    enabled: true,
+    target: new THREE.Vector3(0, 0, 0),
+    _quat: new THREE.Quaternion(),
+    _quatInverse: new THREE.Quaternion(),
+  };
+
+  tour.start(camera, controls, sim);
+  assert.equal(tour.active, true);
+  assert.equal(controls.enabled, false);
+
+  tour.stop(controls, { resetView: true });
+  assert.equal(tour.active, false);
+  assert.equal(tour.phase, "IDLE");
+  assert.equal(controls.enabled, true);
+  assert.equal(cam.mode, "ORBIT");
+  assert.equal(resetCalls, 1);
+});

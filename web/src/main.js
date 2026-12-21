@@ -4,7 +4,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ContemplativeCameraController, initHudController } from "./camera_hud.js";
+import { ContemplativeCameraController, PlanetTourController, initHudController } from "./camera_hud.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
 import { GlbModelRegistry } from "./creatures/glb_loader.js";
 import { PLANET_RADIUS, createPrimordialPlanet } from "./planet.js";
@@ -72,8 +72,20 @@ function resetOrbitView() {
   controls.target.set(0, 0, 0);
 }
 
-const hud = initHudController({
+let hud = null;
+const tourCtrl = new PlanetTourController({
   cameraCtrl,
+  planetRadius: PLANET_RADIUS,
+  onResetOrbit: () => resetOrbitView(),
+  onStateChange: (status) => {
+    hud?.updateTourUi(status);
+    hud?.renderCard();
+  },
+});
+
+hud = initHudController({
+  cameraCtrl,
+  tourCtrl,
   camera,
   controls,
   renderer,
@@ -150,8 +162,14 @@ function animate() {
 
   simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId());
   planet.update(elapsed, simulator.getOceanSwimmers());
-  cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
-  controls.update();
+  tourCtrl.update(dt, camera, controls, simulator);
+  if (tourCtrl.active) {
+    hud.updateTourUi(tourCtrl.getStatus());
+  }
+  if (!tourCtrl.isTransitioning()) {
+    cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
+    controls.update();
+  }
   hud.updateStarLabels();
   composer.render();
 }
