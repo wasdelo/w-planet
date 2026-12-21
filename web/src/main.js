@@ -23,14 +23,15 @@ renderer.toneMappingExposure = 1.04;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#030306");
 
+const DEFAULT_ORBIT_POS = new THREE.Vector3(0, 42, 108);
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 450);
-camera.position.set(0, 26, 66);
+camera.position.copy(DEFAULT_ORBIT_POS);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.055;
 controls.minDistance = 2.4;
-controls.maxDistance = 125;
+controls.maxDistance = 180;
 
 // Warm sunlit Spore key lighting angled obliquely for crisp 3D crust shadows & highlights
 const hemi = new THREE.HemisphereLight("#9dd0ff", "#25381c", 0.78);
@@ -67,7 +68,7 @@ let activeBertinKey = null;
 let currentShellFade = 1.0;
 
 function resetOrbitView() {
-  camera.position.set(0, 26, 66);
+  camera.position.copy(DEFAULT_ORBIT_POS);
   controls.target.set(0, 0, 0);
 }
 
@@ -147,7 +148,7 @@ function animate() {
     return 1.0;
   };
 
-  simulator.step(dt, elapsed, fadeForId, cameraCtrl.selectedStarId);
+  simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId());
   planet.update(elapsed, simulator.getOceanSwimmers());
   cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
   controls.update();

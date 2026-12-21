@@ -68,6 +68,42 @@ body {
   font-weight: 600;
 }
 
+.star-callout-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.star-callout-line {
+  stroke: rgba(245, 200, 92, 0.48);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.star-callout-line.is-core,
+.star-callout-line.is-hovered {
+  stroke: rgba(253, 230, 138, 0.92);
+  stroke-width: 1.5;
+}
+
+.star-label.is-callout {
+  transform: translate(-50%, -50%);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.star-label.is-hovered {
+  border-color: rgba(253, 230, 138, 0.95);
+  background: rgba(15, 23, 42, 0.94);
+  color: #fef3c7;
+  font-weight: 600;
+  z-index: 2;
+}
+
 #hud-top {
   position: fixed;
   top: 18px;
@@ -273,6 +309,37 @@ body {
   gap: 8px;
 }
 
+.card-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.card-callout-btn {
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+  cursor: pointer;
+  margin-top: -2px;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.card-callout-btn:hover {
+  border-color: rgba(245, 200, 92, 0.65);
+  color: #fde68a;
+}
+
+.card-callout-btn.is-active {
+  border-color: rgba(245, 200, 92, 0.75);
+  background: rgba(245, 200, 92, 0.2);
+  color: #fde68a;
+}
+
 .card-min-btn {
   flex-shrink: 0;
   width: 24px;
@@ -413,6 +480,61 @@ body {
   color: #bae6fd;
   font-size: 11px;
   cursor: pointer;
+}
+
+.creature-stars-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.creature-star-list {
+  max-height: 132px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding-right: 2px;
+}
+
+.creature-star-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.5);
+  color: #e2e8f0;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.creature-star-item:hover,
+.creature-star-item.is-hovered {
+  border-color: rgba(245, 200, 92, 0.7);
+  background: rgba(245, 200, 92, 0.16);
+  color: #fef3c7;
+}
+
+.creature-star-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.creature-star-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .crater-microbe-list {

@@ -346,9 +346,20 @@ export function initHudController({
   let currentPayload = null;
   let activeBertinKey = null;
   let isCardMinimized = false;
+  let showStarCallouts = false;
+  let hoveredStarId = null;
+  let hoverFromCanvas = false;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pointerDownPos = { x: 0, y: 0 };
+
+  function syncHoveredListHighlight() {
+    if (!cardEl) return;
+    cardEl.querySelectorAll(".creature-star-item[data-star-id]").forEach((btn) => {
+      const sid = btn.getAttribute("data-star-id");
+      btn.classList.toggle("is-hovered", Boolean(hoveredStarId && sid === hoveredStarId));
+    });
+  }
 
   function renderBertinLegend() {
     legendListEl.innerHTML = BERTIN_VARIABLES.map(
@@ -379,6 +390,9 @@ export function initHudController({
   });
   btnReset?.addEventListener("click", () => {
     isCardMinimized = false;
+    showStarCallouts = false;
+    hoveredStarId = null;
+    hoverFromCanvas = false;
     cameraCtrl.resetOrbit();
     if (onResetOrbit) onResetOrbit();
     renderCard();
@@ -505,6 +519,9 @@ export function initHudController({
       });
       cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
         isCardMinimized = false;
+        showStarCallouts = false;
+        hoveredStarId = null;
+        hoverFromCanvas = false;
         cameraCtrl.resetOrbit();
         if (onResetOrbit) onResetOrbit();
         renderCard();
@@ -553,7 +570,10 @@ export function initHudController({
         cardEl.innerHTML = `
           <div class="card-head">
             <div class="card-eyebrow">${escapeHtml(star.area || creature.bertin.color.domain)} · ${escapeHtml(star.category)}</div>
-            <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+            <div class="card-head-actions">
+              <button id="btn-toggle-callouts" class="card-callout-btn ${showStarCallouts ? "is-active" : ""}" type="button" title="Mostra o nascondi le etichette esterne delle stelle">Etichette: ${showStarCallouts ? "ON" : "OFF"}</button>
+              <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+            </div>
           </div>
           <div class="card-title">${escapeHtml(star.label)}</div>
           <div class="card-excerpt">${escapeHtml(star.excerpt || "Nessun estratto testuale disponibile.")}</div>
@@ -577,6 +597,10 @@ export function initHudController({
           </div>
         `;
         cardEl.classList.remove("hidden");
+        cardEl.querySelector("#btn-toggle-callouts")?.addEventListener("click", () => {
+          showStarCallouts = !showStarCallouts;
+          renderCard();
+        });
         cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
           isCardMinimized = true;
           renderCard();
@@ -608,10 +632,35 @@ export function initHudController({
       ["Grana · Densità interna", `${Math.round(b.grain.internal_density * 100)}%`, b.grain.internal_density],
       ["Orientamento · Flusso stellare", `${Math.round(b.orientation.flow_angle_deg ?? 55)}°`, b.orientation.vitality],
     ];
+    const sortedStars = [...(creature.stars || [])].sort(
+      (a, b) => Number(Boolean(b.is_core_hub)) - Number(Boolean(a.is_core_hub))
+    );
+    const starDotColor = escapeHtml(creature.bertin?.color?.rim_hex || "#bae6fd");
+    const starsListHtml =
+      sortedStars.length > 0
+        ? `<div class="creature-stars-section">
+             <div class="b-row-head"><span>Stelle nel dinosauro (${sortedStars.length})</span></div>
+             <div class="creature-star-list">
+               ${sortedStars
+                 .map(
+                   (st) => `
+                 <button type="button" class="creature-star-item ${st.is_core_hub ? "is-core" : ""} ${hoveredStarId === st.id ? "is-hovered" : ""}" data-star-id="${escapeHtml(st.id)}">
+                   <span class="creature-star-dot" style="background:${st.is_core_hub ? "#fde68a" : starDotColor}"></span>
+                   <span class="creature-star-name">${escapeHtml(st.label)}</span>
+                 </button>`
+                 )
+                 .join("")}
+             </div>
+           </div>`
+        : "";
+
     cardEl.innerHTML = `
       <div class="card-head">
         <div class="card-eyebrow">${escapeHtml(REALM_IT[creature.realm] || creature.realm)} · ${escapeHtml(creature.species_label)}</div>
-        <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+        <div class="card-head-actions">
+          <button id="btn-toggle-callouts" class="card-callout-btn ${showStarCallouts ? "is-active" : ""}" type="button" title="Mostra o nascondi le etichette esterne delle stelle">Etichette: ${showStarCallouts ? "ON" : "OFF"}</button>
+          <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
+        </div>
       </div>
       <div class="card-title">${escapeHtml(creature.title)}</div>
       <div class="card-excerpt">Dominio: <strong>${escapeHtml(b.color.domain)}</strong> · Forma: hub dominance ${b.shape.hub_dominance}</div>
@@ -626,15 +675,40 @@ export function initHudController({
           )
           .join("")}
       </div>
+      ${starsListHtml}
       <div class="card-actions">
         <button id="btn-immerse" class="card-btn" type="button">Immergiti nella Costellazione</button>
         <button id="btn-back-orbit" class="card-btn card-btn-secondary" type="button">Torna all'Orbita</button>
       </div>
     `;
     cardEl.classList.remove("hidden");
+    cardEl.querySelector("#btn-toggle-callouts")?.addEventListener("click", () => {
+      showStarCallouts = !showStarCallouts;
+      renderCard();
+    });
     cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
       isCardMinimized = true;
       renderCard();
+    });
+    cardEl.querySelectorAll(".creature-star-item[data-star-id]").forEach((btn) => {
+      const sid = btn.getAttribute("data-star-id");
+      btn.addEventListener("mouseenter", () => {
+        hoveredStarId = sid;
+        hoverFromCanvas = false;
+        syncHoveredListHighlight();
+      });
+      btn.addEventListener("mouseleave", () => {
+        if (hoveredStarId === sid) hoveredStarId = null;
+        syncHoveredListHighlight();
+      });
+      btn.addEventListener("click", () => {
+        hoveredStarId = null;
+        hoverFromCanvas = false;
+        cameraCtrl.selectStar(creature.id, sid);
+        const act = simulator.getActor(creature.id);
+        if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3);
+        renderCard();
+      });
     });
     cardEl.querySelector("#btn-immerse")?.addEventListener("click", () => {
       const hub = (creature.stars || []).find((s) => s.is_core_hub) || creature.stars?.[0];
@@ -647,6 +721,9 @@ export function initHudController({
     });
     cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
       isCardMinimized = false;
+      showStarCallouts = false;
+      hoveredStarId = null;
+      hoverFromCanvas = false;
       cameraCtrl.resetOrbit();
       if (onResetOrbit) onResetOrbit();
       renderCard();
@@ -655,7 +732,7 @@ export function initHudController({
 
   function updateStarLabels() {
     if (!labelsEl) return;
-    if (cameraCtrl.mode !== "CONSTELLATION" || !cameraCtrl.selectedCreatureId) {
+    if (cameraCtrl.mode === "ORBIT" || cameraCtrl.mode === "CRATER" || !cameraCtrl.selectedCreatureId) {
       labelsEl.innerHTML = "";
       return;
     }
@@ -680,21 +757,110 @@ export function initHudController({
       if (sx < 20 || sx > w - 20 || sy < 50 || sy > h - 20) continue;
       candidates.push({ star: rec.data, sx, sy, dist });
     }
-    // Keep UI crisp: show core hub + selected + up to 11 nearest stars
+
+    if (candidates.length === 0) {
+      labelsEl.innerHTML = "";
+      return;
+    }
+
+    if (!showStarCallouts) {
+      const targetId = hoveredStarId || (cameraCtrl.mode === "CONSTELLATION" ? cameraCtrl.selectedStarId : null);
+      const target = targetId ? candidates.find((c) => c.star.id === targetId) : null;
+      if (!target) {
+        labelsEl.innerHTML = "";
+        return;
+      }
+      const isHovered = Boolean(hoveredStarId && target.star.id === hoveredStarId);
+      labelsEl.innerHTML = `<div class="star-label ${target.star.is_core_hub ? "is-core" : ""} ${isHovered ? "is-hovered" : ""}" style="left:${target.sx.toFixed(1)}px;top:${target.sy.toFixed(1)}px">${escapeHtml(target.star.label)}</div>`;
+      return;
+    }
+
+    // External radial callouts with anti-overlap spacing and golden leader lines
     candidates.sort((a, b) => {
-      if (a.star.id === cameraCtrl.selectedStarId) return -1;
-      if (b.star.id === cameraCtrl.selectedStarId) return 1;
+      const aPri = a.star.id === hoveredStarId || a.star.id === cameraCtrl.selectedStarId ? 1 : 0;
+      const bPri = b.star.id === hoveredStarId || b.star.id === cameraCtrl.selectedStarId ? 1 : 0;
+      if (aPri !== bPri) return bPri - aPri;
       if (a.star.is_core_hub !== b.star.is_core_hub) return a.star.is_core_hub ? -1 : 1;
       return a.dist - b.dist;
     });
 
-    const visible = candidates.slice(0, 12);
-    labelsEl.innerHTML = visible
-      .map(
-        (v) =>
-          `<div class="star-label ${v.star.is_core_hub ? "is-core" : ""}" style="left:${v.sx.toFixed(1)}px;top:${v.sy.toFixed(1)}px">${escapeHtml(v.star.label)}</div>`
-      )
+    const visible = candidates.slice(0, 10);
+    let cx = 0;
+    let cy = 0;
+    for (const v of visible) {
+      cx += v.sx;
+      cy += v.sy;
+    }
+    cx /= visible.length;
+    cy /= visible.length;
+
+    let clusterR = 0;
+    for (const v of visible) {
+      const d = Math.hypot(v.sx - cx, v.sy - cy);
+      if (d > clusterR) clusterR = d;
+    }
+    const pushR = Math.max(115, clusterR + 78);
+
+    const leftCol = [];
+    const rightCol = [];
+    for (const v of visible) {
+      let dx = v.sx - cx;
+      let dy = v.sy - cy;
+      if (Math.hypot(dx, dy) < 8) {
+        dx = v.star.is_core_hub ? 0.35 : -0.6;
+        dy = -0.8;
+      }
+      const len = Math.hypot(dx, dy) || 1;
+      let lx = cx + (dx / len) * pushR;
+      let ly = cy + (dy / len) * pushR * 0.86;
+      // Avoid overlapping the bottom-left HUD card
+      if (!isCardMinimized && lx < 325 && ly > h - 410) {
+        lx = Math.max(lx, cx + pushR * 0.72);
+        if (lx < 325 && ly > h - 410) ly = Math.min(ly, h - 420);
+      }
+      lx = Math.min(w - 95, Math.max(95, lx));
+      ly = Math.min(h - 42, Math.max(76, ly));
+      const item = { ...v, lx, ly };
+      if (lx < cx) leftCol.push(item);
+      else rightCol.push(item);
+    }
+
+    const relaxColumn = (col) => {
+      col.sort((a, b) => a.ly - b.ly);
+      const minGap = 28;
+      for (let i = 1; i < col.length; i++) {
+        if (col[i].ly - col[i - 1].ly < minGap) {
+          col[i].ly = col[i - 1].ly + minGap;
+        }
+      }
+      if (col.length > 0 && col[col.length - 1].ly > h - 42) {
+        col[col.length - 1].ly = h - 42;
+        for (let i = col.length - 2; i >= 0; i--) {
+          if (col[i + 1].ly - col[i].ly < minGap) {
+            col[i].ly = Math.max(76, col[i + 1].ly - minGap);
+          }
+        }
+      }
+    };
+    relaxColumn(leftCol);
+    relaxColumn(rightCol);
+    const placed = [...leftCol, ...rightCol];
+
+    const linesSvg = `<svg class="star-callout-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${placed
+      .map((v) => {
+        const isHot = v.star.id === hoveredStarId || v.star.id === cameraCtrl.selectedStarId;
+        return `<line class="star-callout-line ${v.star.is_core_hub ? "is-core" : ""} ${isHot ? "is-hovered" : ""}" x1="${v.sx.toFixed(1)}" y1="${v.sy.toFixed(1)}" x2="${v.lx.toFixed(1)}" y2="${v.ly.toFixed(1)}" />`;
+      })
+      .join("")}</svg>`;
+
+    const tagsHtml = placed
+      .map((v) => {
+        const isHot = v.star.id === hoveredStarId || v.star.id === cameraCtrl.selectedStarId;
+        return `<div class="star-label is-callout ${v.star.is_core_hub ? "is-core" : ""} ${isHot ? "is-hovered" : ""}" style="left:${v.lx.toFixed(1)}px;top:${v.ly.toFixed(1)}px">${escapeHtml(v.star.label)}</div>`;
+      })
       .join("");
+
+    labelsEl.innerHTML = linesSvg + tagsHtml;
   }
 
   // Pointer & keyboard handlers
@@ -723,6 +889,28 @@ export function initHudController({
     pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
+
+    if (cameraCtrl.mode !== "ORBIT" && cameraCtrl.mode !== "CRATER" && cameraCtrl.selectedCreatureId) {
+      const actor = simulator.getActor(cameraCtrl.selectedCreatureId);
+      const starHits = actor ? raycaster.intersectObjects(actor.getStarMeshes(), false) : [];
+      if (starHits.length > 0 && tooltipEl) {
+        const st = starHits[0].object.userData.star;
+        hoveredStarId = st.id;
+        hoverFromCanvas = true;
+        syncHoveredListHighlight();
+        tooltipEl.innerHTML = `<strong>${st.is_core_hub ? "★ " : ""}${escapeHtml(st.label)}</strong>${st.area ? ` · ${escapeHtml(st.area)}` : ""}`;
+        tooltipEl.style.left = `${ev.clientX + 14}px`;
+        tooltipEl.style.top = `${ev.clientY + 14}px`;
+        tooltipEl.classList.remove("hidden");
+        canvas.style.cursor = "pointer";
+        return;
+      }
+      if (hoverFromCanvas) {
+        hoveredStarId = null;
+        hoverFromCanvas = false;
+        syncHoveredListHighlight();
+      }
+    }
 
     const actors = simulator.getActors();
     const hitTargets = actors.flatMap((a) => a.getHitMeshes());
@@ -769,6 +957,28 @@ export function initHudController({
     pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
+
+    if (cameraCtrl.mode !== "ORBIT" && cameraCtrl.mode !== "CRATER" && cameraCtrl.selectedCreatureId) {
+      const actor = simulator.getActor(cameraCtrl.selectedCreatureId);
+      const starHits = actor ? raycaster.intersectObjects(actor.getStarMeshes(), false) : [];
+      if (starHits.length > 0 && tooltipEl) {
+        const st = starHits[0].object.userData.star;
+        hoveredStarId = st.id;
+        hoverFromCanvas = true;
+        syncHoveredListHighlight();
+        tooltipEl.innerHTML = `<strong>${st.is_core_hub ? "★ " : ""}${escapeHtml(st.label)}</strong>${st.area ? ` · ${escapeHtml(st.area)}` : ""}`;
+        tooltipEl.style.left = `${ev.clientX + 14}px`;
+        tooltipEl.style.top = `${ev.clientY + 14}px`;
+        tooltipEl.classList.remove("hidden");
+        canvas.style.cursor = "pointer";
+        return;
+      }
+      if (hoverFromCanvas) {
+        hoveredStarId = null;
+        hoverFromCanvas = false;
+        syncHoveredListHighlight();
+      }
+    }
 
     const actors = simulator.getActors();
     // Prioritize star selection when inside Companion or Constellation
@@ -824,6 +1034,9 @@ export function initHudController({
       cameraCtrl.stepBack();
       if (cameraCtrl.mode === "ORBIT") {
         isCardMinimized = false;
+        showStarCallouts = false;
+        hoveredStarId = null;
+        hoverFromCanvas = false;
         if (onResetOrbit) onResetOrbit();
       }
       renderCard();
@@ -835,6 +1048,9 @@ export function initHudController({
       cameraCtrl.stepBack();
       if (cameraCtrl.mode === "ORBIT") {
         isCardMinimized = false;
+        showStarCallouts = false;
+        hoveredStarId = null;
+        hoverFromCanvas = false;
         if (onResetOrbit) onResetOrbit();
       }
       renderCard();
@@ -845,5 +1061,6 @@ export function initHudController({
     updateStatsAndBanner,
     renderCard,
     updateStarLabels,
+    getHighlightedStarId: () => hoveredStarId || cameraCtrl.selectedStarId,
   };
 }
