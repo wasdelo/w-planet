@@ -820,3 +820,53 @@ test("land dinosaurs distribute in 2:1 ratio between main continent and crater i
   sim.dispose();
   planet.dispose();
 });
+
+test("coastal breaking waves cover 40% of coastline in random sections >= 6% each", async () => {
+  const { generateCoastalSurfSections, createPrimordialPlanet } = await import("../src/planet.js");
+
+  const signatures = new Set();
+  for (let seed = 1; seed <= 10; seed++) {
+    const res = generateCoastalSurfSections({ seed });
+    assert.ok(res.totalCoastLen > 1.0, `Expected non-trivial coastline length, got ${res.totalCoastLen}`);
+    assert.ok(res.loops.length >= 2, `Expected at least 2 coastline loops (main + island), got ${res.loops.length}`);
+    assert.ok(
+      Math.abs(res.activeFraction - 0.40) <= 0.015,
+      `Seed ${seed}: expected activeFraction ~0.40, got ${res.activeFraction}`
+    );
+    assert.ok(res.sections.length >= 1, `Seed ${seed}: expected at least 1 surf section`);
+    for (const sec of res.sections) {
+      assert.ok(sec.fraction >= 0.06, `Seed ${seed}: section fraction ${sec.fraction} is below 6%`);
+    }
+    signatures.add(res.sections.map((s) => `${s.loopIndex}:${s.startS.toFixed(3)}:${s.length.toFixed(3)}`).join("|"));
+  }
+  assert.ok(signatures.size >= 5, `Expected random section placements across seeds, got ${signatures.size} unique`);
+
+  const planet = createPrimordialPlanet([]);
+  const oceanGeo = planet.oceanMesh.geometry;
+  const shoreHAttr = oceanGeo.getAttribute("aShoreH");
+  const surfMaskAttr = oceanGeo.getAttribute("aSurfMask");
+  const surfPhaseAttr = oceanGeo.getAttribute("aSurfPhase");
+  assert.ok(shoreHAttr && surfMaskAttr && surfPhaseAttr, "Expected coastal surf attributes on oceanGeo");
+
+  let coastVerts = 0;
+  let activeCoastVerts = 0;
+  for (let i = 0; i < shoreHAttr.count; i++) {
+    if (Math.abs(shoreHAttr.getX(i)) < 0.035) {
+      coastVerts++;
+      if (surfMaskAttr.getX(i) > 0.3) activeCoastVerts++;
+    }
+  }
+  assert.ok(coastVerts > 50, `Expected >50 coastline ocean vertices, got ${coastVerts}`);
+  const activeRatio = activeCoastVerts / coastVerts;
+  assert.ok(
+    activeRatio >= 0.26 && activeRatio <= 0.54,
+    `Expected active coastline vertex ratio in [0.26, 0.54], got ${activeRatio}`
+  );
+
+  const oceanMat = planet.oceanMesh.material;
+  assert.match(oceanMat.vertexShader, /aSurfMask/);
+  assert.match(oceanMat.fragmentShader, /vSurfMask/);
+  assert.match(oceanMat.fragmentShader, /breakFoam/);
+
+  planet.dispose();
+});

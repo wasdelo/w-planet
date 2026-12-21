@@ -307,6 +307,266 @@ function _isFarEnough(list, dir, minDot) {
   return true;
 }
 
+function _mulberry32(seed) {
+  let a = seed >>> 0;
+  return function rand() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Extracts closed coastline loops via Marching Triangles on sampleTerrainHeight(v) === 0
+ * and randomly selects contiguous surf sections totaling 40% of the coastline, each >= 6%.
+ */
+export function generateCoastalSurfSections(options = {}) {
+  const seed = options.seed ?? Math.floor(Math.random() * 1e9);
+  const rand = _mulberry32(seed);
+
+  const probeGeo = new THREE.IcosahedronGeometry(1.0, 20);
+  const posAttr = probeGeo.attributes.position;
+  const idxAttr = probeGeo.index;
+  const triCount = idxAttr ? idxAttr.count / 3 : posAttr.count / 3;
+
+  const heightCache = new Map();
+  const vTmp = new THREE.Vector3();
+  function getVertexData(attrIdx) {
+    vTmp.fromBufferAttribute(posAttr, attrIdx).normalize();
+    const x = vTmp.x;
+    const y = vTmp.y;
+    const z = vTmp.z;
+    const key = `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
+    let h = heightCache.get(key);
+    if (h === undefined) {
+      h = _sampleTerrainHeightXYZ(x, y, z);
+      if (h === 0) h = -1e-6;
+      heightCache.set(key, h);
+    }
+    return { x, y, z, key, h };
+  }
+
+  const edgePointCache = new Map();
+  const segments = [];
+  const adj = new Map();
+
+  function addAdj(edgeKey, segIdx) {
+    let list = adj.get(edgeKey);
+    if (!list) {
+      list = [];
+      adj.set(edgeKey, list);
+    }
+    list.push(segIdx);
+  }
+
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+    const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+    const verts = [getVertexData(i0), getVertexData(i1), getVertexData(i2)];
+
+    const crossings = [];
+    for (let e = 0; e < 3; e++) {
+      const a = verts[e];
+      const b = verts[(e + 1) % 3];
+      if ((a.h >= 0) !== (b.h >= 0)) {
+        const edgeKey = a.key < b.key ? `${a.key}|${b.key}` : `${b.key}|${a.key}`;
+        let pt = edgePointCache.get(edgeKey);
+        if (!pt) {
+          const frac = -a.h / (b.h - a.h);
+          const px = a.x + (b.x - a.x) * frac;
+          const py = a.y + (b.y - a.y) * frac;
+          const pz = a.z + (b.z - a.z) * frac;
+          const invL = 1.0 / Math.hypot(px, py, pz);
+          pt = { x: px * invL, y: py * invL, z: pz * invL };
+          edgePointCache.set(edgeKey, pt);
+        }
+        crossings.push({ edgeKey, pt });
+      }
+    }
+
+    if (crossings.length === 2) {
+      const segIdx = segments.length;
+      segments.push({
+        kA: crossings[0].edgeKey,
+        pA: crossings[0].pt,
+        kB: crossings[1].edgeKey,
+        pB: crossings[1].pt,
+        used: false,
+      });
+      addAdj(crossings[0].edgeKey, segIdx);
+      addAdj(crossings[1].edgeKey, segIdx);
+    }
+  }
+
+  probeGeo.dispose();
+
+  const loops = [];
+  for (let s = 0; s < segments.length; s++) {
+    if (segments[s].used) continue;
+    const firstSeg = segments[s];
+    firstSeg.used = true;
+
+    const points = [firstSeg.pA, firstSeg.pB];
+    const startKey = firstSeg.kA;
+    let curKey = firstSeg.kB;
+
+    while (curKey !== startKey) {
+      const neighbors = adj.get(curKey);
+      if (!neighbors) break;
+      let nextSeg = null;
+      for (let j = 0; j < neighbors.length; j++) {
+        const cand = segments[neighbors[j]];
+        if (!cand.used) {
+          nextSeg = cand;
+          break;
+        }
+      }
+      if (!nextSeg) break;
+      nextSeg.used = true;
+      if (nextSeg.kA === curKey) {
+        points.push(nextSeg.pB);
+        curKey = nextSeg.kB;
+      } else {
+        points.push(nextSeg.pA);
+        curKey = nextSeg.kA;
+      }
+    }
+
+    if (curKey === startKey && points.length > 1) {
+      points.pop();
+    }
+    if (points.length < 4) continue;
+
+    const cumLen = new Float32Array(points.length);
+    let totalLen = 0;
+    let sumZ = 0;
+    for (let i = 0; i < points.length; i++) {
+      cumLen[i] = totalLen;
+      const p0 = points[i];
+      const p1 = points[(i + 1) % points.length];
+      totalLen += Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z);
+      sumZ += p0.z;
+    }
+    if (totalLen < 0.08) continue;
+
+    loops.push({
+      points,
+      cumLen,
+      totalLen,
+      hemisphere: sumZ / points.length >= 0 ? "main" : "island",
+    });
+  }
+
+  let totalCoastLen = 0;
+  for (let i = 0; i < loops.length; i++) {
+    totalCoastLen += loops[i].totalLen;
+  }
+
+  const targetFraction = 0.40;
+  const sectionCount = rand() < 0.5 ? 4 : 5;
+  const minFrac = 0.064;
+  const remFrac = Math.max(0.0, targetFraction - sectionCount * minFrac);
+  const weights = [];
+  let weightSum = 0;
+  for (let i = 0; i < sectionCount; i++) {
+    const w = 0.25 + rand();
+    weights.push(w);
+    weightSum += w;
+  }
+
+  const sectionLengths = weights
+    .map((w) => (minFrac + remFrac * (w / weightSum)) * totalCoastLen)
+    .sort((a, b) => b - a);
+
+  const minGap = 0.025 * totalCoastLen;
+  const loopBuckets = loops.map(() => []);
+  const loopUsed = new Float64Array(loops.length);
+
+  for (let i = 0; i < sectionLengths.length; i++) {
+    const secLen = sectionLengths[i];
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+    let fallbackIdx = 0;
+    let maxSlack = -Infinity;
+
+    for (let l = 0; l < loops.length; l++) {
+      const count = loopBuckets[l].length;
+      const slack = loops[l].totalLen - loopUsed[l] - (count + 1) * minGap;
+      if (slack > maxSlack) {
+        maxSlack = slack;
+        fallbackIdx = l;
+      }
+      if (slack >= secLen) {
+        const score = slack * (0.35 + rand());
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = l;
+        }
+      }
+    }
+
+    const chosen = bestIdx >= 0 ? bestIdx : fallbackIdx;
+    loopBuckets[chosen].push(secLen);
+    loopUsed[chosen] += secLen;
+  }
+
+  const sections = [];
+  for (let l = 0; l < loops.length; l++) {
+    const lens = loopBuckets[l];
+    if (lens.length === 0) continue;
+
+    // Shuffle assigned lengths on this loop
+    for (let i = lens.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = lens[i];
+      lens[i] = lens[j];
+      lens[j] = tmp;
+    }
+
+    const loopLen = loops[l].totalLen;
+    const sumLen = lens.reduce((acc, val) => acc + val, 0);
+    const freeLen = Math.max(0.01, loopLen - sumLen);
+    const m = lens.length;
+    const baseGap = Math.min(minGap, freeLen / m);
+    const extraGap = Math.max(0.0, freeLen - baseGap * m);
+    const gapWeights = [];
+    let gapWeightSum = 0;
+    for (let j = 0; j < m; j++) {
+      const gw = 0.2 + rand();
+      gapWeights.push(gw);
+      gapWeightSum += gw;
+    }
+
+    let cursor = rand() * loopLen;
+    for (let j = 0; j < m; j++) {
+      const gap = baseGap + extraGap * (gapWeights[j] / gapWeightSum);
+      const startS = ((cursor % loopLen) + loopLen) % loopLen;
+      const length = lens[j];
+      sections.push({
+        loopIndex: l,
+        startS,
+        length,
+        fraction: totalCoastLen > 0 ? length / totalCoastLen : 0,
+        phaseOffset: rand() * Math.PI * 2.0,
+      });
+      cursor += length + gap;
+    }
+  }
+
+  const activeLen = sections.reduce((acc, s) => acc + s.length, 0);
+  const activeFraction = totalCoastLen > 0 ? activeLen / totalCoastLen : 0;
+
+  return {
+    loops,
+    sections,
+    totalCoastLen,
+    activeFraction,
+  };
+}
+
 function _buildMiniatureFloraGroup() {
   const floraGroup = new THREE.Group();
   floraGroup.name = "spore-miniature-flora";
@@ -885,14 +1145,75 @@ export function createPrimordialPlanet(planktonList = []) {
   group.add(terrainMesh);
 
   // 2. Translucent deep dark-blue ocean on high-detail uniform icosahedron (zero polar pinching)
+  const coastalSurf = generateCoastalSurfSections();
+  const coastPosZ = [];
+  const coastNegZ = [];
+  const coastAll = [];
+
+  for (let l = 0; l < coastalSurf.loops.length; l++) {
+    const loop = coastalSurf.loops[l];
+    const loopSecs = coastalSurf.sections.filter((s) => s.loopIndex === l);
+    const totalLen = loop.totalLen;
+    for (let pIdx = 0; pIdx < loop.points.length; pIdx++) {
+      const pt = loop.points[pIdx];
+      const s = loop.cumLen[pIdx];
+      let surfMask = 0.0;
+      let surfPhase = 0.0;
+      for (let k = 0; k < loopSecs.length; k++) {
+        const sec = loopSecs[k];
+        const rel = (((s - sec.startS) % totalLen) + totalLen) % totalLen;
+        if (rel <= sec.length) {
+          const dEdge = Math.min(rel, sec.length - rel);
+          const feather = Math.min(0.08, sec.length * 0.14);
+          const m = THREE.MathUtils.smoothstep(dEdge, 0.0, feather);
+          if (m > surfMask) {
+            surfMask = m;
+            surfPhase = sec.phaseOffset + s * 1.4;
+          }
+        }
+      }
+      const entry = { x: pt.x, y: pt.y, z: pt.z, surfMask, surfPhase };
+      coastAll.push(entry);
+      if (pt.z >= 0) coastPosZ.push(entry);
+      else coastNegZ.push(entry);
+    }
+  }
+
   const oceanGeo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 36);
   const oPos = oceanGeo.attributes.position;
   const oDepths = new Float32Array(oPos.count);
+  const oShoreH = new Float32Array(oPos.count);
+  const oSurfMask = new Float32Array(oPos.count);
+  const oSurfPhase = new Float32Array(oPos.count);
+
   for (let i = 0; i < oPos.count; i++) {
     v.fromBufferAttribute(oPos, i).normalize();
-    oDepths[i] = THREE.MathUtils.clamp(-sampleTerrainHeight(v), 0.0, 1.0);
+    const h = sampleTerrainHeight(v);
+    oDepths[i] = THREE.MathUtils.clamp(-h, 0.0, 1.0);
+    oShoreH[i] = h;
+
+    if (h > -0.22 && h < 0.12 && coastAll.length > 0) {
+      const bucket = v.z >= 0 ? (coastPosZ.length > 0 ? coastPosZ : coastAll) : (coastNegZ.length > 0 ? coastNegZ : coastAll);
+      let bestDot = -2.0;
+      let bestEntry = null;
+      for (let j = 0; j < bucket.length; j++) {
+        const c = bucket[j];
+        const d = v.x * c.x + v.y * c.y + v.z * c.z;
+        if (d > bestDot) {
+          bestDot = d;
+          bestEntry = c;
+        }
+      }
+      if (bestEntry) {
+        oSurfMask[i] = bestEntry.surfMask;
+        oSurfPhase[i] = bestEntry.surfPhase;
+      }
+    }
   }
   oceanGeo.setAttribute("aDepth", new THREE.BufferAttribute(oDepths, 1));
+  oceanGeo.setAttribute("aShoreH", new THREE.BufferAttribute(oShoreH, 1));
+  oceanGeo.setAttribute("aSurfMask", new THREE.BufferAttribute(oSurfMask, 1));
+  oceanGeo.setAttribute("aSurfPhase", new THREE.BufferAttribute(oSurfPhase, 1));
   const oceanMat = createOceanMaterial();
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.name = "spore-ocean";
@@ -1143,6 +1464,11 @@ export function createPrimordialPlanet(planktonList = []) {
     group,
     terrainMesh,
     oceanMesh,
+    coastalSurf: {
+      totalCoastLen: coastalSurf.totalCoastLen,
+      activeFraction: coastalSurf.activeFraction,
+      sections: coastalSurf.sections,
+    },
     craterLakeMesh,
     craterBubblesMesh,
     atmosphereMesh,

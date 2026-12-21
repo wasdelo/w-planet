@@ -419,7 +419,13 @@ export function createOceanMaterial() {
       uniform vec4 uSwimmerPos[8];
       uniform vec4 uSwimmerFwd[8];
       attribute float aDepth;
+      attribute float aShoreH;
+      attribute float aSurfMask;
+      attribute float aSurfPhase;
       varying float vDepth;
+      varying float vShoreH;
+      varying float vSurfMask;
+      varying float vSurfPhase;
       varying float vWaveHeight;
       varying float vWakeHeight;
       varying vec3 vWorldPos;
@@ -427,6 +433,9 @@ export function createOceanMaterial() {
       varying vec3 vLocalPos;
       void main() {
         vDepth = aDepth;
+        vShoreH = aShoreH;
+        vSurfMask = aSurfMask;
+        vSurfPhase = aSurfPhase;
         vec3 dir = normalize(position);
         vec3 wDir = normalize(
           dir +
@@ -486,7 +495,16 @@ export function createOceanMaterial() {
         }
 
         float dampedWake = wakeH * coastDamp;
-        float waveH = (w1 + w2 + w3 + w4) * coastDamp + dampedWake;
+        float surfH = 0.0;
+        if (aSurfMask > 0.005) {
+          float dShoreV = -aShoreH;
+          float surfBandV = smoothstep(-0.015, 0.010, dShoreV) * (1.0 - smoothstep(0.055, 0.115, dShoreV));
+          float surfPhaseV = dShoreV * 44.0 + uTime * 1.45 + aSurfPhase;
+          float surfRollerV = pow(0.5 + 0.5 * sin(surfPhaseV), 2.4);
+          float runupV = smoothstep(0.025, -0.008, dShoreV) * smoothstep(-0.025, -0.002, dShoreV) * (0.5 + 0.5 * sin(surfPhaseV - 0.6));
+          surfH = aSurfMask * (surfBandV * surfRollerV * 0.048 + runupV * 0.022);
+        }
+        float waveH = (w1 + w2 + w3 + w4) * coastDamp + dampedWake + surfH;
         vWaveHeight = waveH;
         vWakeHeight = dampedWake;
         vec3 displaced = position + normal * waveH;
@@ -503,6 +521,9 @@ export function createOceanMaterial() {
       uniform vec4 uSwimmerPos[8];
       uniform vec4 uSwimmerFwd[8];
       varying float vDepth;
+      varying float vShoreH;
+      varying float vSurfMask;
+      varying float vSurfPhase;
       varying float vWaveHeight;
       varying float vWakeHeight;
       varying vec3 vWorldPos;
@@ -602,14 +623,32 @@ export function createOceanMaterial() {
         col *= (0.58 + 0.50 * sunLight);
         col += vec3(0.68, 0.82, 1.0) * spec;
 
-        float shoreFoam = smoothstep(0.032, 0.004, vDepth) * smoothstep(0.45, 0.78, ripples) * 0.32;
+        float shoreFoam = smoothstep(0.032, 0.004, vDepth) * smoothstep(0.45, 0.78, ripples) * 0.14;
         col = mix(col, vec3(0.84, 0.93, 0.98), shoreFoam);
+
+        float breakFoam = 0.0;
+        if (vSurfMask > 0.005 && vShoreH > -0.12 && vShoreH < 0.04) {
+          float dShore = -vShoreH + (ripples - 0.5) * 0.014;
+          float wPhase = dShore * 46.0 + uTime * 1.45 + vSurfPhase;
+          float primaryEnv = smoothstep(-0.004, 0.014, dShore) * (1.0 - smoothstep(0.042, 0.090, dShore));
+          float primaryCrest = pow(max(0.0, sin(wPhase)), 5.0) * primaryEnv;
+          float innerEnv = smoothstep(-0.006, 0.008, dShore) * (1.0 - smoothstep(0.024, 0.058, dShore));
+          float innerCrest = pow(max(0.0, sin(wPhase + 2.35)), 6.0) * innerEnv * 0.72;
+          float swashZone = smoothstep(-0.016, 0.002, dShore) * (1.0 - smoothstep(0.010, 0.028, dShore));
+          float swashPulse = smoothstep(0.20, 0.92, 0.5 + 0.5 * sin(wPhase - 0.75));
+          float lacyNoise = smoothstep(0.32, 0.76, ripples);
+          float swashFoam = swashZone * swashPulse * lacyNoise * 0.65;
+          breakFoam = vSurfMask * clamp(primaryCrest * 0.95 + innerCrest + swashFoam, 0.0, 1.0);
+        }
+        vec3 surfFoamCol = vec3(0.88, 0.95, 0.99) * (0.42 + 0.58 * sunLight);
+        col = mix(col, surfFoamCol, breakFoam * 0.88);
+
         float wakeFoamAmt = clamp(wakeFoam * 0.22, 0.0, 0.24);
         col = mix(col, vec3(0.16, 0.36, 0.56), wakeFoamAmt);
 
         // Visible seabed crust ONLY near coastlines; deep open ocean is dark and opaque
         float depthAlpha = mix(0.95, 0.28, shallowMask);
-        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02 + shoreFoam * 0.18 + wakeFoamAmt * 0.04, 0.24, 0.98);
+        float alpha = clamp(depthAlpha + fresnel * 0.08 + ripples * 0.02 + shoreFoam * 0.18 + breakFoam * 0.42 + wakeFoamAmt * 0.04, 0.24, 0.98);
         gl_FragColor = vec4(col, alpha);
       }
     `,
