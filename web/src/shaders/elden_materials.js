@@ -605,7 +605,8 @@ export function createCraterLakeMaterial() {
         float edgeDamp = smoothstep(0.0, 0.14, aLakeDepth);
         float ripple =
           (sin(dot(dir, vec3(0.6, 0.5, 0.6)) * 55.0 + uTime * 1.4) * 0.008 +
-            cos(dot(dir, vec3(-0.7, 0.4, 0.5)) * 78.0 - uTime * 1.8) * 0.005) *
+            cos(dot(dir, vec3(-0.7, 0.4, 0.5)) * 78.0 - uTime * 1.8) * 0.005 +
+            sin(dot(dir, vec3(0.25, -0.82, 0.51)) * 96.0 + uTime * 2.4) * 0.005) *
           edgeDamp;
 
         float wakeH = 0.0;

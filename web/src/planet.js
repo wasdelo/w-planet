@@ -957,6 +957,126 @@ export function createPrimordialPlanet(planktonList = []) {
   craterLakeMesh.name = "spore-crater-lake";
   group.add(craterLakeMesh);
 
+  // 2c. Simmering primordial soup bubbles & pop rings on crater surface
+  const BUBBLE_COUNT = 18;
+  const bubbleGeo = new THREE.SphereGeometry(1, 14, 10);
+  const bubbleMat = new THREE.MeshStandardMaterial({
+    color: "#a7f3b0",
+    emissive: "#2f6b36",
+    emissiveIntensity: 0.45,
+    roughness: 0.12,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.60,
+    depthWrite: false,
+  });
+  const craterBubblesMesh = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_COUNT);
+  craterBubblesMesh.name = "primordial-soup-bubbles";
+  craterBubblesMesh.renderOrder = 4;
+  group.add(craterBubblesMesh);
+
+  const popRingGeo = new THREE.CircleGeometry(1.0, 20);
+  popRingGeo.rotateX(-Math.PI / 2);
+  const popRingMat = new THREE.MeshBasicMaterial({
+    color: "#b7f4be",
+    transparent: true,
+    opacity: 0.20,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const craterPopRingsMesh = new THREE.InstancedMesh(popRingGeo, popRingMat, BUBBLE_COUNT);
+  craterPopRingsMesh.name = "primordial-soup-pop-ripples";
+  craterPopRingsMesh.renderOrder = 3;
+  group.add(craterPopRingsMesh);
+
+  const _bDummy = new THREE.Object3D();
+  const _bQuat = new THREE.Quaternion();
+  const _bDir = new THREE.Vector3();
+
+  function _updateCraterBubbles(time) {
+    for (let i = 0; i < BUBBLE_COUNT; i++) {
+      const period = 6.5 + _hash01(i * 13 + 7) * 7.5;
+      const offset = _hash01(i * 17 + 3) * period;
+      const activeDur = 2.6 + _hash01(i * 19 + 5) * 2.4;
+      const tCycle = time + offset;
+      const cycleIdx = Math.floor(tCycle / period);
+      const localT = tCycle - cycleIdx * period;
+
+      // Pick deterministic crater-interior spot for this bubble cycle
+      _bDir.copy(CRATER_CENTER);
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const seedBase = i * 37 + cycleIdx * 101 + attempt * 13;
+        const ang = _hash01(seedBase + 1) * Math.PI * 2.0;
+        const rad = Math.sqrt(_hash01(seedBase + 2)) * CRATER_RADIUS_RAD * 0.72;
+        const cand = CRATER_CENTER.clone()
+          .addScaledVector(CRATER_T1, Math.cos(ang) * rad)
+          .addScaledVector(CRATER_T2, Math.sin(ang) * rad)
+          .normalize();
+        if (sampleCraterNormalizedDist(cand) < 0.78) {
+          _bDir.copy(cand);
+          break;
+        }
+      }
+
+      const maxR = 0.07 + Math.pow(_hash01(i * 31 + cycleIdx * 11 + 5), 1.6) * 0.21;
+      _bQuat.setFromUnitVectors(UP_Y, _bDir);
+
+      if (localT < activeDur) {
+        const p = localT / activeDur;
+        let curR = lakeR;
+        let sxz = 0;
+        let sy = 0;
+        if (p < 0.22) {
+          const k = p / 0.22;
+          const ease = k * (2 - k);
+          curR = lakeR - 0.14 + (0.14 + maxR * 0.32) * ease;
+          sxz = maxR * ease * 1.04;
+          sy = maxR * ease * 0.85;
+        } else if (p < 0.86) {
+          curR = lakeR + maxR * 0.32;
+          sxz = maxR * 1.06;
+          sy = maxR * (0.78 + 0.07 * Math.sin(time * 4.5 + i));
+        } else {
+          const k = (p - 0.86) / 0.14;
+          const swell = k < 0.55 ? 1.0 + (k / 0.55) * 0.12 : 1.12 * Math.max(0, 1.0 - (k - 0.55) / 0.45);
+          curR = lakeR + maxR * (0.32 + k * 0.06);
+          sxz = maxR * 1.06 * swell;
+          sy = maxR * 0.80 * swell;
+        }
+        _bDummy.quaternion.copy(_bQuat);
+        _bDummy.position.copy(_bDir).multiplyScalar(curR);
+        _bDummy.scale.set(sxz, sy, sxz);
+        _bDummy.updateMatrix();
+        craterBubblesMesh.setMatrixAt(i, _bDummy.matrix);
+      } else {
+        _bDummy.position.copy(_bDir).multiplyScalar(lakeR);
+        _bDummy.scale.setScalar(0);
+        _bDummy.updateMatrix();
+        craterBubblesMesh.setMatrixAt(i, _bDummy.matrix);
+      }
+
+      const ringStart = activeDur * 0.92;
+      const ringDur = 0.75;
+      if (localT >= ringStart && localT < activeDur + ringDur) {
+        const rk = (localT - ringStart) / (activeDur - ringStart + ringDur);
+        const rScale = maxR * (1.0 + rk * 1.4) * (rk > 0.75 ? Math.max(0, 1 - (rk - 0.75) / 0.25) : 1.0);
+        _bDummy.quaternion.copy(_bQuat);
+        _bDummy.position.copy(_bDir).multiplyScalar(lakeR + 0.015);
+        _bDummy.scale.set(rScale, rScale, rScale);
+        _bDummy.updateMatrix();
+        craterPopRingsMesh.setMatrixAt(i, _bDummy.matrix);
+      } else {
+        _bDummy.position.copy(_bDir).multiplyScalar(lakeR);
+        _bDummy.scale.setScalar(0);
+        _bDummy.updateMatrix();
+        craterPopRingsMesh.setMatrixAt(i, _bDummy.matrix);
+      }
+    }
+    craterBubblesMesh.instanceMatrix.needsUpdate = true;
+    craterPopRingsMesh.instanceMatrix.needsUpdate = true;
+  }
+  _updateCraterBubbles(0);
+
   // 3. Delicate semi-transparent atmosphere enclosing all 3D clouds and flying dinosaurs (no glowing white halo)
   const atmoGeo = new THREE.SphereGeometry(PLANET_RADIUS + 11.2, 64, 48);
   const atmoMat = createAtmosphereMaterial();
@@ -1036,6 +1156,7 @@ export function createPrimordialPlanet(planktonList = []) {
     terrainMesh,
     oceanMesh,
     craterLakeMesh,
+    craterBubblesMesh,
     atmosphereMesh,
     floraGroup: flora.floraGroup,
     microbeGroup,
@@ -1072,6 +1193,7 @@ export function createPrimordialPlanet(planktonList = []) {
       clouds.cloudGroup.rotation.x = Math.sin(time * 0.05) * 0.025;
 
       soupCtrl.update(time, planktonMesh);
+      _updateCraterBubbles(time);
       if (craterLakeMat.uniforms?.uMicrobePos && craterLakeMat.uniforms?.uMicrobeFwd) {
         const mPosArr = craterLakeMat.uniforms.uMicrobePos.value;
         const mFwdArr = craterLakeMat.uniforms.uMicrobeFwd.value;
@@ -1099,6 +1221,12 @@ export function createPrimordialPlanet(planktonList = []) {
       oceanMat.dispose();
       craterLakeGeo.dispose();
       craterLakeMat.dispose();
+      bubbleGeo.dispose();
+      bubbleMat.dispose();
+      craterBubblesMesh.dispose();
+      popRingGeo.dispose();
+      popRingMat.dispose();
+      craterPopRingsMesh.dispose();
       atmoGeo.dispose();
       atmoMat.dispose();
       floraLoaderHandle.dispose();

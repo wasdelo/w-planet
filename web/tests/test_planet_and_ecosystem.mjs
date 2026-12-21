@@ -679,6 +679,38 @@ test("Island C has a natural ~10% crater lake with greenish water where no dinos
 
   const planet = createPrimordialPlanet([]);
   assert.ok(planet.craterLakeMesh, "Expected craterLakeMesh on planet");
+  assert.ok(planet.craterBubblesMesh, "Expected craterBubblesMesh on planet");
+
+  // Verify simmering crater bubbles have varied sizes inside crater and appear/pop over time
+  const bMat = new THREE.Matrix4();
+  const bPos = new THREE.Vector3();
+  const bScale = new THREE.Vector3();
+  const bQuat = new THREE.Quaternion();
+  let minBScale = Infinity;
+  let maxBScale = 0;
+  let sawActiveBubble = false;
+  let sawHiddenBubble = false;
+  for (let t = 0; t <= 16.0; t += 0.4) {
+    planet.update(t);
+    for (let i = 0; i < planet.craterBubblesMesh.count; i++) {
+      planet.craterBubblesMesh.getMatrixAt(i, bMat);
+      bMat.decompose(bPos, bQuat, bScale);
+      const sx = bScale.x;
+      if (sx > 0.01) {
+        sawActiveBubble = true;
+        minBScale = Math.min(minBScale, sx);
+        maxBScale = Math.max(maxBScale, sx);
+        assert.ok(
+          sampleCraterNormalizedDist(bPos.clone().normalize()) < 0.85,
+          `Bubble ${i} spawned outside crater lake at t=${t}`
+        );
+      } else {
+        sawHiddenBubble = true;
+      }
+    }
+  }
+  assert.ok(sawActiveBubble && sawHiddenBubble, "Expected crater bubbles to rise and disappear over time");
+  assert.ok(maxBScale > minBScale * 1.4, `Expected varied bubble sizes, got [${minBScale}, ${maxBScale}]`);
 
   // Verify crater basin depth, raised rim, and ~10% Island C area ratio
   const hCenter = sampleTerrainHeight(CRATER_CENTER);
