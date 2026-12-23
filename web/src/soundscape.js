@@ -86,7 +86,7 @@ export class SpatialSoundscape {
     this.ctx = null;
 
     this.bgmSrc = options.bgmSrc ?? "/assets/audio/planet_bgm.mp3";
-    this.bgmBaseVolume = Number.isFinite(options.bgmBaseVolume) ? options.bgmBaseVolume : 0.24;
+    this.bgmBaseVolume = Number.isFinite(options.bgmBaseVolume) ? options.bgmBaseVolume : 0.55;
     this._bgmAudio = null;
     this.effectiveBgmVolume = 0;
 
@@ -155,7 +155,7 @@ export class SpatialSoundscape {
     const noiseBuffer = this._buildPinkNoiseBuffer(ctx, 4);
 
     const masterGain = ctx.createGain();
-    masterGain.gain.value = this.muted ? 0.0 : 0.85;
+    masterGain.gain.value = this.muted ? 0.0 : 0.55;
     masterGain.connect(ctx.destination);
 
     const tourDuckGain = ctx.createGain();
@@ -304,10 +304,10 @@ export class SpatialSoundscape {
   _applyCurrentGainsToAudio(timeConstant = 0.12) {
     if (!this._nodes || !this.ctx || this.ctx.state !== "running") return;
     const now = this.ctx.currentTime;
-    this._nodes.oceanGain.gain.setTargetAtTime(this.currentMix.ocean * 0.42, now, timeConstant);
-    this._nodes.windGain.gain.setTargetAtTime(this.currentMix.wind * 0.36, now, timeConstant);
-    this._nodes.craterGain.gain.setTargetAtTime(this.currentMix.crater * 0.34, now, timeConstant);
-    this._nodes.cosmosGain.gain.setTargetAtTime(this.currentMix.cosmos * 0.16, now, Math.max(timeConstant, 0.18));
+    this._nodes.oceanGain.gain.setTargetAtTime(this.currentMix.ocean * 0.20, now, timeConstant);
+    this._nodes.windGain.gain.setTargetAtTime(this.currentMix.wind * 0.16, now, timeConstant);
+    this._nodes.craterGain.gain.setTargetAtTime(this.currentMix.crater * 0.16, now, timeConstant);
+    this._nodes.cosmosGain.gain.setTargetAtTime(this.currentMix.cosmos * 0.045, now, Math.max(timeConstant, 0.18));
     this._nodes.tourDuckGain.gain.setTargetAtTime(this.tourDuckValue, now, 0.10);
   }
 
@@ -346,7 +346,7 @@ export class SpatialSoundscape {
     this.muted = Boolean(flag);
     if (this._nodes?.masterGain && this.ctx) {
       const now = this.ctx.currentTime;
-      this._nodes.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.85, now, 0.08);
+      this._nodes.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.55, now, 0.08);
     }
     if (this.muted) {
       this.effectiveBgmVolume = 0;
@@ -363,7 +363,7 @@ export class SpatialSoundscape {
       this.muted = false;
       this.ensureStarted();
       if (this._nodes?.masterGain && this.ctx) {
-        this._nodes.masterGain.gain.setTargetAtTime(0.85, this.ctx.currentTime, 0.08);
+        this._nodes.masterGain.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.08);
       }
       const bgm = this._ensureBgmAudio();
       if (bgm) bgm.play().catch(() => {});
@@ -384,7 +384,7 @@ export class SpatialSoundscape {
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(startFreq * 2.1, now + 0.095);
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(0.16 * clamp01(this.currentMix.crater), now + 0.015);
+    env.gain.linearRampToValueAtTime(0.09 * clamp01(this.currentMix.crater), now + 0.015);
     env.gain.exponentialRampToValueAtTime(0.0001, now + 0.105);
     osc.connect(env);
     env.connect(this._nodes.tourDuckGain);

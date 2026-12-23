@@ -146,7 +146,7 @@ test("SpatialSoundscape integrates gentle planet_bgm.mp3 that ducks during Tour 
   });
 
   assert.equal(ss.bgmSrc, "/assets/audio/planet_bgm.mp3");
-  assert.ok(ss.bgmBaseVolume > 0 && ss.bgmBaseVolume <= 0.30, `bgmBaseVolume should stay gentle, got ${ss.bgmBaseVolume}`);
+  assert.ok(ss.bgmBaseVolume >= 0.40 && ss.bgmBaseVolume <= 0.70, `bgmBaseVolume should sit in balanced 0.40..0.70 range, got ${ss.bgmBaseVolume}`);
 
   const camPos = new THREE.Vector3(0, 0, PLANET_RADIUS + 40);
   for (let i = 0; i < 40; i++) {
