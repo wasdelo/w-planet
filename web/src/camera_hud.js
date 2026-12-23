@@ -808,6 +808,7 @@ function formatSearchTitleWithMarks(title, query) {
 export function initHudController({
   cameraCtrl,
   tourCtrl = null,
+  dayNightCtrl = null,
   camera,
   controls,
   renderer,
@@ -827,6 +828,7 @@ export function initHudController({
   const btnBertin = document.getElementById("btn-bertin");
   const btnCloseBertin = document.getElementById("btn-close-bertin");
   const btnTour = document.getElementById("btn-tour");
+  const btnDayNight = document.getElementById("btn-daynight");
   const tourBarEl = document.getElementById("hud-tour-bar");
   const tourLabelEl = document.getElementById("hud-tour-label");
   const btnExitTour = document.getElementById("btn-exit-tour");
@@ -962,6 +964,22 @@ export function initHudController({
   });
   toggleNoise?.addEventListener("change", () => {
     if (onToggleNoise) onToggleNoise(Boolean(toggleNoise.checked));
+  });
+
+  function updateDayNightUi(state) {
+    if (!btnDayNight || !state) return;
+    btnDayNight.textContent = state.label;
+    btnDayNight.classList.toggle("is-cycle", state.mode === "cycle");
+    btnDayNight.classList.toggle("is-sunset", state.mode === "sunset");
+    btnDayNight.classList.toggle("is-night", state.mode === "night");
+  }
+  if (dayNightCtrl) {
+    updateDayNightUi(dayNightCtrl.getUiState());
+  }
+  btnDayNight?.addEventListener("click", () => {
+    if (!dayNightCtrl) return;
+    dayNightCtrl.cycleMode();
+    updateDayNightUi(dayNightCtrl.getUiState());
   });
 
   function syncSearchActiveRow() {

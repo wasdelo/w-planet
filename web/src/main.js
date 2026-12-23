@@ -6,6 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ContemplativeCameraController, PlanetTourController, initHudController } from "./camera_hud.js";
+import { DayNightController } from "./day_night.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
 import { GlbModelRegistry } from "./creatures/glb_loader.js";
 import { PLANET_RADIUS, createPrimordialPlanet } from "./planet.js";
@@ -66,6 +67,7 @@ const simulator = new EcosystemSimulator(planet, glbRegistry);
 scene.add(simulator.group);
 
 const cameraCtrl = new ContemplativeCameraController();
+const dayNightCtrl = new DayNightController({ mode: "cycle", cycleDuration: 90 });
 let includeNoise = false;
 let currentPayload = null;
 let activeBertinKey = null;
@@ -90,6 +92,7 @@ const tourCtrl = new PlanetTourController({
 hud = initHudController({
   cameraCtrl,
   tourCtrl,
+  dayNightCtrl,
   camera,
   controls,
   renderer,
@@ -164,8 +167,10 @@ function animate() {
     return 1.0;
   };
 
+  dayNightCtrl.update(dt);
+  dayNightCtrl.applyToScene({ hemi, rimLight, coolFill, bloomPass });
   simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId());
-  planet.update(elapsed, simulator.getOceanSwimmers());
+  planet.update(elapsed, simulator.getOceanSwimmers(), dayNightCtrl.sunDir);
   tourCtrl.update(dt, camera, controls, simulator);
   if (tourCtrl.active && tourCtrl.consumeUiDirty()) {
     hud.updateTourUi(tourCtrl.getStatus());

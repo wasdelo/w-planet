@@ -125,6 +125,11 @@ body {
   gap: 10px;
 }
 
+.hud-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .hud-brand {
   padding: 8px 14px;
   border-radius: 14px;
@@ -684,6 +689,22 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.hud-pill-daynight.is-cycle {
+  border-color: rgba(125, 211, 252, 0.45);
+}
+
+.hud-pill-daynight.is-sunset {
+  border-color: rgba(251, 146, 60, 0.72);
+  background: rgba(251, 146, 60, 0.16);
+  color: #fed7aa;
+}
+
+.hud-pill-daynight.is-night {
+  border-color: rgba(129, 140, 248, 0.72);
+  background: rgba(30, 41, 82, 0.75);
+  color: #c7d2fe;
 }
 
 .hud-kbd,

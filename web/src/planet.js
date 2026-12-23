@@ -1692,7 +1692,14 @@ export function createPrimordialPlanet(planktonList = []) {
       return planktonMesh;
     },
     rebuildPlankton,
-    update(time, swimmers = []) {
+    update(time, swimmers = [], sunDir = null) {
+      if (sunDir) {
+        if (oceanMat.uniforms?.uSunDir) oceanMat.uniforms.uSunDir.value.copy(sunDir);
+        if (openWaveMat.uniforms?.uSunDir) openWaveMat.uniforms.uSunDir.value.copy(sunDir);
+        if (craterLakeMat.uniforms?.uSunDir) craterLakeMat.uniforms.uSunDir.value.copy(sunDir);
+        if (atmoMat.uniforms?.uSunDir) atmoMat.uniforms.uSunDir.value.copy(sunDir);
+        if (clouds.cloudMat.uniforms?.uSunDir) clouds.cloudMat.uniforms.uSunDir.value.copy(sunDir);
+      }
       if (oceanMat.uniforms?.uTime) oceanMat.uniforms.uTime.value = time;
       if (openWaveMat.uniforms?.uTime) openWaveMat.uniforms.uTime.value = time;
       _updateOpenOceanWaves(time);

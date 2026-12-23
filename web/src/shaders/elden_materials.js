@@ -908,6 +908,11 @@ export function createCraterLakeMaterial() {
         col = mix(col, vec3(0.32, 0.60, 0.34), wakeAmt);
 
         float edgeFade = smoothstep(0.0, 0.06, vLakeDepth);
+        float nightMask = 1.0 - smoothstep(-0.28, 0.24, dot(nWorld, sunDir));
+        float biolumPulse = 0.78 + 0.22 * sin(uTime * 1.4 + vLakeDepth * 6.0);
+        float biolumMask = nightMask * (0.28 + 0.42 * shallow + 0.35 * smoothstep(0.42, 0.80, ripples) + wakeAmt * 2.2);
+        col += vec3(0.10, 0.68, 0.40) * biolumMask * biolumPulse * 0.55;
+
         float depthAlpha = mix(0.76, 0.44, shallow);
         float alpha = clamp((depthAlpha + fresnel * 0.08 + wakeAmt * 0.03) * edgeFade, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
@@ -937,6 +942,7 @@ export function createAtmosphereMaterial() {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float uTime;
       uniform vec3 uSunDir;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
@@ -945,11 +951,28 @@ export function createAtmosphereMaterial() {
         vec3 nWorld = eldenSafeNormalize(vNormalWorld);
         vec3 viewDir = eldenSafeNormalize(cameraPosition - vWorldPos);
         float fresnel = eldenSafePow(1.0 - clamp(dot(nWorld, viewDir), 0.0, 1.0), 2.8);
-        float sunMix = smoothstep(-0.35, 0.65, dot(nWorld, eldenSafeNormalize(uSunDir)));
+        float sunDot = dot(nWorld, eldenSafeNormalize(uSunDir));
+        float sunMix = smoothstep(-0.35, 0.65, sunDot);
         vec3 dayAir = vec3(0.20, 0.45, 0.78);
         vec3 nightAir = vec3(0.05, 0.12, 0.26);
         vec3 col = mix(nightAir, dayAir, sunMix);
-        float alpha = clamp((0.025 + 0.24 * fresnel) * (0.45 + 0.55 * sunMix), 0.015, 0.28);
+
+        float twX = (sunDot + 0.04) / 0.28;
+        float twilight = exp(-twX * twX);
+        vec3 twilightAir = vec3(0.95, 0.48, 0.24);
+        col = mix(col, twilightAir, twilight * 0.58 * (0.35 + 0.65 * fresnel));
+
+        float nightSide = 1.0 - smoothstep(-0.32, 0.14, sunDot);
+        float absY = abs(nWorld.y);
+        float polarBand = smoothstep(0.64, 0.82, absY) * (1.0 - smoothstep(0.86, 0.98, absY));
+        float lon = atan(nWorld.z, nWorld.x);
+        float curtain = 0.5 + 0.5 * sin(lon * 5.0 + uTime * 0.45 + sin(lon * 2.0 - uTime * 0.25) * 1.4);
+        float curtain2 = 0.5 + 0.5 * sin(lon * 9.0 - uTime * 0.32 + absY * 12.0);
+        float auroraMask = nightSide * polarBand * smoothstep(0.28, 0.92, curtain * 0.65 + curtain2 * 0.35) * (0.45 + 0.55 * fresnel);
+        vec3 auroraCol = mix(vec3(0.14, 0.92, 0.62), vec3(0.45, 0.42, 0.98), curtain2);
+        col += auroraCol * auroraMask * 0.85;
+
+        float alpha = clamp((0.025 + 0.24 * fresnel) * (0.45 + 0.55 * sunMix + 0.28 * twilight) + auroraMask * 0.26, 0.015, 0.42);
         gl_FragColor = vec4(col, alpha);
       }
     `,
