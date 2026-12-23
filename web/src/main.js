@@ -10,8 +10,14 @@ import { ContemplativeCameraController, PlanetTourController, initHudController 
 import { DayNightController } from "./day_night.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
 import { GlbModelRegistry } from "./creatures/glb_loader.js";
-import { PLANET_RADIUS, createPrimordialPlanet } from "./planet.js";
+import {
+  PLANET_RADIUS,
+  createPrimordialPlanet,
+  sampleCraterNormalizedDist,
+  sampleTerrainHeight,
+} from "./planet.js";
 import { createHdrSanitizeShader } from "./shaders/elden_materials.js";
+import { SpatialSoundscape } from "./soundscape.js";
 
 const canvas = document.getElementById("planet-canvas");
 const renderer = new THREE.WebGLRenderer({
@@ -102,11 +108,21 @@ const tourCtrl = new PlanetTourController({
   },
 });
 
+const soundscape = new SpatialSoundscape({
+  planetRadius: PLANET_RADIUS,
+  sampleTerrainHeight,
+  sampleCraterNormalizedDist,
+  onStateChange: (status) => {
+    hud?.updateSoundUi(status);
+  },
+});
+
 hud = initHudController({
   cameraCtrl,
   tourCtrl,
   dayNightCtrl,
   birthCtrl,
+  soundscape,
   camera,
   controls,
   renderer,
@@ -197,6 +213,14 @@ function animate() {
     cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
     controls.update();
   }
+  const selectedActor = cameraCtrl.selectedCreatureId
+    ? simulator.getActor(cameraCtrl.selectedCreatureId)
+    : null;
+  soundscape.update(dt, camera.position, {
+    cameraMode: cameraCtrl.mode,
+    selectedRealm: selectedActor?.data?.realm || null,
+    tourActive: Boolean(tourCtrl.active),
+  });
   hud.updateStarLabels();
   composer.render();
 }

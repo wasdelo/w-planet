@@ -42,6 +42,26 @@
         <span>Sistema / Mail</span>
       </label>
       <button id="btn-daynight" class="hud-pill hud-pill-daynight is-cycle" type="button" title="Ciclo giorno/notte (clicca per cambiare modalità)">⟳ Ciclo</button>
+      <button id="btn-sound" class="hud-pill hud-pill-sound" type="button" title="Paesaggio sonoro spaziale (M)" aria-pressed="true">
+        <svg class="sound-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg class="sound-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+        <span id="btn-sound-label">Suoni</span>
+      </button>
+      <button id="btn-contemplative" class="hud-pill hud-pill-contemplative" type="button" title="Modalità contemplativa / Photo Mode (H)" aria-pressed="false">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        <kbd class="hud-kbd">H</kbd>
+      </button>
       <button id="btn-tour" class="hud-pill" type="button">Tour</button>
       <button id="btn-reset" class="hud-pill hud-pill-ghost" type="button">Orbita</button>
     </div>
@@ -90,7 +110,9 @@
     </div>
   </div>
 
-  <div id="hud-hint">Trascina per orbitare · Scroll per zoom · Click su un dinosauro o stella · ⌘K per cercare · Esc per risalire</div>
+  <div id="hud-hint">Trascina per orbitare · Scroll per zoom · Click su un dinosauro o stella · ⌘K cerca · H contemplativa · M audio · Esc risali</div>
+
+  <button id="hud-contemplative-exit" class="contemplative-exit hidden" type="button">Premi H o clicca qui per mostrare l'interfaccia</button>
 
   <script type="module" src="/src/main.js"></script>
 </body>

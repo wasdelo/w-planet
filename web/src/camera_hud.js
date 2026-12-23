@@ -810,6 +810,7 @@ export function initHudController({
   tourCtrl = null,
   dayNightCtrl = null,
   birthCtrl = null,
+  soundscape = null,
   camera,
   controls,
   renderer,
@@ -830,6 +831,10 @@ export function initHudController({
   const btnCloseBertin = document.getElementById("btn-close-bertin");
   const btnTour = document.getElementById("btn-tour");
   const btnDayNight = document.getElementById("btn-daynight");
+  const btnSound = document.getElementById("btn-sound");
+  const btnSoundLabel = document.getElementById("btn-sound-label");
+  const btnContemplative = document.getElementById("btn-contemplative");
+  const contemplativeExitBtn = document.getElementById("hud-contemplative-exit");
   const tourBarEl = document.getElementById("hud-tour-bar");
   const tourLabelEl = document.getElementById("hud-tour-label");
   const btnExitTour = document.getElementById("btn-exit-tour");
@@ -1016,6 +1021,81 @@ export function initHudController({
     dayNightCtrl.cycleMode();
     updateDayNightUi(dayNightCtrl.getUiState());
   });
+
+  function updateSoundUi(state = soundscape?.getStatus?.()) {
+    if (!btnSound || !state) return;
+    const isMuted = Boolean(state.muted);
+    btnSound.classList.toggle("is-muted", isMuted);
+    btnSound.setAttribute("aria-pressed", isMuted ? "false" : "true");
+    if (btnSoundLabel) {
+      btnSoundLabel.textContent = isMuted ? "Muto" : "Suoni";
+    }
+  }
+  if (soundscape) {
+    updateSoundUi(soundscape.getStatus());
+    const unlockSoundOnce = () => {
+      if (!soundscape.muted && !soundscape.initialized) {
+        soundscape.ensureStarted();
+      }
+      window.removeEventListener("pointerdown", unlockSoundOnce);
+    };
+    window.addEventListener("pointerdown", unlockSoundOnce, { passive: true });
+  }
+  btnSound?.addEventListener("click", () => {
+    if (!soundscape) return;
+    soundscape.toggleMute();
+    updateSoundUi(soundscape.getStatus());
+  });
+
+  let isContemplative = false;
+  let contemplativeIdleTimer = null;
+
+  function _clearContemplativeIdleTimer() {
+    if (contemplativeIdleTimer !== null) {
+      clearTimeout(contemplativeIdleTimer);
+      contemplativeIdleTimer = null;
+    }
+  }
+
+  function _scheduleContemplativeIdleHide() {
+    _clearContemplativeIdleTimer();
+    if (!isContemplative || !contemplativeExitBtn) return;
+    contemplativeExitBtn.classList.remove("is-idle-hidden");
+    contemplativeIdleTimer = setTimeout(() => {
+      if (isContemplative) {
+        contemplativeExitBtn.classList.add("is-idle-hidden");
+      }
+    }, 3500);
+  }
+
+  function setContemplativeMode(flag) {
+    isContemplative = Boolean(flag);
+    document.body.classList.toggle("is-contemplative", isContemplative);
+    btnContemplative?.classList.toggle("active", isContemplative);
+    btnContemplative?.setAttribute("aria-pressed", isContemplative ? "true" : "false");
+    if (isContemplative) {
+      if (isSearchOpen) closeSearch();
+      tooltipEl?.classList.add("hidden");
+      contemplativeExitBtn?.classList.remove("hidden");
+      _scheduleContemplativeIdleHide();
+    } else {
+      _clearContemplativeIdleTimer();
+      contemplativeExitBtn?.classList.add("hidden");
+      contemplativeExitBtn?.classList.remove("is-idle-hidden");
+    }
+  }
+
+  btnContemplative?.addEventListener("click", () => {
+    setContemplativeMode(!isContemplative);
+  });
+  contemplativeExitBtn?.addEventListener("click", () => {
+    setContemplativeMode(false);
+  });
+  window.addEventListener("mousemove", () => {
+    if (isContemplative) {
+      _scheduleContemplativeIdleHide();
+    }
+  }, { passive: true });
 
   function syncSearchActiveRow() {
     if (!searchResultsEl) return;
@@ -1868,23 +1948,45 @@ export function initHudController({
   window.addEventListener("keydown", (ev) => {
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
       ev.preventDefault();
+      if (isContemplative) setContemplativeMode(false);
       if (isSearchOpen) closeSearch();
       else openSearch();
       return;
     }
-    if (ev.key === "/" && !isSearchOpen) {
-      const ae = document.activeElement;
-      const tag = ae?.tagName;
-      if (tag !== "INPUT" && tag !== "TEXTAREA" && !ae?.isContentEditable) {
+    const ae = document.activeElement;
+    const tag = ae?.tagName;
+    const isTyping = tag === "INPUT" || tag === "TEXTAREA" || Boolean(ae?.isContentEditable);
+    if (!isTyping && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      const lowerKey = ev.key.toLowerCase();
+      if (lowerKey === "h") {
         ev.preventDefault();
-        openSearch();
+        setContemplativeMode(!isContemplative);
         return;
       }
+      if (lowerKey === "m") {
+        ev.preventDefault();
+        if (soundscape) {
+          soundscape.toggleMute();
+          updateSoundUi(soundscape.getStatus());
+        }
+        return;
+      }
+    }
+    if (ev.key === "/" && !isSearchOpen && !isTyping) {
+      ev.preventDefault();
+      if (isContemplative) setContemplativeMode(false);
+      openSearch();
+      return;
     }
     if (ev.key === "Escape") {
       if (isSearchOpen) {
         ev.preventDefault();
         closeSearch();
+        return;
+      }
+      if (isContemplative && !birthCtrl?.simSession?.active && !tourCtrl?.active && cameraCtrl.mode === "ORBIT") {
+        ev.preventDefault();
+        setContemplativeMode(false);
         return;
       }
       if (birthCtrl?.simSession?.active) {
@@ -1926,6 +2028,8 @@ export function initHudController({
     updateStarLabels,
     updateTourUi,
     updateSimUi,
+    updateSoundUi,
+    setContemplativeMode,
     getHighlightedStarId: () => hoveredStarId || cameraCtrl.selectedStarId,
   };
 }
