@@ -85,11 +85,26 @@ export class SpatialSoundscape {
     this.running = false;
     this.ctx = null;
 
+    this.bgmSrc = options.bgmSrc ?? "/assets/audio/planet_bgm.mp3";
+    this.bgmBaseVolume = Number.isFinite(options.bgmBaseVolume) ? options.bgmBaseVolume : 0.24;
+    this._bgmAudio = null;
+    this.effectiveBgmVolume = 0;
+
     this.currentMix = { ocean: 0, wind: 0, crater: 0, cosmos: 0 };
     this.tourDuckValue = 1.0;
     this._bubbleTimer = 0.8;
     this._nodes = null;
     this._disposed = false;
+  }
+
+  _ensureBgmAudio() {
+    if (this._bgmAudio || typeof Audio === "undefined" || !this.bgmSrc) return this._bgmAudio;
+    const audio = new Audio(this.bgmSrc);
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.volume = 0;
+    this._bgmAudio = audio;
+    return audio;
   }
 
   _emitState() {
@@ -105,6 +120,8 @@ export class SpatialSoundscape {
       initialized: this.initialized,
       mix: { ...this.currentMix },
       tourDuck: this.tourDuckValue,
+      bgmSrc: this.bgmSrc,
+      bgmVolume: this.effectiveBgmVolume,
     };
   }
 
@@ -314,6 +331,10 @@ export class SpatialSoundscape {
         this._applyCurrentGainsToAudio(0.25);
       }
       this.running = true;
+      const bgm = this._ensureBgmAudio();
+      if (bgm && !this.muted) {
+        bgm.play().catch(() => {});
+      }
       this._emitState();
       return true;
     } catch {
@@ -327,6 +348,13 @@ export class SpatialSoundscape {
       const now = this.ctx.currentTime;
       this._nodes.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.85, now, 0.08);
     }
+    if (this.muted) {
+      this.effectiveBgmVolume = 0;
+      if (this._bgmAudio) this._bgmAudio.volume = 0;
+    } else if (this.initialized) {
+      const bgm = this._ensureBgmAudio();
+      if (bgm) bgm.play().catch(() => {});
+    }
     this._emitState();
   }
 
@@ -337,6 +365,8 @@ export class SpatialSoundscape {
       if (this._nodes?.masterGain && this.ctx) {
         this._nodes.masterGain.gain.setTargetAtTime(0.85, this.ctx.currentTime, 0.08);
       }
+      const bgm = this._ensureBgmAudio();
+      if (bgm) bgm.play().catch(() => {});
       this._emitState();
       return this.muted;
     }
@@ -382,6 +412,15 @@ export class SpatialSoundscape {
     this.currentMix.cosmos += (target.cosmos - this.currentMix.cosmos) * layerAlpha;
     this.tourDuckValue += (target.tourDuck - this.tourDuckValue) * duckAlpha;
 
+    const targetBgm = this.muted ? 0.0 : this.bgmBaseVolume * this.tourDuckValue;
+    this.effectiveBgmVolume += (targetBgm - this.effectiveBgmVolume) * duckAlpha;
+    if (this._bgmAudio) {
+      this._bgmAudio.volume = clamp01(this.effectiveBgmVolume);
+      if (!this.muted && this.initialized && this.tourDuckValue > 0.05 && this._bgmAudio.paused) {
+        this._bgmAudio.play().catch(() => {});
+      }
+    }
+
     this._applyCurrentGainsToAudio(0.12);
 
     if (this.currentMix.crater > 0.04 && !this.muted && this.tourDuckValue > 0.15) {
@@ -413,5 +452,16 @@ export class SpatialSoundscape {
     }
     this.ctx = null;
     this.initialized = false;
+    if (this._bgmAudio) {
+      try {
+        this._bgmAudio.pause();
+        this._bgmAudio.currentTime = 0;
+        this._bgmAudio.src = "";
+      } catch {
+        // ignore audio cleanup errors
+      }
+      this._bgmAudio = null;
+    }
+    this.effectiveBgmVolume = 0;
   }
 }

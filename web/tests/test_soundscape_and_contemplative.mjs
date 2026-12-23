@@ -130,3 +130,36 @@ test("index.html and styles.css wire soundscape and contemplative mode cleanly w
   assert.ok(!/https?:\/\//i.test(html), "index.html must remain 100% offline");
   assert.ok(!/https?:\/\//i.test(css), "styles.css must remain 100% offline");
 });
+
+test("SpatialSoundscape integrates gentle planet_bgm.mp3 that ducks during Tour and mutes cleanly", async () => {
+  const { PLANET_RADIUS, sampleCraterNormalizedDist, sampleTerrainHeight } = await import("../src/planet.js");
+  const { SpatialSoundscape } = await import("../src/soundscape.js");
+
+  const bgmPath = path.join(WEB_ROOT, "assets", "audio", "planet_bgm.mp3");
+  assert.ok(fs.existsSync(bgmPath), "Expected planet_bgm.mp3 to exist in web/assets/audio/");
+  assert.ok(fs.statSync(bgmPath).size > 10000, "Expected planet_bgm.mp3 to be a non-empty audio file");
+
+  const ss = new SpatialSoundscape({
+    planetRadius: PLANET_RADIUS,
+    sampleTerrainHeight,
+    sampleCraterNormalizedDist,
+  });
+
+  assert.equal(ss.bgmSrc, "/assets/audio/planet_bgm.mp3");
+  assert.ok(ss.bgmBaseVolume > 0 && ss.bgmBaseVolume <= 0.30, `bgmBaseVolume should stay gentle, got ${ss.bgmBaseVolume}`);
+
+  const camPos = new THREE.Vector3(0, 0, PLANET_RADIUS + 40);
+  for (let i = 0; i < 40; i++) {
+    ss.update(0.05, camPos, { cameraMode: "ORBIT", selectedRealm: null, tourActive: false });
+  }
+  assert.ok(Math.abs(ss.effectiveBgmVolume - ss.bgmBaseVolume) < 0.02, `Expected effectiveBgmVolume ~${ss.bgmBaseVolume}, got ${ss.effectiveBgmVolume}`);
+
+  for (let i = 0; i < 40; i++) {
+    ss.update(0.05, camPos, { cameraMode: "COMPANION", selectedRealm: "land", tourActive: true });
+  }
+  assert.ok(ss.effectiveBgmVolume < 0.02, `Expected effectiveBgmVolume to duck near 0 during Tour, got ${ss.effectiveBgmVolume}`);
+
+  ss.setMuted(true);
+  assert.equal(ss.effectiveBgmVolume, 0);
+  ss.dispose();
+});
