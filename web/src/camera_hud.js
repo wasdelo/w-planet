@@ -897,6 +897,8 @@ export function initHudController({
         EMERGE: "Uovo di stelle in emersione dal brodo…",
         HATCH: `Schiusa di ${status.label}…`,
         LEAP: `${status.label} salta fuori dal cratere…`,
+        GLIDE_VEIL: `${status.label} scivola sul velo d'acqua verso il mare…`,
+        SWIM_CROSSING: `${status.label} nuota verso la costa…`,
         TRAVEL: `${status.label} raggiunge il suo bioma…`,
         SETTLED: `Simulazione: ${status.label} (temporaneo)`,
       };

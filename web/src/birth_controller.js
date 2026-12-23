@@ -7,10 +7,12 @@ import {
   CRATER_WATER_H,
   PLANET_RADIUS,
   TERRAIN_AMP,
+  sampleTerrainHeight,
 } from "./planet.js";
 import {
   createCoreStarMaterial,
   createMulticolorEggMaterial,
+  createWaterVeilMaterial,
   updateEldenMaterialUniforms,
 } from "./shaders/elden_materials.js";
 
@@ -50,6 +52,10 @@ const _bCamDir = new THREE.Vector3();
 const _bCamTarget = new THREE.Vector3();
 const _bCamPos = new THREE.Vector3();
 const _bMat = new THREE.Matrix4();
+const _bPitchQuat = new THREE.Quaternion();
+const _bPitchAxis = new THREE.Vector3(1, 0, 0);
+const _bVeilTan = new THREE.Vector3();
+const _bVeilSide = new THREE.Vector3();
 
 function smoothstep01(t) {
   const c = Math.max(0, Math.min(1, t));
@@ -165,6 +171,7 @@ export class BirthController {
     this.group.name = "birth-animations";
 
     this.activeBirths = [];
+    this.fadingVeils = [];
     this.simSession = {
       active: false,
       species: null,
@@ -382,6 +389,100 @@ export class BirthController {
     };
   }
 
+  _createWaterVeilRig() {
+    const segs = 28;
+    const vertCount = (segs + 1) * 2;
+    const positions = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      uvs[i * 4 + 0] = u;
+      uvs[i * 4 + 1] = 0;
+      uvs[i * 4 + 2] = u;
+      uvs[i * 4 + 3] = 1;
+      if (i < segs) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    const mat = createWaterVeilMaterial();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    this.group.add(mesh);
+
+    const rig = {
+      mesh,
+      geo,
+      mat,
+      opacity: 0,
+      trail: [],
+      segs,
+      updateRibbon: (halfWidth, time, opacity) => {
+        rig.opacity = opacity;
+        if (mat.uniforms?.uTime) mat.uniforms.uTime.value = time;
+        if (mat.uniforms?.uOpacity) mat.uniforms.uOpacity.value = opacity;
+        if (rig.trail.length < 2 || opacity <= 0.005) {
+          mesh.visible = false;
+          return;
+        }
+        mesh.visible = true;
+        const posAttr = geo.attributes.position;
+        const nPts = rig.trail.length;
+        for (let i = 0; i <= segs; i++) {
+          const f = (i / segs) * (nPts - 1);
+          const idx0 = Math.min(nPts - 1, Math.floor(f));
+          const idx1 = Math.min(nPts - 1, idx0 + 1);
+          const frac = f - idx0;
+          const p0 = rig.trail[idx0];
+          const p1 = rig.trail[idx1];
+          _bUp.copy(p0).lerp(p1, frac).normalize();
+
+          const prev = rig.trail[Math.max(0, idx0 - 1)];
+          const next = rig.trail[Math.min(nPts - 1, idx0 + 1)];
+          _bVeilTan.copy(next).sub(prev);
+          if (_bVeilTan.lengthSq() < 1e-8) _bVeilTan.set(1, 0, 0);
+          _bVeilTan.addScaledVector(_bUp, -_bVeilTan.dot(_bUp)).normalize();
+          _bVeilSide.crossVectors(_bUp, _bVeilTan).normalize();
+
+          const h = sampleTerrainHeight(_bUp);
+          const surfR = Math.max(PLANET_RADIUS, PLANET_RADIUS + h * TERRAIN_AMP) + 0.14;
+          const u = i / segs;
+          const w = halfWidth * Math.sin(Math.min(1, Math.max(0.06, u)) * Math.PI * 0.85 + 0.15);
+
+          posAttr.setXYZ(
+            i * 2,
+            _bUp.x * surfR - _bVeilSide.x * w,
+            _bUp.y * surfR - _bVeilSide.y * w,
+            _bUp.z * surfR - _bVeilSide.z * w
+          );
+          posAttr.setXYZ(
+            i * 2 + 1,
+            _bUp.x * surfR + _bVeilSide.x * w,
+            _bUp.y * surfR + _bVeilSide.y * w,
+            _bUp.z * surfR + _bVeilSide.z * w
+          );
+        }
+        posAttr.needsUpdate = true;
+      },
+      dispose: () => {
+        this.group.remove(mesh);
+        geo.dispose();
+        mat.dispose();
+      },
+    };
+    return rig;
+  }
+
   _startBirthSequence(creatureId, { isSimulated = false } = {}) {
     const actor = this.simulator?.getActor(creatureId);
     const st = this.simulator?.getState(creatureId);
@@ -404,16 +505,21 @@ export class BirthController {
     actor.group.scale.setScalar(0.18);
 
     const eggRig = this._createEggRig();
+    const veilRig = actor.data.realm === "ocean" ? this._createWaterVeilRig() : null;
     const birth = {
       creatureId,
       isSimulated,
       elapsed: 0,
       phase: "EMERGE",
+      subPhase: "EMERGE",
       waterR,
       targetUnitDir,
       targetRadius,
       rimExitDir,
       eggRig,
+      veilRig,
+      veilOpacity: 0,
+      swimBlend: 0,
       disposed: false,
     };
     this.activeBirths.push(birth);
@@ -466,7 +572,18 @@ export class BirthController {
           b.eggRig.dispose();
           b.disposed = true;
         }
+        if (b.veilRig) {
+          b.veilRig.dispose();
+          b.veilRig = null;
+        }
         this.activeBirths.splice(i, 1);
+      }
+    }
+    for (let i = this.fadingVeils.length - 1; i >= 0; i--) {
+      const v = this.fadingVeils[i];
+      if (v.isSimulated) {
+        v.rig.dispose();
+        this.fadingVeils.splice(i, 1);
       }
     }
     this.simulator?.removeTemporaryActor?.(SIM_BIRTH_CREATURE_ID);
@@ -484,7 +601,7 @@ export class BirthController {
     if (wasActive) this._notifyState();
   }
 
-  _orientActorOnSphere(actor, st, unitDir, radius, forwardDir) {
+  _orientActorOnSphere(actor, st, unitDir, radius, forwardDir, pitchRad = 0) {
     _bUp.copy(unitDir).normalize();
     _bFwd.copy(forwardDir).addScaledVector(_bUp, -forwardDir.dot(_bUp));
     if (_bFwd.lengthSq() < 1e-6) _bFwd.set(1, 0, 0).cross(_bUp).normalize();
@@ -492,6 +609,10 @@ export class BirthController {
     _bRight.crossVectors(_bUp, _bFwd).normalize();
     _bMat.makeBasis(_bRight, _bUp, _bFwd);
     _bQuat.setFromRotationMatrix(_bMat);
+    if (Math.abs(pitchRad) > 1e-4) {
+      _bPitchQuat.setFromAxisAngle(_bPitchAxis, -pitchRad);
+      _bQuat.multiply(_bPitchQuat);
+    }
 
     st.unitDir.copy(_bUp);
     st.forwardDir.copy(_bFwd);
@@ -598,6 +719,7 @@ export class BirthController {
         cameraFocusPos = _bPos.clone();
       } else if (t < LEAP_END) {
         b.phase = "LEAP";
+        b.subPhase = actor.data.realm === "ocean" ? "GLIDE_VEIL" : "LEAP";
         if (!b.disposed) {
           rig.dispose();
           b.disposed = true;
@@ -607,11 +729,19 @@ export class BirthController {
 
         const u = smoothstep01((t - HATCH_END) / (LEAP_END - HATCH_END));
         rotateDirTowards(CRATER_CENTER, b.rimExitDir, u, _bUp);
-        const arc = Math.sin(u * Math.PI) * 2.7;
-        const leapR = THREE.MathUtils.lerp(b.waterR + 0.65, PLANET_RADIUS + 1.45, u) + arc;
+        const arc = Math.sin(u * Math.PI) * (actor.data.realm === "ocean" ? 0.95 : 2.7);
+        const endR = actor.data.realm === "ocean"
+          ? Math.max(PLANET_RADIUS, PLANET_RADIUS + sampleTerrainHeight(_bUp) * TERRAIN_AMP) + 0.38
+          : PLANET_RADIUS + 1.45;
+        const leapR = THREE.MathUtils.lerp(b.waterR + 0.65, endR, u) + arc;
         tangentTowards(_bUp, b.targetUnitDir, _bFwd);
         this._orientActorOnSphere(actor, st, _bUp, leapR, _bFwd);
         actor.updateAnimation(safeDt, elapsed, 1.0, null);
+        if (b.veilRig) {
+          b.veilRig.trail.push(_bUp.clone());
+          b.veilOpacity = Math.min(0.9, b.veilOpacity + safeDt * 2.2);
+          b.veilRig.updateRibbon(0.95 * (actor.scaleFactor || 1), elapsed, b.veilOpacity);
+        }
         cameraFocusPos = actor.group.position.clone();
       } else if (t < TRAVEL_END) {
         b.phase = "TRAVEL";
@@ -620,19 +750,66 @@ export class BirthController {
 
         const u = quintic01((t - LEAP_END) / (TRAVEL_END - LEAP_END));
         rotateDirTowards(b.rimExitDir, b.targetUnitDir, u, _bUp);
-        const hop = Math.sin(u * Math.PI) * (actor.data.realm === "sky" ? 2.2 : 0.85);
-        const curR = THREE.MathUtils.lerp(PLANET_RADIUS + 1.45, b.targetRadius, u) + hop;
+        const h = sampleTerrainHeight(_bUp);
         tangentTowards(_bUp, b.targetUnitDir, _bFwd);
-        this._orientActorOnSphere(actor, st, _bUp, curR, _bFwd);
+
+        let curR = b.targetRadius;
+        let pitchRad = 0;
+
+        if (actor.data.realm === "ocean") {
+          b.subPhase = "GLIDE_VEIL";
+          const surfaceGlideR = Math.max(PLANET_RADIUS, PLANET_RADIUS + h * TERRAIN_AMP) + 0.36;
+          const seaBlend = smoothstep01((0.08 - h) / 0.24);
+          curR = THREE.MathUtils.lerp(surfaceGlideR, b.targetRadius, seaBlend);
+          pitchRad = -0.14 * seaBlend * Math.sin(u * Math.PI);
+          if (b.veilRig) {
+            if (b.veilRig.trail.length === 0 || b.veilRig.trail[b.veilRig.trail.length - 1].angleTo(_bUp) > 0.012) {
+              b.veilRig.trail.push(_bUp.clone());
+              if (b.veilRig.trail.length > 36) b.veilRig.trail.shift();
+            }
+            const targetVeilOpacity = h > 0.0 ? 0.88 : 0.0;
+            const vRate = h > 0.0 ? 3.0 : 1.8;
+            b.veilOpacity = THREE.MathUtils.lerp(b.veilOpacity, targetVeilOpacity, 1 - Math.exp(-vRate * safeDt));
+            b.veilRig.updateRibbon(1.05 * (actor.scaleFactor || 1), elapsed, b.veilOpacity);
+          }
+        } else if (actor.data.realm === "land") {
+          const targetSwim = h < 0.06 ? smoothstep01((0.06 - h) / 0.12) : 0.0;
+          b.swimBlend = THREE.MathUtils.lerp(b.swimBlend, targetSwim, 1 - Math.exp(-6.5 * safeDt));
+          st.isCrossingWater = b.swimBlend > 0.15;
+          b.subPhase = b.swimBlend > 0.25 ? "SWIM_CROSSING" : "TRAVEL";
+
+          const landR = PLANET_RADIUS + Math.max(0.08, h * TERRAIN_AMP) + 0.14 + Math.sin(u * Math.PI) * 0.25 * (1 - b.swimBlend);
+          const swimR = PLANET_RADIUS - 0.34 * (actor.scaleFactor || 1.0) + Math.sin(elapsed * 4.2) * 0.045;
+          curR = THREE.MathUtils.lerp(landR, swimR, b.swimBlend);
+          pitchRad = 0.28 * b.swimBlend;
+          actor.turnBank = Math.sin(elapsed * 5.0) * 0.05 * b.swimBlend;
+        } else {
+          b.subPhase = "TRAVEL";
+          const hop = Math.sin(u * Math.PI) * 2.2;
+          curR = THREE.MathUtils.lerp(PLANET_RADIUS + 1.45, b.targetRadius, u) + hop;
+        }
+
+        this._orientActorOnSphere(actor, st, _bUp, curR, _bFwd, pitchRad);
         actor.updateAnimation(safeDt, elapsed, 1.0, null);
         cameraFocusPos = actor.group.position.clone();
       } else {
         b.phase = "SETTLED";
+        b.subPhase = "SETTLED";
         actor.group.visible = true;
         actor.group.scale.setScalar(1.0);
+        actor.turnBank = 0;
+        st.isCrossingWater = false;
         if (!b.disposed) {
           rig.dispose();
           b.disposed = true;
+        }
+        if (b.veilRig) {
+          if (b.veilOpacity > 0.02) {
+            this.fadingVeils.push({ rig: b.veilRig, isSimulated: b.isSimulated });
+          } else {
+            b.veilRig.dispose();
+          }
+          b.veilRig = null;
         }
         tangentTowards(b.targetUnitDir, b.rimExitDir, _bFwd).negate();
         this._orientActorOnSphere(actor, st, b.targetUnitDir, b.targetRadius, _bFwd);
@@ -651,9 +828,20 @@ export class BirthController {
         }
       }
 
-      if (b.isSimulated && this.simSession.active && this.simSession.phase !== b.phase) {
-        this.simSession.phase = b.phase;
+      const nextUiPhase = b.phase === "LEAP" || b.phase === "TRAVEL" ? b.subPhase : b.phase;
+      if (b.isSimulated && this.simSession.active && this.simSession.phase !== nextUiPhase) {
+        this.simSession.phase = nextUiPhase;
         this._notifyState();
+      }
+    }
+
+    for (let i = this.fadingVeils.length - 1; i >= 0; i--) {
+      const fv = this.fadingVeils[i];
+      const nextOp = Math.max(0, fv.rig.opacity - safeDt * 0.85);
+      fv.rig.updateRibbon(1.0, elapsed, nextOp);
+      if (nextOp <= 0.01) {
+        fv.rig.dispose();
+        this.fadingVeils.splice(i, 1);
       }
     }
 
@@ -674,7 +862,12 @@ export class BirthController {
     this.stopSimulation({ resetCamera: false });
     for (const b of this.activeBirths) {
       if (!b.disposed) b.eggRig.dispose();
+      if (b.veilRig) b.veilRig.dispose();
+    }
+    for (const fv of this.fadingVeils) {
+      fv.rig.dispose();
     }
     this.activeBirths = [];
+    this.fadingVeils = [];
   }
 }

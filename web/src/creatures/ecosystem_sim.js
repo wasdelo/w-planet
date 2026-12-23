@@ -430,14 +430,12 @@ export class EcosystemSimulator {
   getOceanSwimmers() {
     this._swimmersScratch.length = 0;
     for (const actor of this.actors.values()) {
-      if (actor.data.realm !== "ocean") continue;
       const st = this.states.get(actor.id);
       if (!st) continue;
-      const intensity = THREE.MathUtils.clamp(
-        (1.0 - (st.restBlend || 0)) * (st.encounterTimer > 0 ? 0.35 : 1.0),
-        0,
-        1
-      );
+      if (actor.data.realm !== "ocean" && !st.isCrossingWater) continue;
+      const intensity = st.isCrossingWater
+        ? 0.85
+        : THREE.MathUtils.clamp((1.0 - (st.restBlend || 0)) * (st.encounterTimer > 0 ? 0.35 : 1.0), 0, 1);
       this._swimmersScratch.push({
         dir: st.unitDir,
         forward: st.forwardDir,

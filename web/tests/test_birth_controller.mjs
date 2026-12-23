@@ -96,3 +96,77 @@ test("BirthController plays EMERGE->HATCH->LEAP->TRAVEL->SETTLED and stopSimulat
   sim.dispose();
   planet.dispose();
 });
+
+test("createWaterVeilMaterial, marine veil glide, and terrestrial sea-crossing swim behave accurately", async () => {
+  const { createWaterVeilMaterial } = await import("../src/shaders/elden_materials.js");
+  const { createPrimordialPlanet, CONTINENT_A_CENTER, PLANET_RADIUS } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const { BirthController } = await import("../src/birth_controller.js");
+
+  const veilMat = createWaterVeilMaterial();
+  assert.equal(veilMat.transparent, true);
+  assert.ok("uTime" in veilMat.uniforms && "uOpacity" in veilMat.uniforms);
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet, null);
+  const birthCtrl = new BirthController({ planet, simulator: sim });
+
+  const makeCreature = (id, species, realm) => ({
+    id,
+    title: id,
+    species,
+    species_label: species,
+    realm,
+    is_carnivore: true,
+    bertin: {
+      position: { transversality: 0.5 },
+      size: { concept_count: 3 },
+      shape: { hub_dominance: 0.5 },
+      color: { domain: "Test", hex: "#38bdf8", rim_hex: "#bae6fd" },
+      value: { mastery_score: 0.7 },
+      grain: { internal_density: 0.5 },
+      orientation: { flow_angle_deg: 50, vitality: 0.7 },
+    },
+    stars: [{ id: `${id}_s1`, label: "S1", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+    internal_links: [],
+  });
+
+  // 1. Marine birth creates and fades water veil
+  sim.addTemporaryActor(makeCreature("m_ocean", "mosasaurus", "ocean"));
+  const oceanBirth = birthCtrl._startBirthSequence("m_ocean", { isSimulated: false });
+  assert.ok(oceanBirth.veilRig, "Ocean birth should allocate a water veil rig");
+
+  let maxVeilOpacity = 0;
+  for (let i = 0; i < 260; i++) {
+    birthCtrl.update(0.05, i * 0.05);
+    if (oceanBirth.veilRig) maxVeilOpacity = Math.max(maxVeilOpacity, oceanBirth.veilOpacity);
+  }
+  assert.ok(maxVeilOpacity > 0.3, `Expected visible water veil during marine travel, got ${maxVeilOpacity}`);
+  assert.equal(birthCtrl.fadingVeils.length, 0, "Fading veil should dispose completely once faded");
+
+  // 2. Terrestrial birth crossing the sea from Island C to Continent A swims with head above water
+  const landTarget = CONTINENT_A_CENTER.clone().normalize();
+  const addedLand = sim.addTemporaryActor(makeCreature("m_land", "trex", "land"));
+  addedLand.state.unitDir.copy(landTarget);
+  addedLand.state.radius = PLANET_RADIUS + 0.8;
+  birthCtrl._startBirthSequence("m_land", { isSimulated: false });
+
+  let sawSeaCrossing = false;
+  let minSwimRadius = Infinity;
+  for (let i = 0; i < 250; i++) {
+    birthCtrl.update(0.05, i * 0.05);
+    if (addedLand.state.isCrossingWater) {
+      sawSeaCrossing = true;
+      minSwimRadius = Math.min(minSwimRadius, addedLand.state.radius);
+      const swimmers = sim.getOceanSwimmers();
+      assert.ok(swimmers.some((s) => s.dir === addedLand.state.unitDir), "Crossing land dino must emit ocean ripples");
+    }
+  }
+  assert.ok(sawSeaCrossing, "Expected land dino crossing between continents to enter swimming state");
+  assert.ok(minSwimRadius > PLANET_RADIUS - 0.8, `Head must stay above waterline, minR=${minSwimRadius}`);
+  assert.equal(addedLand.state.isCrossingWater, false, "Swimming flag should clear once settled on coast");
+
+  birthCtrl.dispose();
+  sim.dispose();
+  planet.dispose();
+});

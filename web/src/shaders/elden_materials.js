@@ -1370,6 +1370,50 @@ export function createMulticolorEggMaterial(sourceMat = null) {
   return mat;
 }
 
+export function createWaterVeilMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uOpacity: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
+      void main() {
+        float across = abs(vUv.y - 0.5) * 2.0;
+        float sideFade = 1.0 - smoothstep(0.32, 1.0, across);
+        float lenFade = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
+
+        float flow1 = fbm3D(vec3(vUv.x * 7.0 - uTime * 1.15, vUv.y * 4.0, uTime * 0.18));
+        float flow2 = sin(vUv.x * 24.0 - uTime * 4.2 + vUv.y * 5.0) * 0.5 + 0.5;
+        float foam = smoothstep(0.46, 0.80, flow1 * 0.65 + flow2 * 0.35);
+
+        vec3 deepAqua = vec3(0.10, 0.48, 0.72);
+        vec3 brightAqua = vec3(0.38, 0.84, 0.96);
+        vec3 col = mix(deepAqua, brightAqua, foam);
+        col += vec3(0.82, 0.96, 1.0) * smoothstep(0.66, 0.95, foam) * 0.55;
+
+        float alpha = sideFade * lenFade * (0.34 + 0.46 * foam) * clamp(uOpacity, 0.0, 1.0);
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
 export function updateEldenMaterialUniforms(material, time, focusFade = undefined) {
   if (!material) return;
   if (Array.isArray(material)) {
