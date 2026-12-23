@@ -79,6 +79,7 @@ export class EcosystemSimulator {
 
     this.actors = new Map(); // id -> CreatureActor
     this.states = new Map(); // id -> { unitDir, forwardDir, radius, speed, encounterTimer, cooldown }
+    this._hasInitialSync = false;
     this._steerForces = new Map();
     this._swimmersScratch = [];
     this._actorList = [];
@@ -218,7 +219,10 @@ export class EcosystemSimulator {
     }
 
     const incomingIds = new Set(creatures.map((c) => c.id));
+    const addedIds = [];
     for (const [id, actor] of this.actors.entries()) {
+      const st = this.states.get(id);
+      if (st?.isTemporary) continue;
       if (!incomingIds.has(id)) {
         this.group.remove(actor.group);
         actor.dispose();
@@ -242,6 +246,9 @@ export class EcosystemSimulator {
 
     creatures.forEach((cData, idx) => {
       const prevState = this.states.get(cData.id);
+      if (this._hasInitialSync && !prevState) {
+        addedIds.push(cData.id);
+      }
       if (this.actors.has(cData.id)) {
         const old = this.actors.get(cData.id);
         this.group.remove(old.group);
@@ -291,6 +298,61 @@ export class EcosystemSimulator {
       this.states.set(cData.id, st);
       this._applyTransform(actor, st, 0, null);
     });
+    if (creatures.length > 0) {
+      this._hasInitialSync = true;
+    }
+    return { addedIds };
+  }
+
+  addTemporaryActor(creatureData) {
+    if (!creatureData?.id) return null;
+    this.removeTemporaryActor(creatureData.id);
+
+    const actor = new CreatureActor(creatureData);
+    const cachedGlb = this.glbRegistry?.getTemplate(creatureData.species);
+    if (cachedGlb) {
+      actor.applyGlbTemplate(cachedGlb);
+    }
+    this.actors.set(creatureData.id, actor);
+    this.group.add(actor.group);
+
+    const idx = this.actors.size + 3;
+    const unitDir = this._pickInitialDirection(creatureData, idx, creatureData.realm === "land" ? "main" : null);
+    const forwardDir = randomTangent(unitDir, idx + 1);
+    const speed = creatureData.realm === "sky" ? 2.4 : creatureData.species === "velociraptor" ? 1.85 : creatureData.realm === "ocean" ? 1.65 : 1.15;
+    const canRest = creatureData.realm === "land" || creatureData.realm === "ocean";
+    const st = {
+      unitDir,
+      forwardDir,
+      radius: this._targetRadius(creatureData, unitDir, forwardDir, actor.scaleFactor),
+      speed,
+      encounterTimer: 0,
+      cooldown: 0,
+      isResting: false,
+      restBlend: 0,
+      phaseCycle: 0,
+      phaseTimer: canRest ? 6.0 : Infinity,
+      smoothedUp: unitDir.clone(),
+      displayQuat: new THREE.Quaternion(),
+      hasDisplayQuat: false,
+      smoothedTurnRate: 0,
+      prevFwd: forwardDir.clone(),
+      isTemporary: true,
+      birthLocked: true,
+    };
+    this.states.set(creatureData.id, st);
+    this._applyTransform(actor, st, 0, null);
+    return { actor, state: st };
+  }
+
+  removeTemporaryActor(id) {
+    const actor = this.actors.get(id);
+    if (actor) {
+      this.group.remove(actor.group);
+      actor.dispose();
+      this.actors.delete(id);
+    }
+    this.states.delete(id);
   }
 
   _applyTransform(actor, st, dt = 0, precomputedGrad = null) {
@@ -487,6 +549,11 @@ export class EcosystemSimulator {
     for (let idx = 0; idx < list.length; idx++) {
       const actor = list[idx];
       const st = this.states.get(actor.id);
+      if (st.birthLocked) {
+        const fade = focusFadeForId ? focusFadeForId(actor.id) : 1.0;
+        actor.updateAnimation(dt, elapsed, fade, highlightedStarId);
+        continue;
+      }
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
       if (st.encounterTimer > 0) st.encounterTimer = Math.max(0, st.encounterTimer - dt);
 

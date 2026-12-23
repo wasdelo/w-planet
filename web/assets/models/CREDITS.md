@@ -17,3 +17,6 @@ Tutti i modelli `.glb` inclusi o salvati in `Dinosauri GLB` appartengono ai risp
 - **Parasaurolophus (`parasaurolophus.glb`)**: *Parasaurolophus* — kenchoo (`@kenchoo`), CC Attribution — https://sketchfab.com/3d-models/parasaurolophus-76e4a8b9f9b84ea4b4aaaee7cc5b7fed
 - **Dunkleosteus (`dunkleosteus.glb`)**: *Dinoraul's Dunkleosteus 1* — Sammy the Citipati (`@SammyTheCitipati`), CC Attribution — https://sketchfab.com/3d-models/dinorauls-dunkleosteus-1-739986a8369a49a0a789a6f95a459562
 - **Dimorphodon (`dimorphodon.glb`)**: *WWD dimorphodon (animated)* — seth the yutyrannus (`@slang107123456789`), CC Attribution — https://sketchfab.com/3d-models/wwd-dimorphodon-animated-b16de4ddf2bf4104a4a99f21cf93fe4d
+
+### Egg Model
+- **dinosaur_egg.glb** — "Old Egg" by Ret.ouchs (`https://sketchfab.com/3d-models/old-egg-c01cdbdceda842b3be5d63b57de2d3f8`), CC Attribution 4.0.

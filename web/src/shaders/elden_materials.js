@@ -1286,6 +1286,90 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
   return mat;
 }
 
+export function createMulticolorEggMaterial(sourceMat = null) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#ffffff"),
+    map: sourceMat?.map || null,
+    normalMap: sourceMat?.normalMap || null,
+    roughness: 0.18,
+    metalness: 0.12,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const eggUniforms = {
+    uTime: { value: 0.0 },
+    uCrackProgress: { value: 0.0 },
+    uOpacity: { value: 1.0 },
+  };
+  mat.userData.eldenUniforms = eggUniforms;
+  mat.customProgramCacheKey = () => "elden-multicolor-egg-v1";
+
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, eggUniforms);
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        varying vec3 vEggLocalPos;
+        `
+      )
+      .replace(
+        "#include <begin_vertex>",
+        /* glsl */ `
+        #include <begin_vertex>
+        vEggLocalPos = transformed;
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `
+        #include <common>
+        uniform float uTime;
+        uniform float uCrackProgress;
+        uniform float uOpacity;
+        varying vec3 vEggLocalPos;
+        ${NOISE_GLSL}
+        ${SAFE_MATH_GLSL}
+        `
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        /* glsl */ `
+        float eggNdotV = abs(dot(eldenSafeNormalize(normal), eldenSafeNormalize(vViewPosition)));
+        float eggFresnel = eldenSafePow(1.0 - clamp(eggNdotV, 0.0, 1.0), 2.1);
+        float eggRim = eldenSafePow(1.0 - clamp(eggNdotV, 0.0, 1.0), 4.6);
+
+        float swirl = fbm3D(vEggLocalPos * 2.4 + vec3(uTime * 0.14, -uTime * 0.11, uTime * 0.09));
+        float veins = smoothstep(0.50, 0.78, fbm3D(vEggLocalPos * 4.2 - vec3(uTime * 0.18, uTime * 0.12, 0.0)));
+        float huePhase = swirl * 1.15 + vEggLocalPos.y * 0.35 + uTime * 0.12;
+        vec3 prismCol = 0.54 + 0.46 * cos(6.28318 * (huePhase + vec3(0.0, 0.33, 0.67)));
+        vec3 iridRim = 0.56 + 0.44 * cos(6.28318 * (huePhase + 0.22 + vec3(0.0, 0.33, 0.67)));
+
+        float crackField = abs(fbm3D(vEggLocalPos * 7.5 + vec3(1.7, -0.9, 2.3)) - 0.5);
+        float crackThreshold = mix(0.0, 0.11, clamp(uCrackProgress, 0.0, 1.0));
+        float crackLine = smoothstep(crackThreshold, crackThreshold * 0.18 + 0.001, crackField) * smoothstep(0.04, 0.25, uCrackProgress);
+
+        vec3 col = mix(vec3(0.04, 0.05, 0.12), prismCol * 0.82, 0.48 + swirl * 0.45);
+        col += min(outgoingLight * prismCol * 0.75, vec3(0.95));
+        col += prismCol * veins * 0.48;
+        col += iridRim * (eggFresnel * 0.95 + eggRim * 0.75);
+        col += vec3(1.25, 1.08, 0.72) * crackLine * (0.85 + 1.1 * uCrackProgress);
+
+        float alpha = clamp((0.14 + 0.18 * swirl + 0.48 * eggFresnel + 0.24 * eggRim + crackLine * 0.35) * uOpacity, 0.0, 0.94);
+        gl_FragColor = vec4(col, alpha);
+        `
+      );
+  };
+
+  return mat;
+}
+
 export function updateEldenMaterialUniforms(material, time, focusFade = undefined) {
   if (!material) return;
   if (Array.isArray(material)) {

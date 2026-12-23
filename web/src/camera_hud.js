@@ -809,6 +809,7 @@ export function initHudController({
   cameraCtrl,
   tourCtrl = null,
   dayNightCtrl = null,
+  birthCtrl = null,
   camera,
   controls,
   renderer,
@@ -832,6 +833,9 @@ export function initHudController({
   const tourBarEl = document.getElementById("hud-tour-bar");
   const tourLabelEl = document.getElementById("hud-tour-label");
   const btnExitTour = document.getElementById("btn-exit-tour");
+  const simBarEl = document.getElementById("hud-sim-bar");
+  const simLabelEl = document.getElementById("hud-sim-label");
+  const btnExitSim = document.getElementById("btn-exit-sim");
   const btnReset = document.getElementById("btn-reset");
   const toggleNoise = document.getElementById("toggle-noise");
   const btnSearch = document.getElementById("btn-search");
@@ -882,6 +886,21 @@ export function initHudController({
     if (tourLabelEl && labelText !== lastTourText) {
       lastTourText = labelText;
       tourLabelEl.textContent = labelText;
+    }
+  }
+
+  function updateSimUi(status) {
+    const active = Boolean(status?.active);
+    simBarEl?.classList.toggle("hidden", !active);
+    if (active && simLabelEl) {
+      const phaseLabels = {
+        EMERGE: "Uovo di stelle in emersione dal brodo…",
+        HATCH: `Schiusa di ${status.label}…`,
+        LEAP: `${status.label} salta fuori dal cratere…`,
+        TRAVEL: `${status.label} raggiunge il suo bioma…`,
+        SETTLED: `Simulazione: ${status.label} (temporaneo)`,
+      };
+      simLabelEl.textContent = phaseLabels[status.phase] || `Simulazione: ${status.label}`;
     }
   }
 
@@ -936,6 +955,9 @@ export function initHudController({
       hoveredStarId = null;
       hoverFromCanvas = false;
       focusedMicrobeId = null;
+      if (birthCtrl?.simSession?.active) {
+        birthCtrl.stopSimulation({ resetCamera: false });
+      }
       tooltipEl?.classList.add("hidden");
       tourCtrl.start(camera, controls, simulator);
       renderCard();
@@ -951,8 +973,19 @@ export function initHudController({
     tourCtrl.stop(controls, { resetView: true });
     renderCard();
   });
+  btnExitSim?.addEventListener("click", () => {
+    if (!birthCtrl) return;
+    isCardMinimized = false;
+    showStarCallouts = false;
+    hoveredStarId = null;
+    hoverFromCanvas = false;
+    focusedMicrobeId = null;
+    birthCtrl.stopSimulation({ resetCamera: true, camera, controls, onResetOrbit });
+    renderCard();
+  });
   btnReset?.addEventListener("click", () => {
     if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
+    if (birthCtrl?.simSession?.active) birthCtrl.stopSimulation({ resetCamera: false });
     isCardMinimized = false;
     showStarCallouts = false;
     hoveredStarId = null;
@@ -1254,6 +1287,7 @@ export function initHudController({
         <div class="card-title">Microbi nel Cratere (${microbes.length})</div>
         ${listHtml}
         <div class="card-actions">
+          ${birthCtrl ? `<button id="btn-simulate-hatch" class="card-btn card-btn-hatch" type="button">✦ Simula schiusa</button>` : ""}
           <button id="btn-back-orbit" class="card-btn card-btn-secondary" type="button">Torna all'Orbita</button>
         </div>
       `;
@@ -1261,6 +1295,14 @@ export function initHudController({
       cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
         isCardMinimized = true;
         renderCard();
+      });
+      cardEl.querySelector("#btn-simulate-hatch")?.addEventListener("click", () => {
+        if (!birthCtrl) return;
+        isCardMinimized = false;
+        focusedMicrobeId = null;
+        cameraCtrl.resetOrbit();
+        renderCard();
+        birthCtrl.startSimulation(camera, controls);
       });
       cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
         isCardMinimized = false;
@@ -1279,7 +1321,9 @@ export function initHudController({
       cardEl.classList.add("hidden");
       return;
     }
-    const creature = (currentPayload.creatures || []).find((c) => c.id === cameraCtrl.selectedCreatureId);
+    const creature =
+      (currentPayload.creatures || []).find((c) => c.id === cameraCtrl.selectedCreatureId) ||
+      simulator.getActor(cameraCtrl.selectedCreatureId)?.data;
     if (!creature) {
       cardEl.classList.remove("is-minimized");
       cardEl.classList.add("hidden");
@@ -1787,6 +1831,16 @@ export function initHudController({
   });
 
   canvas.addEventListener("dblclick", () => {
+    if (birthCtrl?.simSession?.active) {
+      isCardMinimized = false;
+      showStarCallouts = false;
+      hoveredStarId = null;
+      hoverFromCanvas = false;
+      focusedMicrobeId = null;
+      birthCtrl.stopSimulation({ resetCamera: true, camera, controls, onResetOrbit });
+      renderCard();
+      return;
+    }
     if (tourCtrl?.active) {
       isCardMinimized = false;
       showStarCallouts = false;
@@ -1831,6 +1885,16 @@ export function initHudController({
         closeSearch();
         return;
       }
+      if (birthCtrl?.simSession?.active) {
+        isCardMinimized = false;
+        showStarCallouts = false;
+        hoveredStarId = null;
+        hoverFromCanvas = false;
+        focusedMicrobeId = null;
+        birthCtrl.stopSimulation({ resetCamera: true, camera, controls, onResetOrbit });
+        renderCard();
+        return;
+      }
       if (tourCtrl?.active) {
         isCardMinimized = false;
         showStarCallouts = false;
@@ -1859,6 +1923,7 @@ export function initHudController({
     renderCard,
     updateStarLabels,
     updateTourUi,
+    updateSimUi,
     getHighlightedStarId: () => hoveredStarId || cameraCtrl.selectedStarId,
   };
 }

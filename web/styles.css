@@ -653,7 +653,8 @@ body {
   color: #fde68a;
 }
 
-#hud-tour-bar {
+#hud-tour-bar,
+#hud-sim-bar {
   position: fixed;
   bottom: 42px;
   left: 50%;
@@ -671,6 +672,17 @@ body {
   z-index: 12;
   pointer-events: auto;
   white-space: nowrap;
+}
+
+.card-btn-hatch {
+  border-color: rgba(56, 189, 248, 0.58);
+  background: linear-gradient(135deg, rgba(245, 200, 92, 0.18), rgba(56, 189, 248, 0.18));
+  color: #fef3c7;
+}
+
+.card-btn-hatch:hover {
+  border-color: rgba(245, 200, 92, 0.85);
+  background: linear-gradient(135deg, rgba(245, 200, 92, 0.3), rgba(56, 189, 248, 0.3));
 }
 
 .hud-pill-exit-tour {

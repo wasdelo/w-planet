@@ -5,6 +5,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { BirthController } from "./birth_controller.js";
 import { ContemplativeCameraController, PlanetTourController, initHudController } from "./camera_hud.js";
 import { DayNightController } from "./day_night.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
@@ -79,6 +80,18 @@ function resetOrbitView() {
 }
 
 let hud = null;
+const birthCtrl = new BirthController({
+  planet,
+  simulator,
+  glbRegistry,
+  cameraCtrl,
+  onStateChange: (status) => {
+    hud?.updateSimUi(status);
+    hud?.renderCard();
+  },
+});
+scene.add(birthCtrl.group);
+
 const tourCtrl = new PlanetTourController({
   cameraCtrl,
   planetRadius: PLANET_RADIUS,
@@ -93,6 +106,7 @@ hud = initHudController({
   cameraCtrl,
   tourCtrl,
   dayNightCtrl,
+  birthCtrl,
   camera,
   controls,
   renderer,
@@ -118,7 +132,10 @@ async function fetchPlanet() {
     currentPayload = payload;
     cameraCtrl.preserveSelectionOnHotSwap(payload);
     planet.rebuildPlankton(payload.plankton || []);
-    simulator.syncPayload(payload);
+    const { addedIds } = simulator.syncPayload(payload);
+    for (const id of addedIds) {
+      birthCtrl.triggerRealBirth(id);
+    }
     hud.updateStatsAndBanner(payload);
     hud.renderCard();
   } catch (err) {
@@ -171,11 +188,12 @@ function animate() {
   dayNightCtrl.applyToScene({ hemi, rimLight, coolFill, bloomPass });
   simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId());
   planet.update(elapsed, simulator.getOceanSwimmers(), dayNightCtrl.sunDir);
+  birthCtrl.update(dt, elapsed, camera, controls);
   tourCtrl.update(dt, camera, controls, simulator);
   if (tourCtrl.active && tourCtrl.consumeUiDirty()) {
     hud.updateTourUi(tourCtrl.getStatus());
   }
-  if (!tourCtrl.isTransitioning()) {
+  if (!tourCtrl.isTransitioning() && !birthCtrl.isDrivingCamera()) {
     cameraCtrl.updateThreeCamera(camera, controls, simulator, dt);
     controls.update();
   }
