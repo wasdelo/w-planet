@@ -22,6 +22,37 @@ function buildCandidateSphereDirections(count = 420) {
 
 const SPHERE_CANDIDATES = buildCandidateSphereDirections(900);
 
+const _vPosA = new THREE.Vector3();
+const _vPosB = new THREE.Vector3();
+const _vDiff = new THREE.Vector3();
+const _vPushDir = new THREE.Vector3();
+const _vPush = new THREE.Vector3();
+const _vTA = new THREE.Vector3();
+const _vTB = new THREE.Vector3();
+const _vCand = new THREE.Vector3();
+const _vRight = new THREE.Vector3();
+const _vLookAhead = new THREE.Vector3();
+const _vAway = new THREE.Vector3();
+const _vDesiredFwd = new THREE.Vector3();
+const _vNextUnit = new THREE.Vector3();
+const _vTurnDir = new THREE.Vector3();
+const _vPushed = new THREE.Vector3();
+const _vDeflect = new THREE.Vector3();
+const _vGrad = new THREE.Vector3();
+const _vSurfUp = new THREE.Vector3();
+const _vAlignedUp = new THREE.Vector3();
+const _vAlignedFwd = new THREE.Vector3();
+const _vFootFwd = new THREE.Vector3();
+const _vFootRight = new THREE.Vector3();
+const _vFootSample = new THREE.Vector3();
+const _vBridgePA = new THREE.Vector3();
+const _vBridgePB = new THREE.Vector3();
+const _vBridgeMid = new THREE.Vector3();
+const _vBridgePrev = new THREE.Vector3();
+const _vBridgeCurr = new THREE.Vector3();
+const _mRot = new THREE.Matrix4();
+const _qTarget = new THREE.Quaternion();
+
 function randomTangent(normal, seed) {
   const ref = Math.abs(normal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const t1 = new THREE.Vector3().crossVectors(ref, normal).normalize();
@@ -48,6 +79,9 @@ export class EcosystemSimulator {
 
     this.actors = new Map(); // id -> CreatureActor
     this.states = new Map(); // id -> { unitDir, forwardDir, radius, speed, encounterTimer, cooldown }
+    this._steerForces = new Map();
+    this._swimmersScratch = [];
+    this._actorList = [];
     this.bridgesMeta = [];
     this.affinitiesMap = new Map(); // "a|b" -> count
     this.activeBridges = []; // { sourceCreatureId, targetCreatureId, sourceStar, targetStar, ttl }
@@ -151,19 +185,21 @@ export class EcosystemSimulator {
     }
     // Land: footprint-aware ground clearance so feet never clip into slopes or ridges
     const rCenter = PLANET_RADIUS + h * TERRAIN_AMP;
-    const fwd = forwardDir
-      ? forwardDir.clone().addScaledVector(unitDir, -forwardDir.dot(unitDir))
-      : randomTangent(unitDir, 1);
-    if (fwd.lengthSq() < 1e-6) fwd.copy(randomTangent(unitDir, 1));
-    else fwd.normalize();
-    const right = new THREE.Vector3().crossVectors(unitDir, fwd).normalize();
+    if (forwardDir) {
+      _vFootFwd.copy(forwardDir).addScaledVector(unitDir, -forwardDir.dot(unitDir));
+      if (_vFootFwd.lengthSq() < 1e-6) _vFootFwd.copy(randomTangent(unitDir, 1));
+      else _vFootFwd.normalize();
+    } else {
+      _vFootFwd.copy(randomTangent(unitDir, 1));
+    }
+    _vFootRight.crossVectors(unitDir, _vFootFwd).normalize();
 
     const halfLenAng = (1.8 * scaleFactor) / PLANET_RADIUS;
     const halfWidAng = (0.75 * scaleFactor) / PLANET_RADIUS;
-    const rFront = PLANET_RADIUS + sampleTerrainHeight(unitDir.clone().addScaledVector(fwd, halfLenAng).normalize()) * TERRAIN_AMP;
-    const rBack = PLANET_RADIUS + sampleTerrainHeight(unitDir.clone().addScaledVector(fwd, -halfLenAng).normalize()) * TERRAIN_AMP;
-    const rLeft = PLANET_RADIUS + sampleTerrainHeight(unitDir.clone().addScaledVector(right, halfWidAng).normalize()) * TERRAIN_AMP;
-    const rRight = PLANET_RADIUS + sampleTerrainHeight(unitDir.clone().addScaledVector(right, -halfWidAng).normalize()) * TERRAIN_AMP;
+    const rFront = PLANET_RADIUS + sampleTerrainHeight(_vFootSample.copy(unitDir).addScaledVector(_vFootFwd, halfLenAng).normalize()) * TERRAIN_AMP;
+    const rBack = PLANET_RADIUS + sampleTerrainHeight(_vFootSample.copy(unitDir).addScaledVector(_vFootFwd, -halfLenAng).normalize()) * TERRAIN_AMP;
+    const rLeft = PLANET_RADIUS + sampleTerrainHeight(_vFootSample.copy(unitDir).addScaledVector(_vFootRight, halfWidAng).normalize()) * TERRAIN_AMP;
+    const rRight = PLANET_RADIUS + sampleTerrainHeight(_vFootSample.copy(unitDir).addScaledVector(_vFootRight, -halfWidAng).normalize()) * TERRAIN_AMP;
 
     const rMidFB = 0.5 * (rFront + rBack);
     const rMidLR = 0.5 * (rLeft + rRight);
@@ -246,45 +282,63 @@ export class EcosystemSimulator {
         restBlend: prevState?.restBlend ?? 0,
         phaseCycle: prevState?.phaseCycle ?? 0,
         phaseTimer: prevState?.phaseTimer ?? (canRest ? 2.5 + _phaseHash(idx + 1, 0) * 10.0 : Infinity),
+        smoothedUp: prevState?.smoothedUp ? prevState.smoothedUp.clone() : unitDir.clone(),
+        displayQuat: prevState?.displayQuat ? prevState.displayQuat.clone() : new THREE.Quaternion(),
+        hasDisplayQuat: prevState?.hasDisplayQuat ?? false,
+        smoothedTurnRate: prevState?.smoothedTurnRate ?? 0,
+        prevFwd: prevState?.prevFwd ? prevState.prevFwd.clone() : forwardDir.clone(),
       };
       this.states.set(cData.id, st);
-      this._applyTransform(actor, st);
+      this._applyTransform(actor, st, 0, null);
     });
   }
 
-  _applyTransform(actor, st) {
+  _applyTransform(actor, st, dt = 0, precomputedGrad = null) {
     const up = st.unitDir;
-    const fwd = st.forwardDir.clone().addScaledVector(up, -st.forwardDir.dot(up));
-    if (fwd.lengthSq() < 1e-6) {
-      fwd.copy(randomTangent(up, 1));
+    _vAlignedFwd.copy(st.forwardDir).addScaledVector(up, -st.forwardDir.dot(up));
+    if (_vAlignedFwd.lengthSq() < 1e-6) {
+      _vAlignedFwd.copy(randomTangent(up, 1));
     } else {
-      fwd.normalize();
+      _vAlignedFwd.normalize();
     }
-    st.forwardDir.copy(fwd);
+    st.forwardDir.copy(_vAlignedFwd);
 
-    let alignedUp = up;
     if (actor.data.realm === "land") {
-      const grad = sampleTerrainGradient(up);
-      const surfUp = up.clone().addScaledVector(grad, -(TERRAIN_AMP / PLANET_RADIUS)).normalize();
-      const angle = Math.acos(THREE.MathUtils.clamp(up.dot(surfUp), -1, 1));
+      const grad = precomputedGrad || sampleTerrainGradient(up, 0.025, _vGrad);
+      _vSurfUp.copy(up).addScaledVector(grad, -(TERRAIN_AMP / PLANET_RADIUS)).normalize();
+      const angle = Math.acos(THREE.MathUtils.clamp(up.dot(_vSurfUp), -1, 1));
       const maxTilt = 0.42;
       if (angle > maxTilt && angle > 1e-4) {
-        alignedUp = up.clone().lerp(surfUp, maxTilt / angle).normalize();
-      } else {
-        alignedUp = surfUp;
+        _vSurfUp.copy(up).lerp(_vSurfUp, maxTilt / angle).normalize();
       }
+      const upAlpha = dt > 0 ? 1 - Math.exp(-7.5 * dt) : 1;
+      st.smoothedUp.lerp(_vSurfUp, upAlpha).normalize();
+    } else {
+      const upAlpha = dt > 0 ? 1 - Math.exp(-8.5 * dt) : 1;
+      st.smoothedUp.lerp(up, upAlpha).normalize();
     }
 
-    const alignedFwd = fwd.clone().addScaledVector(alignedUp, -fwd.dot(alignedUp));
-    if (alignedFwd.lengthSq() < 1e-6) {
-      alignedFwd.copy(randomTangent(alignedUp, 1));
+    _vAlignedUp.copy(st.smoothedUp);
+    _vAlignedFwd.copy(st.forwardDir).addScaledVector(_vAlignedUp, -st.forwardDir.dot(_vAlignedUp));
+    if (_vAlignedFwd.lengthSq() < 1e-6) {
+      _vAlignedFwd.copy(randomTangent(_vAlignedUp, 1));
     } else {
-      alignedFwd.normalize();
+      _vAlignedFwd.normalize();
     }
-    const right = new THREE.Vector3().crossVectors(alignedUp, alignedFwd).normalize();
-    const rotMat = new THREE.Matrix4().makeBasis(right, alignedUp, alignedFwd);
+    _vRight.crossVectors(_vAlignedUp, _vAlignedFwd).normalize();
+    _mRot.makeBasis(_vRight, _vAlignedUp, _vAlignedFwd);
+    _qTarget.setFromRotationMatrix(_mRot);
+
+    if (!st.hasDisplayQuat || dt <= 0) {
+      st.displayQuat.copy(_qTarget);
+      st.hasDisplayQuat = true;
+    } else {
+      const quatRate = actor.data.realm === "sky" ? 6.5 : 8.5;
+      st.displayQuat.slerp(_qTarget, 1 - Math.exp(-quatRate * dt));
+    }
+
     actor.group.position.copy(up).multiplyScalar(st.radius);
-    actor.group.quaternion.setFromRotationMatrix(rotMat);
+    actor.group.quaternion.copy(st.displayQuat);
   }
 
   applyGlbForSpecies(species, gltf) {
@@ -312,7 +366,7 @@ export class EcosystemSimulator {
   }
 
   getOceanSwimmers() {
-    const swimmers = [];
+    this._swimmersScratch.length = 0;
     for (const actor of this.actors.values()) {
       if (actor.data.realm !== "ocean") continue;
       const st = this.states.get(actor.id);
@@ -322,34 +376,43 @@ export class EcosystemSimulator {
         0,
         1
       );
-      swimmers.push({
+      this._swimmersScratch.push({
         dir: st.unitDir,
         forward: st.forwardDir,
         intensity,
         scale: ((actor.profile?.length || 4.0) * 0.25) * (actor.scaleFactor || 1.0),
       });
     }
-    return swimmers;
+    return this._swimmersScratch;
   }
 
   step(dt, elapsed, focusFadeForId = null, highlightedStarId = null) {
-    const list = this.getActors();
-    const steerForces = new Map();
-    for (const a of list) steerForces.set(a.id, new THREE.Vector3());
+    this._actorList.length = 0;
+    for (const actor of this.actors.values()) {
+      this._actorList.push(actor);
+      let f = this._steerForces.get(actor.id);
+      if (!f) {
+        f = new THREE.Vector3();
+        this._steerForces.set(actor.id, f);
+      } else {
+        f.set(0, 0, 0);
+      }
+    }
+    const list = this._actorList;
 
     // 1. Pairwise soft separation, affinity attraction & peaceful encounters
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       const sa = this.states.get(a.id);
-      const posA = sa.unitDir.clone().multiplyScalar(sa.radius);
+      _vPosA.copy(sa.unitDir).multiplyScalar(sa.radius);
 
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         const sb = this.states.get(b.id);
-        const posB = sb.unitDir.clone().multiplyScalar(sb.radius);
+        _vPosB.copy(sb.unitDir).multiplyScalar(sb.radius);
 
-        const diff = new THREE.Vector3().subVectors(posA, posB);
-        const dist = diff.length();
+        _vDiff.subVectors(_vPosA, _vPosB);
+        const dist = _vDiff.length();
 
         // Minimum personal space separation + gentle tangential non-clipping push
         const minPairDist =
@@ -358,27 +421,27 @@ export class EcosystemSimulator {
             : 3.1;
         const softPairDist = minPairDist + 2.2;
         if (dist < softPairDist && dist > 1e-4) {
-          const pushDir = diff.clone().normalize();
-          const push = pushDir.clone().multiplyScalar((softPairDist - dist) * 3.2);
-          steerForces.get(a.id).add(push);
-          steerForces.get(b.id).sub(push);
+          _vPushDir.copy(_vDiff).divideScalar(dist);
+          _vPush.copy(_vPushDir).multiplyScalar((softPairDist - dist) * 3.2);
+          this._steerForces.get(a.id).add(_vPush);
+          this._steerForces.get(b.id).sub(_vPush);
           if (dist < minPairDist && a.data.realm === b.data.realm) {
             const corrA = ((minPairDist - dist) * 0.52) / Math.max(1, sa.radius);
             const corrB = ((minPairDist - dist) * 0.52) / Math.max(1, sb.radius);
-            const tA = pushDir.clone().addScaledVector(sa.unitDir, -pushDir.dot(sa.unitDir));
-            const tB = pushDir.clone().negate().addScaledVector(sb.unitDir, pushDir.dot(sb.unitDir));
-            if (tA.lengthSq() > 1e-6) {
-              const candA = sa.unitDir.clone().addScaledVector(tA.normalize(), corrA).normalize();
+            _vTA.copy(_vPushDir).addScaledVector(sa.unitDir, -_vPushDir.dot(sa.unitDir));
+            _vTB.copy(_vPushDir).negate().addScaledVector(sb.unitDir, _vPushDir.dot(sb.unitDir));
+            if (_vTA.lengthSq() > 1e-6) {
+              _vCand.copy(sa.unitDir).addScaledVector(_vTA.normalize(), corrA).normalize();
               const minLandA = this._minLandHeight(a.data);
-              if (a.data.realm !== "land" || (sampleTerrainHeight(candA) > minLandA && sampleCraterNormalizedDist(candA) >= 1.12)) {
-                sa.unitDir.copy(candA);
+              if (a.data.realm !== "land" || (sampleTerrainHeight(_vCand) > minLandA && sampleCraterNormalizedDist(_vCand) >= 1.12)) {
+                sa.unitDir.copy(_vCand);
               }
             }
-            if (tB.lengthSq() > 1e-6) {
-              const candB = sb.unitDir.clone().addScaledVector(tB.normalize(), corrB).normalize();
+            if (_vTB.lengthSq() > 1e-6) {
+              _vCand.copy(sb.unitDir).addScaledVector(_vTB.normalize(), corrB).normalize();
               const minLandB = this._minLandHeight(b.data);
-              if (b.data.realm !== "land" || (sampleTerrainHeight(candB) > minLandB && sampleCraterNormalizedDist(candB) >= 1.12)) {
-                sb.unitDir.copy(candB);
+              if (b.data.realm !== "land" || (sampleTerrainHeight(_vCand) > minLandB && sampleCraterNormalizedDist(_vCand) >= 1.12)) {
+                sb.unitDir.copy(_vCand);
               }
             }
           }
@@ -388,9 +451,9 @@ export class EcosystemSimulator {
         const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
         const aff = this.affinitiesMap.get(pairKey) || 0;
         if (aff > 0 && dist > 9.0 && dist < 24.0) {
-          const pull = diff.clone().normalize().multiplyScalar(-0.18 * Math.min(3, aff));
-          steerForces.get(a.id).add(pull);
-          steerForces.get(b.id).sub(pull);
+          _vPush.copy(_vDiff).divideScalar(dist).multiplyScalar(-0.18 * Math.min(3, aff));
+          this._steerForces.get(a.id).add(_vPush);
+          this._steerForces.get(b.id).sub(_vPush);
         }
 
         // Peaceful encounter trigger
@@ -436,7 +499,7 @@ export class EcosystemSimulator {
           st.phaseTimer = st.isResting ? 4.5 + r * 4.0 : 7.5 + r * 8.0;
         }
         const targetRest = st.isResting ? 1.0 : 0.0;
-        const ramp = Math.min(1, dt * 2.2);
+        const ramp = dt > 0 ? 1 - Math.exp(-2.4 * dt) : 1;
         st.restBlend += (targetRest - st.restBlend) * ramp;
         if (st.restBlend > 0.995) st.restBlend = 1.0;
         else if (st.restBlend < 0.005) st.restBlend = 0.0;
@@ -445,139 +508,166 @@ export class EcosystemSimulator {
         st.restBlend = 0;
       }
 
+      const restSmooth = st.restBlend * st.restBlend * (3 - 2 * st.restBlend);
       actor.nodAmount = st.encounterTimer > 0 ? Math.sin((3.2 - st.encounterTimer) * 4.0) * 0.5 + 0.5 : 0;
 
-      const force = steerForces.get(actor.id);
+      const force = this._steerForces.get(actor.id);
       // Gentle meandering wander
-      const right = new THREE.Vector3().crossVectors(st.unitDir, st.forwardDir).normalize();
+      _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
       const wander = Math.sin(elapsed * 0.55 + idx * 2.1) * 0.45;
-      force.addScaledVector(right, wander);
+      force.addScaledVector(_vRight, wander);
 
       // Biome constraint forces
       const h = sampleTerrainHeight(st.unitDir);
-      const grad = sampleTerrainGradient(st.unitDir);
+      sampleTerrainGradient(st.unitDir, 0.025, _vGrad);
       const obstacles = actor.data.realm === "land" ? this.planet?.solidObstacles || [] : [];
       const dinoR = 1.15 * (actor.scaleFactor || 1.0);
       if (actor.data.realm === "land") {
-        const lookAhead = st.unitDir.clone().addScaledVector(st.forwardDir, 0.16).normalize();
-        const hAhead = sampleTerrainHeight(lookAhead);
+        _vLookAhead.copy(st.unitDir).addScaledVector(st.forwardDir, 0.16).normalize();
+        const hAhead = sampleTerrainHeight(_vLookAhead);
         if (actor.data.species === "spinosaurus") {
           // Upper coastal hills: stay near h = 0.19 (0.12 .. 0.28), clear of beaches & shoreline
           const err = 0.19 - h;
-          force.addScaledVector(grad, err * 14.0);
+          force.addScaledVector(_vGrad, err * 14.0);
           if (h < 0.14 || hAhead < 0.13) {
-            force.addScaledVector(grad, 11.0);
+            force.addScaledVector(_vGrad, 11.0);
           }
         } else {
           // Keep terrestrial creatures comfortably inland away from coastlines
           if (h < 0.22 || hAhead < 0.20) {
-            force.addScaledVector(grad, 12.0);
+            force.addScaledVector(_vGrad, 12.0);
           }
         }
         // Keep all land dinosaurs outside Island C's greenish crater lake
         const craterU = sampleCraterNormalizedDist(st.unitDir);
-        const craterUAhead = sampleCraterNormalizedDist(lookAhead);
+        const craterUAhead = sampleCraterNormalizedDist(_vLookAhead);
         if (craterU < 1.32 || craterUAhead < 1.24) {
-          const awayCrater = st.unitDir.clone().sub(CRATER_CENTER);
-          awayCrater.addScaledVector(st.unitDir, -awayCrater.dot(st.unitDir));
-          if (awayCrater.lengthSq() > 1e-6) {
-            force.addScaledVector(awayCrater.normalize(), 16.0);
+          _vAway.copy(st.unitDir).sub(CRATER_CENTER);
+          _vAway.addScaledVector(st.unitDir, -_vAway.dot(st.unitDir));
+          if (_vAway.lengthSq() > 1e-6) {
+            force.addScaledVector(_vAway.normalize(), 16.0);
           }
         }
         // Soft repulsion from solid terrestrial/coastal props (trees, palms, rocks, driftwood)
-        for (const obs of obstacles) {
+        const invR = 1 / Math.max(1, st.radius);
+        for (let oi = 0; oi < obstacles.length; oi++) {
+          const obs = obstacles[oi];
           const minClearance = obs.radius + dinoR;
-          const worldDist = st.unitDir.distanceTo(obs.dir) * st.radius;
-          if (worldDist < minClearance + 2.2) {
-            const away = st.unitDir.clone().sub(obs.dir);
-            away.addScaledVector(st.unitDir, -away.dot(st.unitDir));
-            if (away.lengthSq() > 1e-6) {
-              force.addScaledVector(away.normalize(), (minClearance + 2.2 - worldDist) * 4.5);
+          const threshChord = (minClearance + 2.2) * invR;
+          const distSq = st.unitDir.distanceToSquared(obs.dir);
+          if (distSq < threshChord * threshChord) {
+            const worldDist = Math.sqrt(distSq) * st.radius;
+            _vAway.copy(st.unitDir).sub(obs.dir);
+            _vAway.addScaledVector(st.unitDir, -_vAway.dot(st.unitDir));
+            if (_vAway.lengthSq() > 1e-6) {
+              force.addScaledVector(_vAway.normalize(), (minClearance + 2.2 - worldDist) * 4.5);
             }
           }
         }
       } else if (actor.data.realm === "ocean") {
-        const lookAhead = st.unitDir.clone().addScaledVector(st.forwardDir, 0.10).normalize();
-        const hAhead = sampleTerrainHeight(lookAhead);
+        _vLookAhead.copy(st.unitDir).addScaledVector(st.forwardDir, 0.10).normalize();
+        const hAhead = sampleTerrainHeight(_vLookAhead);
         if (h > -0.14 || hAhead > -0.12) {
-          force.addScaledVector(grad, -10.5);
+          force.addScaledVector(_vGrad, -10.5);
         }
       }
 
+      st.prevFwd.copy(st.forwardDir);
+
       // Project steering onto tangent plane and rotate forwardDir smoothly
       force.addScaledVector(st.unitDir, -force.dot(st.unitDir));
-      const moveFactor = 1.0 - st.restBlend;
+      const moveFactor = 1.0 - restSmooth;
       const speedMul = (st.encounterTimer > 0 ? 0.25 : 1.0) * moveFactor;
-      const turnRate = 1.0 - st.restBlend * 0.92;
-      const desiredFwd = st.forwardDir.clone().addScaledVector(force, dt * 1.4 * turnRate);
-      desiredFwd.addScaledVector(st.unitDir, -desiredFwd.dot(st.unitDir));
-      if (desiredFwd.lengthSq() > 1e-6) {
-        st.forwardDir.lerp(desiredFwd.normalize(), Math.min(1, dt * 4.2 * turnRate)).normalize();
+      const turnRate = 1.0 - restSmooth * 0.92;
+      _vDesiredFwd.copy(st.forwardDir).addScaledVector(force, dt * 1.4 * turnRate);
+      _vDesiredFwd.addScaledVector(st.unitDir, -_vDesiredFwd.dot(st.unitDir));
+      if (_vDesiredFwd.lengthSq() > 1e-6) {
+        const fwdAlpha = dt > 0 ? 1 - Math.exp(-4.6 * turnRate * dt) : 1;
+        st.forwardDir.lerp(_vDesiredFwd.normalize(), fwdAlpha).normalize();
       }
 
       const angStep = (st.speed * speedMul * dt) / st.radius;
-      const nextUnit = st.unitDir.clone().addScaledVector(st.forwardDir, angStep).normalize();
+      _vNextUnit.copy(st.unitDir).addScaledVector(st.forwardDir, angStep).normalize();
 
       // Hard safety guard so land/ocean creatures never accidentally cross forbidden thresholds
-      const nextH = sampleTerrainHeight(nextUnit);
+      const nextH = sampleTerrainHeight(_vNextUnit);
       const minLandH = this._minLandHeight(actor.data);
       const safeToAdvance =
         actor.data.realm === "sky" ||
         (actor.data.realm === "land" &&
           nextH > minLandH &&
-          sampleCraterNormalizedDist(nextUnit) >= 1.12 &&
+          sampleCraterNormalizedDist(_vNextUnit) >= 1.12 &&
           (actor.data.species !== "spinosaurus" || nextH <= 0.28)) ||
         (actor.data.realm === "ocean" && nextH < -0.06);
 
       if (safeToAdvance) {
-        st.unitDir.copy(nextUnit);
+        st.unitDir.copy(_vNextUnit);
       } else {
         // Turn gently back along biome gradient instead of crossing shoreline
-        const turnDir = actor.data.realm === "ocean" ? grad.clone().negate() : grad.clone();
-        turnDir.addScaledVector(st.unitDir, -turnDir.dot(st.unitDir));
-        if (turnDir.lengthSq() > 1e-6) {
-          st.forwardDir.lerp(turnDir.normalize(), 0.55).normalize();
+        _vTurnDir.copy(_vGrad);
+        if (actor.data.realm === "ocean") _vTurnDir.negate();
+        _vTurnDir.addScaledVector(st.unitDir, -_vTurnDir.dot(st.unitDir));
+        const safeAlpha = dt > 0 ? 1 - Math.exp(-7.5 * dt) : 0.55;
+        if (_vTurnDir.lengthSq() > 1e-6) {
+          st.forwardDir.lerp(_vTurnDir.normalize(), safeAlpha).normalize();
         } else {
-          st.forwardDir.negate();
+          _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
+          st.forwardDir.lerp(_vRight, safeAlpha).normalize();
         }
       }
 
       // Hard non-penetration guard against solid land obstacles (trees, rocks, palms, driftwood)
       if (actor.data.realm === "land" && obstacles.length > 0) {
-        for (const obs of obstacles) {
+        const invR = 1 / Math.max(1, st.radius);
+        for (let oi = 0; oi < obstacles.length; oi++) {
+          const obs = obstacles[oi];
           const minClearance = obs.radius + dinoR;
-          const worldDist = st.unitDir.distanceTo(obs.dir) * st.radius;
-          if (worldDist < minClearance) {
-            const away = st.unitDir.clone().sub(obs.dir);
-            away.addScaledVector(st.unitDir, -away.dot(st.unitDir));
-            if (away.lengthSq() < 1e-6) away.copy(randomTangent(st.unitDir, idx + 3));
-            away.normalize();
+          const threshChord = minClearance * invR;
+          const distSq = st.unitDir.distanceToSquared(obs.dir);
+          if (distSq < threshChord * threshChord) {
+            const worldDist = Math.sqrt(distSq) * st.radius;
+            _vAway.copy(st.unitDir).sub(obs.dir);
+            _vAway.addScaledVector(st.unitDir, -_vAway.dot(st.unitDir));
+            if (_vAway.lengthSq() < 1e-6) _vAway.copy(randomTangent(st.unitDir, idx + 3));
+            _vAway.normalize();
             const pushAng = (minClearance - worldDist + 0.05) / Math.max(1, st.radius);
-            const pushed = st.unitDir.clone().addScaledVector(away, pushAng).normalize();
-            if (sampleTerrainHeight(pushed) > minLandH && sampleCraterNormalizedDist(pushed) >= 1.12) {
-              st.unitDir.copy(pushed);
+            _vPushed.copy(st.unitDir).addScaledVector(_vAway, pushAng).normalize();
+            if (sampleTerrainHeight(_vPushed) > minLandH && sampleCraterNormalizedDist(_vPushed) >= 1.12) {
+              st.unitDir.copy(_vPushed);
             }
             // Deflect forwardDir tangentially around the obstacle
-            const tangentDeflect = st.forwardDir.clone().addScaledVector(away, 0.85);
-            tangentDeflect.addScaledVector(st.unitDir, -tangentDeflect.dot(st.unitDir));
-            if (tangentDeflect.lengthSq() > 1e-6) {
-              st.forwardDir.copy(tangentDeflect.normalize());
+            _vDeflect.copy(st.forwardDir).addScaledVector(_vAway, 0.85);
+            _vDeflect.addScaledVector(st.unitDir, -_vDeflect.dot(st.unitDir));
+            if (_vDeflect.lengthSq() > 1e-6) {
+              const defAlpha = dt > 0 ? 1 - Math.exp(-10.0 * dt) : 1;
+              st.forwardDir.lerp(_vDeflect.normalize(), defAlpha).normalize();
             }
           }
         }
       }
+
+      // Smooth signed turn banking
+      _vRight.crossVectors(st.unitDir, st.prevFwd);
+      const rawTurn = THREE.MathUtils.clamp(_vRight.dot(st.forwardDir) / Math.max(1e-4, dt), -2.5, 2.5);
+      const bankRateAlpha = dt > 0 ? 1 - Math.exp(-6.0 * dt) : 1;
+      st.smoothedTurnRate += (rawTurn - st.smoothedTurnRate) * bankRateAlpha;
+      const bankScale = actor.data.realm === "sky" ? 0.12 : actor.data.realm === "ocean" ? 0.055 : 0.022;
+      const bankMax = actor.data.realm === "sky" ? 0.18 : actor.data.realm === "ocean" ? 0.08 : 0.03;
+      actor.turnBank = THREE.MathUtils.clamp(-st.smoothedTurnRate * bankScale * moveFactor, -bankMax, bankMax);
 
       const targetR = this._targetRadius(actor.data, st.unitDir, st.forwardDir, actor.scaleFactor);
       if (actor.data.realm === "land") {
         if (st.radius < targetR) {
           st.radius = targetR;
         } else {
-          st.radius = Math.max(targetR, THREE.MathUtils.lerp(st.radius, targetR, Math.min(1, dt * 8.0)));
+          const rAlpha = dt > 0 ? 1 - Math.exp(-8.5 * dt) : 1;
+          st.radius = Math.max(targetR, THREE.MathUtils.lerp(st.radius, targetR, rAlpha));
         }
       } else {
-        st.radius = THREE.MathUtils.lerp(st.radius, targetR, Math.min(1, dt * 5.0));
+        const rAlpha = dt > 0 ? 1 - Math.exp(-5.5 * dt) : 1;
+        st.radius = THREE.MathUtils.lerp(st.radius, targetR, rAlpha);
       }
-      this._applyTransform(actor, st);
+      this._applyTransform(actor, st, dt, _vGrad);
 
       const fade = focusFadeForId ? focusFadeForId(actor.id) : 1.0;
       actor.restBlend = st.restBlend;
@@ -596,11 +686,6 @@ export class EcosystemSimulator {
 
   _updateBridgeGeometry(highlightedStarId = null) {
     let ptr = 0;
-    const pA = new THREE.Vector3();
-    const pB = new THREE.Vector3();
-    const mid = new THREE.Vector3();
-    const pPrev = new THREE.Vector3();
-    const pCurr = new THREE.Vector3();
 
     const bridgesToRender = [...this.activeBridges];
     if (highlightedStarId) {
@@ -623,29 +708,29 @@ export class EcosystemSimulator {
       const actA = this.actors.get(b.sourceCreatureId);
       const actB = this.actors.get(b.targetCreatureId);
       if (!actA || !actB) continue;
-      if (!actA.constellation.getStarWorldPosition(b.sourceStar, pA)) pA.copy(actA.group.position);
-      if (!actB.constellation.getStarWorldPosition(b.targetStar, pB)) pB.copy(actB.group.position);
+      if (!actA.constellation.getStarWorldPosition(b.sourceStar, _vBridgePA)) _vBridgePA.copy(actA.group.position);
+      if (!actB.constellation.getStarWorldPosition(b.targetStar, _vBridgePB)) _vBridgePB.copy(actB.group.position);
 
-      mid.addVectors(pA, pB).multiplyScalar(0.5);
-      const radialLen = Math.max(pA.length(), pB.length()) + 1.8;
-      if (mid.lengthSq() > 1e-4) mid.normalize().multiplyScalar(radialLen);
+      _vBridgeMid.addVectors(_vBridgePA, _vBridgePB).multiplyScalar(0.5);
+      const radialLen = Math.max(_vBridgePA.length(), _vBridgePB.length()) + 1.8;
+      if (_vBridgeMid.lengthSq() > 1e-4) _vBridgeMid.normalize().multiplyScalar(radialLen);
 
-      pPrev.copy(pA);
+      _vBridgePrev.copy(_vBridgePA);
       for (let s = 1; s <= this.bridgeSegs; s++) {
         const u = s / this.bridgeSegs;
         const inv = 1 - u;
-        pCurr.set(
-          inv * inv * pA.x + 2 * inv * u * mid.x + u * u * pB.x,
-          inv * inv * pA.y + 2 * inv * u * mid.y + u * u * pB.y,
-          inv * inv * pA.z + 2 * inv * u * mid.z + u * u * pB.z
+        _vBridgeCurr.set(
+          inv * inv * _vBridgePA.x + 2 * inv * u * _vBridgeMid.x + u * u * _vBridgePB.x,
+          inv * inv * _vBridgePA.y + 2 * inv * u * _vBridgeMid.y + u * u * _vBridgePB.y,
+          inv * inv * _vBridgePA.z + 2 * inv * u * _vBridgeMid.z + u * u * _vBridgePB.z
         );
-        this.bridgePos[ptr++] = pPrev.x;
-        this.bridgePos[ptr++] = pPrev.y;
-        this.bridgePos[ptr++] = pPrev.z;
-        this.bridgePos[ptr++] = pCurr.x;
-        this.bridgePos[ptr++] = pCurr.y;
-        this.bridgePos[ptr++] = pCurr.z;
-        pPrev.copy(pCurr);
+        this.bridgePos[ptr++] = _vBridgePrev.x;
+        this.bridgePos[ptr++] = _vBridgePrev.y;
+        this.bridgePos[ptr++] = _vBridgePrev.z;
+        this.bridgePos[ptr++] = _vBridgeCurr.x;
+        this.bridgePos[ptr++] = _vBridgeCurr.y;
+        this.bridgePos[ptr++] = _vBridgeCurr.z;
+        _vBridgePrev.copy(_vBridgeCurr);
       }
     }
     this.bridgeGeo.setDrawRange(0, ptr / 3);

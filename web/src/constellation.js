@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { createCoreStarMaterial } from "./shaders/elden_materials.js";
 
+const _linkMid = new THREE.Vector3();
+const _linkPrev = new THREE.Vector3();
+const _linkCurr = new THREE.Vector3();
+
 export class ConstellationRig {
   constructor(stars = [], internalLinks = [], bertinColor = {}, bertinOrientation = {}) {
     this.group = new THREE.Group();
@@ -128,30 +132,27 @@ export class ConstellationRig {
     // Update curved internal filament segments
     let ptr = 0;
     const segsPerLink = 5;
-    const mid = new THREE.Vector3();
-    const pPrev = new THREE.Vector3();
-    const pCurr = new THREE.Vector3();
     for (const [aId, bId] of this.validPairs) {
       const a = this.starById.get(aId).localPos;
       const b = this.starById.get(bId).localPos;
-      mid.addVectors(a, b).multiplyScalar(0.5);
-      mid.y += 0.015;
-      pPrev.copy(a);
+      _linkMid.addVectors(a, b).multiplyScalar(0.5);
+      _linkMid.y += 0.015;
+      _linkPrev.copy(a);
       for (let s = 1; s <= segsPerLink; s++) {
         const u = s / segsPerLink;
         const inv = 1 - u;
-        pCurr.set(
-          inv * inv * a.x + 2 * inv * u * mid.x + u * u * b.x,
-          inv * inv * a.y + 2 * inv * u * mid.y + u * u * b.y,
-          inv * inv * a.z + 2 * inv * u * mid.z + u * u * b.z
+        _linkCurr.set(
+          inv * inv * a.x + 2 * inv * u * _linkMid.x + u * u * b.x,
+          inv * inv * a.y + 2 * inv * u * _linkMid.y + u * u * b.y,
+          inv * inv * a.z + 2 * inv * u * _linkMid.z + u * u * b.z
         );
-        this.linkPositions[ptr++] = pPrev.x;
-        this.linkPositions[ptr++] = pPrev.y;
-        this.linkPositions[ptr++] = pPrev.z;
-        this.linkPositions[ptr++] = pCurr.x;
-        this.linkPositions[ptr++] = pCurr.y;
-        this.linkPositions[ptr++] = pCurr.z;
-        pPrev.copy(pCurr);
+        this.linkPositions[ptr++] = _linkPrev.x;
+        this.linkPositions[ptr++] = _linkPrev.y;
+        this.linkPositions[ptr++] = _linkPrev.z;
+        this.linkPositions[ptr++] = _linkCurr.x;
+        this.linkPositions[ptr++] = _linkCurr.y;
+        this.linkPositions[ptr++] = _linkCurr.z;
+        _linkPrev.copy(_linkCurr);
       }
     }
     if (this.validPairs.length > 0) {

@@ -926,3 +926,52 @@ test("open ocean waves spawn randomly in deep sea and thin out before reaching c
 
   planet.dispose();
 });
+
+test("dinosaur locomotion stays smooth without abrupt heading snaps or frame lag", async () => {
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const { createPrimordialPlanet } = await import("../src/planet.js");
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet);
+  sim.syncPayload({
+    creatures: [
+      makeCreature("smooth-land-1", "land", "trex", true),
+      makeCreature("smooth-land-2", "land", "triceratops", false),
+      makeCreature("smooth-ocean", "ocean", "plesiosaurus", false),
+      makeCreature("smooth-sky", "sky", "pteranodon", false),
+    ],
+    inter_creature_bridges: [],
+    pair_affinities: [],
+  });
+
+  const prevQuats = new Map();
+  for (const actor of sim.getActors()) {
+    prevQuats.set(actor.id, actor.group.quaternion.clone());
+  }
+
+  let maxQuatDelta = 0;
+  const dt = 1 / 60;
+  for (let step = 0; step < 180; step++) {
+    sim.step(dt, step * dt);
+    for (const actor of sim.getActors()) {
+      const q = actor.group.quaternion;
+      const prevQ = prevQuats.get(actor.id);
+      const angle = prevQ.angleTo(q);
+      if (angle > maxQuatDelta) maxQuatDelta = angle;
+      assert.ok(
+        angle < 0.14,
+        `Abrupt orientation snap for ${actor.id} at step ${step}: ${angle.toFixed(4)} rad`
+      );
+      assert.ok(Number.isFinite(actor.bodyPivot.rotation.z), `Non-finite turnBank on ${actor.id}`);
+      assert.ok(
+        Math.abs(actor.bodyPivot.rotation.z) <= 0.19,
+        `Turn bank out of bounds for ${actor.id}: ${actor.bodyPivot.rotation.z}`
+      );
+      prevQ.copy(q);
+    }
+  }
+  assert.ok(maxQuatDelta > 1e-4, "Expected creatures to actually turn/move during simulation");
+
+  sim.dispose();
+  planet.dispose();
+});

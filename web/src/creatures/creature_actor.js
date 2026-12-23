@@ -190,8 +190,10 @@ export class CreatureActor {
     this.glbMaterials = [];
     this.glbSwimWaveAmp = 0;
     this.glbTorsoBone = null;
+    this.glbTorsoChain = null;
     this.glbTorsoRestPos = null;
     this.restBlend = 0;
+    this.turnBank = 0;
     this._idlePhase = _hashId(creatureData.id) * Math.PI * 2;
   }
 
@@ -236,6 +238,19 @@ export class CreatureActor {
     this.glbBaseSpineFrames = prepared.medialSpine;
     this.glbTorsoBone = prepared.torsoBone || null;
     this.glbTorsoRestPos = prepared.torsoRestPos ? prepared.torsoRestPos.clone() : null;
+    this.glbTorsoChain = null;
+    if (this.glbTorsoBone && this.glbRoot) {
+      const chain = [];
+      let n = this.glbTorsoBone;
+      while (n && n !== this.glbRoot) {
+        chain.push(n);
+        n = n.parent;
+      }
+      if (n === this.glbRoot && chain.length > 0) {
+        chain.reverse();
+        this.glbTorsoChain = chain;
+      }
+    }
     this.currentSpineFrames = prepared.medialSpine.map((f) => ({
       ...f,
       pos: f.pos.clone(),
@@ -276,25 +291,29 @@ export class CreatureActor {
 
   updateAnimation(dt, elapsed, focusFade = 1.0, highlightedStarId = null) {
     const rest = THREE.MathUtils.clamp(this.restBlend || 0, 0, 1);
+    const restSmooth = rest * rest * (3 - 2 * rest);
+    const nodSlow = 1.0 - 0.38 * THREE.MathUtils.clamp(this.nodAmount, 0, 1);
     const t = elapsed + this._idlePhase;
+    this.bodyPivot.rotation.z = this.turnBank || 0;
 
     if (this.isGlbActive && this.glbBaseSpineFrames) {
       if (this.glbMixer && this.glbHasAnimation) {
         if (this.glbHasIdleClip && this.glbMoveAction && this.glbIdleAction) {
-          this.glbMoveAction.setEffectiveWeight(1.0 - rest);
-          this.glbIdleAction.setEffectiveWeight(rest);
-          this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0));
+          this.glbMoveAction.setEffectiveWeight(1.0 - restSmooth);
+          this.glbIdleAction.setEffectiveWeight(restSmooth);
+          this.glbMoveAction.timeScale = 0.62 + 0.38 * (1.0 - restSmooth);
+          this.glbMixer.update(dt * nodSlow);
         } else {
-          const restTimeScale = 1.0 - rest * 0.94;
-          this.glbMixer.update(dt * (this.nodAmount > 0.1 ? 0.6 : 1.0) * restTimeScale);
+          const restTimeScale = 1.0 - restSmooth * 0.94;
+          this.glbMixer.update(dt * nodSlow * restTimeScale);
         }
       }
       let effWaveAmp = this.glbSwimWaveAmp;
       if (!this.glbHasAnimation && this.glbSwimWaveAmp > 0.0005) {
         effWaveAmp =
           this.data.realm === "ocean"
-            ? this.glbSwimWaveAmp * (1.0 - rest * 0.62)
-            : this.glbSwimWaveAmp * (1.0 - rest * 0.72);
+            ? this.glbSwimWaveAmp * (1.0 - restSmooth * 0.62)
+            : this.glbSwimWaveAmp * (1.0 - restSmooth * 0.72);
         for (const mat of this.glbMaterials) {
           if (mat.userData?.eldenUniforms?.uSwimWaveAmp) {
             mat.userData.eldenUniforms.uSwimWaveAmp.value = effWaveAmp;
@@ -307,21 +326,21 @@ export class CreatureActor {
           this.glbRoot.rotation.set(0, 0, 0);
           this.glbRoot.scale.set(1, 1, 1);
         } else if (this.data.realm === "ocean") {
-          this.glbRoot.position.set(0, rest * Math.sin(t * 1.15) * 0.14, 0);
+          this.glbRoot.position.set(0, restSmooth * Math.sin(t * 1.15) * 0.14, 0);
           this.glbRoot.rotation.set(
-            rest * Math.sin(t * 0.95) * 0.04,
-            rest * Math.sin(t * 0.55) * 0.06,
-            rest * Math.sin(t * 0.72) * 0.06
+            restSmooth * Math.sin(t * 0.95) * 0.04,
+            restSmooth * Math.sin(t * 0.55) * 0.06,
+            restSmooth * Math.sin(t * 0.72) * 0.06
           );
           this.glbRoot.scale.set(1, 1, 1);
         } else if (this.data.realm === "land") {
           this.glbRoot.position.set(0, 0, 0);
           const breath = Math.sin(t * 1.45);
-          this.glbRoot.scale.set(1 + rest * breath * 0.014, 1 + rest * breath * 0.022, 1);
+          this.glbRoot.scale.set(1 + restSmooth * breath * 0.014, 1 + restSmooth * breath * 0.022, 1);
           this.glbRoot.rotation.set(
-            rest * Math.sin(t * 1.45 - 0.6) * 0.025,
-            rest * Math.sin(t * 0.52) * 0.09,
-            rest * Math.sin(t * 0.78) * 0.018
+            restSmooth * Math.sin(t * 1.45 - 0.6) * 0.025,
+            restSmooth * Math.sin(t * 0.52) * 0.09,
+            restSmooth * Math.sin(t * 0.78) * 0.018
           );
         }
       }
@@ -329,9 +348,19 @@ export class CreatureActor {
       let boneDy = 0;
       let boneDz = 0;
       if (this.glbTorsoBone && this.glbTorsoRestPos && this.glbHasAnimation) {
-        this.glbRoot.updateMatrixWorld(true);
-        this.glbTorsoBone.getWorldPosition(_tmpVec);
-        this.glbRoot.worldToLocal(_tmpVec);
+        if (this.glbTorsoChain && this.glbTorsoChain.length > 0) {
+          _tmpMatrix.identity();
+          for (let i = 0; i < this.glbTorsoChain.length; i++) {
+            const node = this.glbTorsoChain[i];
+            node.updateMatrix();
+            _tmpMatrix.multiply(node.matrix);
+          }
+          _tmpVec.setFromMatrixPosition(_tmpMatrix);
+        } else {
+          this.glbRoot.updateMatrixWorld(true);
+          this.glbTorsoBone.getWorldPosition(_tmpVec);
+          this.glbRoot.worldToLocal(_tmpVec);
+        }
         boneDx = Math.max(-0.35, Math.min(0.35, _tmpVec.x - this.glbTorsoRestPos.x));
         boneDy = Math.max(-0.35, Math.min(0.35, _tmpVec.y - this.glbTorsoRestPos.y));
         boneDz = Math.max(-0.35, Math.min(0.35, _tmpVec.z - this.glbTorsoRestPos.z));
@@ -350,12 +379,6 @@ export class CreatureActor {
         const nodY = base.t < 0.28 ? -this.nodAmount * ((0.28 - base.t) / 0.28) * 0.22 : 0;
         const breathY = effWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 : 0;
         curr.pos.set(base.pos.x + waveX + boneDx, base.pos.y + nodY + breathY + boneDy, base.pos.z + boneDz);
-        curr.tangent.copy(base.tangent);
-        curr.normal.copy(base.normal);
-        curr.binormal.copy(base.binormal);
-        curr.rx = base.rx;
-        curr.ry = base.ry;
-        curr.radius = base.radius;
       }
       const headFrame = interpolateSpineFrame(this.currentSpineFrames, 0.10, _scratchFrame);
 

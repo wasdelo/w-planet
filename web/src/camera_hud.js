@@ -13,6 +13,13 @@ export const BERTIN_VARIABLES = [
 
 const REALM_IT = { sky: "Cielo", land: "Terraferma", ocean: "Oceano" };
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _camZero = new THREE.Vector3(0, 0, 0);
+const _camAnchor = new THREE.Vector3();
+const _camLocalUp = new THREE.Vector3();
+const _camDelta = new THREE.Vector3();
+const _camDesiredOffset = new THREE.Vector3();
+const _camDesiredPos = new THREE.Vector3();
+const _camAway = new THREE.Vector3();
 
 function syncControlsUp(controls, upVec) {
   if (controls?._quat && controls?._quatInverse) {
@@ -243,13 +250,14 @@ export class ContemplativeCameraController {
 
   updateThreeCamera(camera, controls, simulator, dt) {
     if (this.mode === "CRATER" && this.isCraterSelected) {
-      controls.target.lerp(this._craterAnchor, Math.min(1, dt * 6.0));
+      const alpha = dt > 0 ? 1 - Math.exp(-6.0 * dt) : 1;
+      controls.target.lerp(this._craterAnchor, alpha);
       return;
     }
     if (this.mode === "ORBIT" || !this.selectedCreatureId) {
-      const zero = new THREE.Vector3(0, 0, 0);
-      controls.target.lerp(zero, Math.min(1, dt * 4.5));
-      this._alignCameraUp(camera, controls, WORLD_UP, Math.min(1, dt * 4.5));
+      const alpha = dt > 0 ? 1 - Math.exp(-4.5 * dt) : 1;
+      controls.target.lerp(_camZero, alpha);
+      this._alignCameraUp(camera, controls, WORLD_UP, alpha);
       this._hasPrevAnchor = false;
       return;
     }
@@ -259,20 +267,21 @@ export class ContemplativeCameraController {
       return;
     }
 
-    const anchor = new THREE.Vector3();
-    if (this.selectedStarId && actor.constellation.getStarWorldPosition(this.selectedStarId, anchor)) {
+    if (this.selectedStarId && actor.constellation.getStarWorldPosition(this.selectedStarId, _camAnchor)) {
       // Anchor on selected star
     } else {
-      anchor.copy(actor.group.position);
+      _camAnchor.copy(actor.group.position);
     }
 
-    const localUp = anchor.lengthSq() > 1e-6 ? anchor.clone().normalize() : WORLD_UP.clone();
-    this._alignCameraUp(camera, controls, localUp, Math.min(1, dt * 6.0));
+    if (_camAnchor.lengthSq() > 1e-6) _camLocalUp.copy(_camAnchor).normalize();
+    else _camLocalUp.copy(WORLD_UP);
+    const upAlpha = dt > 0 ? 1 - Math.exp(-6.0 * dt) : 1;
+    this._alignCameraUp(camera, controls, _camLocalUp, upAlpha);
 
     if (this._hasPrevAnchor) {
-      const delta = new THREE.Vector3().subVectors(anchor, this._prevAnchor);
-      camera.position.add(delta);
-      controls.target.add(delta);
+      _camDelta.subVectors(_camAnchor, this._prevAnchor);
+      camera.position.add(_camDelta);
+      controls.target.add(_camDelta);
     }
 
     if (
@@ -285,27 +294,31 @@ export class ContemplativeCameraController {
         this._wheelCooldown = Math.max(0, this._wheelCooldown - dt);
         this._followDistance = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target), 2.4, 48.0);
       }
-      const desiredOffset = this._localOffsetDir
-        .clone()
+      _camDesiredOffset
+        .copy(this._localOffsetDir)
         .applyQuaternion(actor.group.quaternion)
         .multiplyScalar(this._followDistance);
-      const desiredCamPos = anchor.clone().add(desiredOffset);
-      camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.0));
-      controls.target.lerp(anchor, Math.min(1, dt * 8.0));
+      _camDesiredPos.copy(_camAnchor).add(_camDesiredOffset);
+      const posAlpha = dt > 0 ? 1 - Math.exp(-5.0 * dt) : 1;
+      const tgtAlpha = dt > 0 ? 1 - Math.exp(-8.0 * dt) : 1;
+      camera.position.lerp(_camDesiredPos, posAlpha);
+      controls.target.lerp(_camAnchor, tgtAlpha);
     } else {
-      controls.target.lerp(anchor, Math.min(1, dt * 6.0));
+      const tgtAlpha = dt > 0 ? 1 - Math.exp(-6.0 * dt) : 1;
+      controls.target.lerp(_camAnchor, tgtAlpha);
     }
 
-    this._prevAnchor.copy(anchor);
+    this._prevAnchor.copy(_camAnchor);
     this._hasPrevAnchor = true;
 
     let dist = camera.position.distanceTo(controls.target);
     if (this._autoImmersionLatched && dist < 7.8) {
-      const away = new THREE.Vector3().subVectors(camera.position, controls.target);
-      if (away.lengthSq() < 1e-6) away.set(0, 0.4, 1);
-      away.normalize();
-      const pulledDist = THREE.MathUtils.lerp(dist, 8.2, Math.min(1, dt * 6.0));
-      camera.position.copy(controls.target).addScaledVector(away, pulledDist);
+      _camAway.subVectors(camera.position, controls.target);
+      if (_camAway.lengthSq() < 1e-6) _camAway.set(0, 0.4, 1);
+      _camAway.normalize();
+      const pullAlpha = dt > 0 ? 1 - Math.exp(-6.0 * dt) : 1;
+      const pulledDist = THREE.MathUtils.lerp(dist, 8.2, pullAlpha);
+      camera.position.copy(controls.target).addScaledVector(_camAway, pulledDist);
       dist = pulledDist;
     }
     this.setZoomDistance(dist);

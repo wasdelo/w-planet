@@ -252,17 +252,25 @@ export function classifyBiome(unitDir) {
   return "ocean";
 }
 
-export function sampleTerrainGradient(unitDir, eps = 0.025) {
-  const h0 = sampleTerrainHeight(unitDir);
-  const up = Math.abs(unitDir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-  const t1 = new THREE.Vector3().crossVectors(up, unitDir).normalize();
-  const t2 = new THREE.Vector3().crossVectors(unitDir, t1).normalize();
+const _gradUp = new THREE.Vector3();
+const _gradT1 = new THREE.Vector3();
+const _gradT2 = new THREE.Vector3();
+const _gradP1 = new THREE.Vector3();
+const _gradP2 = new THREE.Vector3();
 
-  const p1 = unitDir.clone().addScaledVector(t1, eps).normalize();
-  const p2 = unitDir.clone().addScaledVector(t2, eps).normalize();
-  const dh1 = (sampleTerrainHeight(p1) - h0) / eps;
-  const dh2 = (sampleTerrainHeight(p2) - h0) / eps;
-  return new THREE.Vector3().addScaledVector(t1, dh1).addScaledVector(t2, dh2);
+export function sampleTerrainGradient(unitDir, eps = 0.025, outVec = null) {
+  const h0 = sampleTerrainHeight(unitDir);
+  if (Math.abs(unitDir.y) < 0.9) _gradUp.set(0, 1, 0);
+  else _gradUp.set(1, 0, 0);
+  _gradT1.crossVectors(_gradUp, unitDir).normalize();
+  _gradT2.crossVectors(unitDir, _gradT1).normalize();
+
+  _gradP1.copy(unitDir).addScaledVector(_gradT1, eps).normalize();
+  _gradP2.copy(unitDir).addScaledVector(_gradT2, eps).normalize();
+  const dh1 = (sampleTerrainHeight(_gradP1) - h0) / eps;
+  const dh2 = (sampleTerrainHeight(_gradP2) - h0) / eps;
+  const out = outVec || new THREE.Vector3();
+  return out.set(0, 0, 0).addScaledVector(_gradT1, dh1).addScaledVector(_gradT2, dh2);
 }
 
 function _loadOfflineTexture(url, isColor = true) {
