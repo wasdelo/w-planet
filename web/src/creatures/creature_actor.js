@@ -195,6 +195,9 @@ export class CreatureActor {
     this.restBlend = 0;
     this.turnBank = 0;
     this._idlePhase = _hashId(creatureData.id) * Math.PI * 2;
+    this.interactionType = null;
+    this.interactionProgress = 0;
+    this.interactionStrength = 0;
   }
 
   applyGlbTemplate(gltf) {
@@ -294,7 +297,39 @@ export class CreatureActor {
     const restSmooth = rest * rest * (3 - 2 * rest);
     const nodSlow = 1.0 - 0.38 * THREE.MathUtils.clamp(this.nodAmount, 0, 1);
     const t = elapsed + this._idlePhase;
-    this.bodyPivot.rotation.z = this.turnBank || 0;
+
+    const intType = this.interactionType;
+    const intP = THREE.MathUtils.clamp(this.interactionProgress || 0, 0, 1);
+    const intStr = intType ? THREE.MathUtils.clamp(this.interactionStrength || 0, 0, 1) : 0;
+    let intPitch = 0;
+    let intYaw = 0;
+    let intRoll = 0;
+    let intLiftY = 0;
+    if (intStr > 0.001) {
+      if (intType === "greeting") {
+        intPitch = Math.sin(intP * Math.PI * 3.0) * 0.11 * intStr;
+        intYaw = Math.sin(intP * Math.PI * 2.0) * 0.05 * intStr;
+      } else if (intType === "roar_challenge") {
+        intPitch = -Math.sin(intP * Math.PI) * 0.14 * intStr;
+      } else if (intType === "caution") {
+        intPitch = Math.sin(intP * Math.PI * 2.0) * 0.08 * intStr;
+        intYaw = Math.sin(intP * Math.PI * 4.0) * 0.06 * intStr;
+      } else if (intType === "social_follow") {
+        intPitch = Math.sin(t * 2.2) * 0.04 * intStr;
+      } else if (intType === "sky_spiral") {
+        intRoll = Math.sin(intP * Math.PI) * 0.16 * intStr;
+        intLiftY = Math.sin(intP * Math.PI * 2.0) * 0.12 * intStr;
+      } else if (intType === "ocean_circle") {
+        intPitch = Math.sin(intP * Math.PI * 3.0) * 0.09 * intStr;
+        intLiftY = Math.sin(intP * Math.PI * 2.0) * 0.10 * intStr;
+      }
+    }
+    if (this.data.realm === "land" && intLiftY < 0) intLiftY = 0;
+
+    this.bodyPivot.position.y = intLiftY;
+    this.bodyPivot.rotation.x = intPitch;
+    this.bodyPivot.rotation.y = intYaw;
+    this.bodyPivot.rotation.z = (this.turnBank || 0) + intRoll;
 
     if (this.isGlbActive && this.glbBaseSpineFrames) {
       if (this.glbMixer && this.glbHasAnimation) {
@@ -397,7 +432,7 @@ export class CreatureActor {
       }
 
       updateEldenMaterialUniforms(this.glbMaterials, elapsed, focusFade);
-      this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
+      this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId, intStr);
       return;
     }
 
@@ -492,7 +527,7 @@ export class CreatureActor {
     }
 
     updateEldenMaterialUniforms(this.shellMaterial, elapsed, focusFade);
-    this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId);
+    this.constellation.updateFromSpine(this.currentSpineFrames, elapsed, highlightedStarId, intStr);
   }
 
   getHitMeshes() {

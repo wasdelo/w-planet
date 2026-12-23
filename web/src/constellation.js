@@ -76,8 +76,10 @@ export class ConstellationRig {
     this.group.add(this.linksMesh);
   }
 
-  updateFromSpine(spineFrames, time = 0, highlightedStarId = null) {
+  updateFromSpine(spineFrames, time = 0, highlightedStarId = null, interactionGlow = 0) {
     if (!spineFrames || spineFrames.length === 0) return;
+    const glow = Math.min(1.0, Math.max(0.0, interactionGlow || 0));
+    this.linkMat.opacity = 0.55 + 0.35 * glow;
     if (this.coreMat.uniforms?.uTime) {
       this.coreMat.uniforms.uTime.value = time;
     }
@@ -105,7 +107,7 @@ export class ConstellationRig {
       if (st.is_core_hub) {
         rec.localPos.copy(seg.pos);
         const maxCoreScale = Math.min(1.12, Math.max(0.45, (minAxis * 0.65) / this.coreRadius));
-        const pulse = Math.min(maxCoreScale, 0.95 + 0.12 * Math.sin(time * 2.6));
+        const pulse = Math.min(maxCoreScale, (0.95 + 0.12 * Math.sin(time * 2.6)) * (1.0 + 0.14 * glow));
         rec.mesh.scale.setScalar(pulse);
       } else {
         const maxScale = Math.min(1.0, Math.max(0.45, (minAxis * 0.55) / this.normalRadius));

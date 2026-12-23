@@ -50,8 +50,109 @@ const _vBridgePB = new THREE.Vector3();
 const _vBridgeMid = new THREE.Vector3();
 const _vBridgePrev = new THREE.Vector3();
 const _vBridgeCurr = new THREE.Vector3();
+const _vIntToPartner = new THREE.Vector3();
+const _vIntTangent = new THREE.Vector3();
+const _vIntMid = new THREE.Vector3();
+const _vIntPosA = new THREE.Vector3();
+const _vIntPosB = new THREE.Vector3();
+const _vIntSpark = new THREE.Vector3();
+const _cSparkColor = new THREE.Color();
 const _mRot = new THREE.Matrix4();
 const _qTarget = new THREE.Quaternion();
+
+function _createSoftSparkTexture() {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0.0, "rgba(255,255,255,1.0)");
+  grad.addColorStop(0.35, "rgba(255,255,255,0.75)");
+  grad.addColorStop(0.7, "rgba(255,255,255,0.22)");
+  grad.addColorStop(1.0, "rgba(255,255,255,0.0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function classifyMicroInteraction(actorA, actorB, dist, affinityCount, stateA, stateB) {
+  if (!actorA || !actorB || !stateA || !stateB) return null;
+  if (stateA.birthLocked || stateB.birthLocked) return null;
+  if ((stateA.interactionTimer || 0) > 0 || (stateB.interactionTimer || 0) > 0) return null;
+  if ((stateA.cooldown || 0) > 0 || (stateB.cooldown || 0) > 0) return null;
+
+  const realmA = actorA.data?.realm;
+  const realmB = actorB.data?.realm;
+  if (!realmA || realmA !== realmB) return null;
+
+  if (realmA === "sky") {
+    if (dist >= 8.4) return null;
+    return {
+      groupType: "sky_spiral",
+      typeA: "sky_spiral",
+      typeB: "sky_spiral",
+      duration: 3.8,
+      colorHex: "#bae6fd",
+    };
+  }
+
+  if (realmA === "ocean") {
+    if (dist >= 7.4) return null;
+    return {
+      groupType: "ocean_circle",
+      typeA: "ocean_circle",
+      typeB: "ocean_circle",
+      duration: 4.0,
+      colorHex: "#5eead4",
+    };
+  }
+
+  if (realmA === "land") {
+    if (dist >= 7.2) return null;
+    const aCarn = Boolean(actorA.data?.is_carnivore);
+    const bCarn = Boolean(actorB.data?.is_carnivore);
+    if (aCarn && bCarn) {
+      return {
+        groupType: "roar_challenge",
+        typeA: "roar_challenge",
+        typeB: "roar_challenge",
+        duration: 3.4,
+        colorHex: "#fb923c",
+      };
+    }
+    if (aCarn || bCarn) {
+      return {
+        groupType: "roar_challenge",
+        typeA: aCarn ? "roar_challenge" : "caution",
+        typeB: bCarn ? "roar_challenge" : "caution",
+        duration: 3.2,
+        colorHex: "#fb923c",
+      };
+    }
+    if (!stateA.isResting && !stateB.isResting && ((affinityCount || 0) > 0 || dist >= 4.8)) {
+      return {
+        groupType: "social_follow",
+        typeA: "social_follow",
+        typeB: "social_follow",
+        duration: 4.4,
+        colorHex: "#a7f3d0",
+      };
+    }
+    return {
+      groupType: "greeting",
+      typeA: "greeting",
+      typeB: "greeting",
+      duration: 3.4,
+      colorHex: "#fde68a",
+    };
+  }
+
+  return null;
+}
 
 function randomTangent(normal, seed) {
   const ref = Math.abs(normal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
@@ -86,6 +187,31 @@ export class EcosystemSimulator {
     this.bridgesMeta = [];
     this.affinitiesMap = new Map(); // "a|b" -> count
     this.activeBridges = []; // { sourceCreatureId, targetCreatureId, sourceStar, targetStar, ttl }
+    this.activeInteractions = []; // { idA, idB, groupType, typeA, typeB, timer, duration, colorHex, orbitSign }
+
+    // Pre-allocated Starlight Interaction Spark Pool
+    this.maxInteractionSparks = 96;
+    this.sparkPos = new Float32Array(this.maxInteractionSparks * 3);
+    this.sparkCol = new Float32Array(this.maxInteractionSparks * 3);
+    this.sparkGeo = new THREE.BufferGeometry();
+    this.sparkGeo.setAttribute("position", new THREE.BufferAttribute(this.sparkPos, 3));
+    this.sparkGeo.setAttribute("color", new THREE.BufferAttribute(this.sparkCol, 3));
+    this.sparkGeo.setDrawRange(0, 0);
+    this._sparkTex = _createSoftSparkTexture();
+    this.sparkMat = new THREE.PointsMaterial({
+      size: 0.42,
+      map: this._sparkTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.interactionSparkPoints = new THREE.Points(this.sparkGeo, this.sparkMat);
+    this.interactionSparkPoints.frustumCulled = false;
+    this.interactionSparkPoints.visible = false;
+    this.group.add(this.interactionSparkPoints);
 
     // Batched golden lines for temporary peaceful inter-creature encounter bridges
     this.maxBridgeLines = 64;
@@ -294,6 +420,11 @@ export class EcosystemSimulator {
         hasDisplayQuat: prevState?.hasDisplayQuat ?? false,
         smoothedTurnRate: prevState?.smoothedTurnRate ?? 0,
         prevFwd: prevState?.prevFwd ? prevState.prevFwd.clone() : forwardDir.clone(),
+        interactionType: prevState?.interactionType ?? null,
+        interactionPartnerId: prevState?.interactionPartnerId ?? null,
+        interactionTimer: prevState?.interactionTimer ?? 0,
+        interactionDuration: prevState?.interactionDuration ?? 0,
+        interactionOrbitSign: prevState?.interactionOrbitSign ?? 1,
       };
       this.states.set(cData.id, st);
       this._applyTransform(actor, st, 0, null);
@@ -339,6 +470,11 @@ export class EcosystemSimulator {
       prevFwd: forwardDir.clone(),
       isTemporary: true,
       birthLocked: true,
+      interactionType: null,
+      interactionPartnerId: null,
+      interactionTimer: 0,
+      interactionDuration: 0,
+      interactionOrbitSign: 1,
     };
     this.states.set(creatureData.id, st);
     this._applyTransform(actor, st, 0, null);
@@ -425,6 +561,10 @@ export class EcosystemSimulator {
 
   getActiveBridges() {
     return this.activeBridges;
+  }
+
+  getActiveInteractions() {
+    return this.activeInteractions;
   }
 
   getOceanSwimmers() {
@@ -516,12 +656,37 @@ export class EcosystemSimulator {
           this._steerForces.get(b.id).sub(_vPush);
         }
 
-        // Peaceful encounter trigger
-        if (dist < 6.4 && sa.cooldown <= 0 && sb.cooldown <= 0) {
-          sa.encounterTimer = 3.2;
-          sb.encounterTimer = 3.2;
+        // Micro-interaction trigger (realm- & diet-aware choreography + silent roar + golden bridges)
+        const intSpec = classifyMicroInteraction(a, b, dist, aff, sa, sb);
+        if (intSpec) {
+          const orbitSign = (i + j) % 2 === 0 ? 1 : -1;
+          sa.encounterTimer = intSpec.duration;
+          sb.encounterTimer = intSpec.duration;
           sa.cooldown = 10.0;
           sb.cooldown = 10.0;
+          sa.interactionType = intSpec.typeA;
+          sb.interactionType = intSpec.typeB;
+          sa.interactionPartnerId = b.id;
+          sb.interactionPartnerId = a.id;
+          sa.interactionTimer = intSpec.duration;
+          sb.interactionTimer = intSpec.duration;
+          sa.interactionDuration = intSpec.duration;
+          sb.interactionDuration = intSpec.duration;
+          sa.interactionOrbitSign = orbitSign;
+          sb.interactionOrbitSign = orbitSign;
+
+          this.activeInteractions.push({
+            idA: a.id,
+            idB: b.id,
+            groupType: intSpec.groupType,
+            typeA: intSpec.typeA,
+            typeB: intSpec.typeB,
+            timer: intSpec.duration,
+            duration: intSpec.duration,
+            colorHex: intSpec.colorHex,
+            orbitSign,
+          });
+
           if (a.data.is_carnivore) a.triggerSilentRoar();
           if (b.data.is_carnivore) b.triggerSilentRoar();
 
@@ -554,6 +719,14 @@ export class EcosystemSimulator {
       }
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
       if (st.encounterTimer > 0) st.encounterTimer = Math.max(0, st.encounterTimer - dt);
+      if (st.interactionTimer > 0) {
+        st.interactionTimer = Math.max(0, st.interactionTimer - dt);
+        if (st.interactionTimer === 0) {
+          st.interactionType = null;
+          st.interactionPartnerId = null;
+          st.interactionDuration = 0;
+        }
+      }
 
       if (actor.data.realm === "land" || actor.data.realm === "ocean") {
         st.phaseTimer -= dt;
@@ -581,6 +754,46 @@ export class EcosystemSimulator {
       _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
       const wander = Math.sin(elapsed * 0.55 + idx * 2.1) * 0.45;
       force.addScaledVector(_vRight, wander);
+
+      // Micro-interaction choreography steering (applied before biome/obstacle guards)
+      let intSpeedMul = 1.0;
+      const partnerSt = st.interactionPartnerId ? this.states.get(st.interactionPartnerId) : null;
+      if (st.interactionTimer > 0 && st.interactionDuration > 0 && partnerSt && !partnerSt.birthLocked) {
+        const progress = 1.0 - st.interactionTimer / Math.max(0.01, st.interactionDuration);
+        const strength = Math.sin(THREE.MathUtils.clamp(progress, 0, 1) * Math.PI);
+        actor.interactionType = st.interactionType;
+        actor.interactionProgress = progress;
+        actor.interactionStrength = strength;
+
+        _vIntToPartner.copy(partnerSt.unitDir).sub(st.unitDir);
+        _vIntToPartner.addScaledVector(st.unitDir, -_vIntToPartner.dot(st.unitDir));
+        const hasPartnerDir = _vIntToPartner.lengthSq() > 1e-6;
+        if (hasPartnerDir) _vIntToPartner.normalize();
+
+        if (st.interactionType === "greeting" || st.interactionType === "roar_challenge") {
+          if (hasPartnerDir) force.addScaledVector(_vIntToPartner, 3.0 * strength);
+          intSpeedMul = 0.22;
+        } else if (st.interactionType === "caution") {
+          if (hasPartnerDir) force.addScaledVector(_vIntToPartner, -3.6 * strength);
+          intSpeedMul = 1.18;
+        } else if (st.interactionType === "social_follow") {
+          _vIntTangent.copy(partnerSt.forwardDir).addScaledVector(st.unitDir, -partnerSt.forwardDir.dot(st.unitDir));
+          if (_vIntTangent.lengthSq() > 1e-6) {
+            force.addScaledVector(_vIntTangent.normalize(), 2.6 * strength);
+          }
+          intSpeedMul = 0.88;
+        } else if (st.interactionType === "sky_spiral" || st.interactionType === "ocean_circle") {
+          if (hasPartnerDir) {
+            _vIntTangent.crossVectors(st.unitDir, _vIntToPartner).normalize();
+            force.addScaledVector(_vIntTangent, st.interactionOrbitSign * 3.2 * strength);
+          }
+          intSpeedMul = 0.92;
+        }
+      } else {
+        actor.interactionType = null;
+        actor.interactionProgress = 0;
+        actor.interactionStrength = 0;
+      }
 
       // Biome constraint forces
       const h = sampleTerrainHeight(st.unitDir);
@@ -642,7 +855,7 @@ export class EcosystemSimulator {
       // Project steering onto tangent plane and rotate forwardDir smoothly
       force.addScaledVector(st.unitDir, -force.dot(st.unitDir));
       const moveFactor = 1.0 - restSmooth;
-      const speedMul = (st.encounterTimer > 0 ? 0.25 : 1.0) * moveFactor;
+      const speedMul = (st.interactionTimer > 0 ? intSpeedMul : st.encounterTimer > 0 ? 0.25 : 1.0) * moveFactor;
       const turnRate = 1.0 - restSmooth * 0.92;
       _vDesiredFwd.copy(st.forwardDir).addScaledVector(force, dt * 1.4 * turnRate);
       _vDesiredFwd.addScaledVector(st.unitDir, -_vDesiredFwd.dot(st.unitDir));
@@ -739,7 +952,7 @@ export class EcosystemSimulator {
       actor.updateAnimation(dt, elapsed, fade, highlightedStarId);
     }
 
-    // 3. Update active golden encounter bridges + highlighted Level 3 star bridges
+    // 3. Update active golden encounter bridges, micro-interactions, and starlight sparks
     for (let i = this.activeBridges.length - 1; i >= 0; i--) {
       this.activeBridges[i].ttl -= dt;
       if (this.activeBridges[i].ttl <= 0) {
@@ -747,6 +960,65 @@ export class EcosystemSimulator {
       }
     }
     this._updateBridgeGeometry(highlightedStarId);
+
+    for (let i = this.activeInteractions.length - 1; i >= 0; i--) {
+      const entry = this.activeInteractions[i];
+      entry.timer -= dt;
+      const sa = this.states.get(entry.idA);
+      const sb = this.states.get(entry.idB);
+      if (entry.timer <= 0 || !sa || !sb || sa.birthLocked || sb.birthLocked) {
+        this.activeInteractions.splice(i, 1);
+      }
+    }
+    this._updateInteractionSparks(elapsed);
+  }
+
+  _updateInteractionSparks(elapsed = 0) {
+    let vertCount = 0;
+    const motesPerPair = 8;
+    for (let i = 0; i < this.activeInteractions.length; i++) {
+      if (vertCount + motesPerPair > this.maxInteractionSparks) break;
+      const entry = this.activeInteractions[i];
+      const actA = this.actors.get(entry.idA);
+      const actB = this.actors.get(entry.idB);
+      if (!actA || !actB) continue;
+
+      const progress = 1.0 - entry.timer / Math.max(0.01, entry.duration);
+      const fade = Math.sin(THREE.MathUtils.clamp(progress, 0, 1) * Math.PI);
+      if (fade <= 0.01) continue;
+
+      _vIntPosA.copy(actA.group.position);
+      _vIntPosB.copy(actB.group.position);
+      _vIntMid.addVectors(_vIntPosA, _vIntPosB).multiplyScalar(0.5);
+      const arcR = Math.max(_vIntPosA.length(), _vIntPosB.length()) + 1.35;
+      if (_vIntMid.lengthSq() > 1e-4) _vIntMid.normalize().multiplyScalar(arcR);
+
+      _cSparkColor.set(entry.colorHex || "#fde68a").multiplyScalar(0.65 + 0.35 * fade);
+
+      for (let m = 0; m < motesPerPair; m++) {
+        const u = ((m / motesPerPair) + elapsed * 0.42 + i * 0.17) % 1.0;
+        const inv = 1.0 - u;
+        _vIntSpark.set(
+          inv * inv * _vIntPosA.x + 2 * inv * u * _vIntMid.x + u * u * _vIntPosB.x,
+          inv * inv * _vIntPosA.y + 2 * inv * u * _vIntMid.y + u * u * _vIntPosB.y,
+          inv * inv * _vIntPosA.z + 2 * inv * u * _vIntMid.z + u * u * _vIntPosB.z
+        );
+        const flutter = Math.sin(elapsed * 4.5 + m * 1.9) * 0.14 * fade;
+        const pIdx = vertCount * 3;
+        this.sparkPos[pIdx] = _vIntSpark.x;
+        this.sparkPos[pIdx + 1] = _vIntSpark.y + flutter;
+        this.sparkPos[pIdx + 2] = _vIntSpark.z;
+        this.sparkCol[pIdx] = _cSparkColor.r;
+        this.sparkCol[pIdx + 1] = _cSparkColor.g;
+        this.sparkCol[pIdx + 2] = _cSparkColor.b;
+        vertCount++;
+      }
+    }
+
+    this.sparkGeo.setDrawRange(0, vertCount);
+    this.sparkGeo.attributes.position.needsUpdate = true;
+    this.sparkGeo.attributes.color.needsUpdate = true;
+    this.interactionSparkPoints.visible = vertCount > 0;
   }
 
   _updateBridgeGeometry(highlightedStarId = null) {
@@ -813,5 +1085,8 @@ export class EcosystemSimulator {
     this.states.clear();
     this.bridgeGeo.dispose();
     this.bridgeMat.dispose();
+    this.sparkGeo.dispose();
+    this.sparkMat.dispose();
+    if (this._sparkTex) this._sparkTex.dispose();
   }
 }
