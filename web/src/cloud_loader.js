@@ -154,7 +154,7 @@ function _extractNormalizedCloudVariants(root, targetSpan = 4.8) {
   return variants;
 }
 
-export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh = null) {
+export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh = null, onCloudMaterialsReady = null) {
   if (typeof Image === "undefined" || typeof fetch === "undefined") {
     return { dispose() {} };
   }
@@ -188,8 +188,11 @@ export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh 
         createdResources.push(v.geometry, v.material);
       }
 
+      const spotMaterials = [];
+
       for (let i = 0; i < cloudSpots.length; i++) {
         const spot = cloudSpots[i];
+        const perSpotMats = [];
         qAlign.setFromUnitVectors(UP_Y, spot.dir);
         qYaw.setFromAxisAngle(UP_Y, spot.yaw);
 
@@ -201,7 +204,10 @@ export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh 
 
           for (const sub of spot.subClouds) {
             const subVar = variants[(spot.variantSeed + sub.variantOffset) % variants.length];
-            const subMesh = new THREE.Mesh(subVar.geometry, subVar.material);
+            const subMat = subVar.material.clone();
+            createdResources.push(subMat);
+            perSpotMats.push(subMat);
+            const subMesh = new THREE.Mesh(subVar.geometry, subMat);
             subMesh.position.set(...sub.offset);
             subMesh.rotation.y = sub.yaw;
             subMesh.scale.set(...sub.scaleVec);
@@ -212,7 +218,10 @@ export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh 
           createdMeshes.push(clusterGroup);
         } else {
           const variant = variants[spot.variantSeed % variants.length];
-          const mesh = new THREE.Mesh(variant.geometry, variant.material);
+          const spotMat = variant.material.clone();
+          createdResources.push(spotMat);
+          perSpotMats.push(spotMat);
+          const mesh = new THREE.Mesh(variant.geometry, spotMat);
           mesh.name = `cloud-3d-${i}`;
           mesh.quaternion.copy(qAlign).multiply(qYaw);
           mesh.position.copy(spot.dir).multiplyScalar(spot.radius);
@@ -224,6 +233,12 @@ export function loadAndPopulate3DClouds(cloudGroup, cloudSpots, placeholderMesh 
           cloudGroup.add(mesh);
           createdMeshes.push(mesh);
         }
+
+        spotMaterials.push(perSpotMats);
+      }
+
+      if (typeof onCloudMaterialsReady === "function") {
+        onCloudMaterialsReady(spotMaterials);
       }
     },
     undefined,

@@ -280,6 +280,22 @@ export class SpatialSoundscape {
     cosmosFilter.connect(cosmosGain);
     cosmosGain.connect(tourDuckGain);
 
+    // 5. Localized rain shower patter layer
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = noiseBuffer;
+    rainSrc.loop = true;
+
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = "bandpass";
+    rainFilter.frequency.value = 1650;
+    rainFilter.Q.value = 0.7;
+
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.0;
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(tourDuckGain);
+
     oceanSrc.start();
     oceanLfo.start();
     windSrc.start();
@@ -289,6 +305,7 @@ export class SpatialSoundscape {
     cosmosOsc2.start();
     cosmosOsc3.start();
     cosmosLfo.start();
+    rainSrc.start();
 
     this._nodes = {
       masterGain,
@@ -297,7 +314,9 @@ export class SpatialSoundscape {
       windGain,
       craterGain,
       cosmosGain,
-      sources: [oceanSrc, oceanLfo, windSrc, windLfo, craterSrc, cosmosOsc1, cosmosOsc2, cosmosOsc3, cosmosLfo],
+      rainGain,
+      noiseBuffer,
+      sources: [oceanSrc, oceanLfo, windSrc, windLfo, craterSrc, cosmosOsc1, cosmosOsc2, cosmosOsc3, cosmosLfo, rainSrc],
     };
   }
 
@@ -374,6 +393,35 @@ export class SpatialSoundscape {
     return this.muted;
   }
 
+  _triggerDistantThunder(proximity = 0.5) {
+    if (this.muted || !this.running || !this.ctx || this.ctx.state !== "running" || !this._nodes?.noiseBuffer) return;
+    if (this.tourDuckValue <= 0.05) return;
+
+    const now = this.ctx.currentTime;
+    const delay = 0.25 + Math.random() * 0.20;
+    const startAt = now + delay;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this._nodes.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 140;
+    filter.Q.value = 0.9;
+
+    const env = this.ctx.createGain();
+    const peak = Math.max(0.01, 0.16 * clamp01(proximity));
+    env.gain.setValueAtTime(0.0001, startAt);
+    env.gain.linearRampToValueAtTime(peak, startAt + 0.18);
+    env.gain.exponentialRampToValueAtTime(0.0001, startAt + 1.65);
+
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(this._nodes.tourDuckGain);
+    src.start(startAt);
+    src.stop(startAt + 1.75);
+  }
+
   _triggerBubbleBlip() {
     if (!this.ctx || this.ctx.state !== "running" || !this._nodes?.craterGain) return;
     const now = this.ctx.currentTime;
@@ -422,6 +470,20 @@ export class SpatialSoundscape {
     }
 
     this._applyCurrentGainsToAudio(0.12);
+
+    if (this._nodes?.rainGain && this.ctx && this.ctx.state === "running") {
+      let targetRainGain = 0.0;
+      const w = state.weather;
+      if (w?.active && w?.worldPos && cameraPos) {
+        const dist = cameraPos.distanceTo(w.worldPos);
+        const prox = 1.0 - smoothstep(8.0, 46.0, dist);
+        targetRainGain = 0.11 * prox * clamp01(w.rainIntensity || 0);
+        if (w.flashJustTriggered && prox > 0.15) {
+          this._triggerDistantThunder(prox);
+        }
+      }
+      this._nodes.rainGain.gain.setTargetAtTime(targetRainGain, this.ctx.currentTime, 0.15);
+    }
 
     if (this.currentMix.crater > 0.04 && !this.muted && this.tourDuckValue > 0.15) {
       this._bubbleTimer -= safeDt;

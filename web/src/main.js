@@ -220,6 +220,7 @@ function animate() {
     cameraMode: cameraCtrl.mode,
     selectedRealm: selectedActor?.data?.realm || null,
     tourActive: Boolean(tourCtrl.active),
+    weather: planet.getWeatherState(),
   });
   hud.updateStarLabels();
   composer.render();

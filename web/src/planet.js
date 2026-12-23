@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { generateRandomCloudSpots, loadAndPopulate3DClouds } from "./cloud_loader.js";
+import { CloudWeatherSystem } from "./cloud_weather.js";
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
 import { createPrimordialSoupController } from "./microbe_loader.js";
 import {
@@ -907,12 +908,24 @@ function _buildSporeCloudsGroup(cloudTex = null) {
   cloudMesh.instanceMatrix.needsUpdate = true;
   cloudGroup.add(cloudMesh);
 
-  const cloudLoaderHandle = loadAndPopulate3DClouds(cloudGroup, cloudSpots, cloudMesh);
+  const weatherSystem = new CloudWeatherSystem({
+    cloudGroup,
+    cloudSpots,
+    planetRadius: PLANET_RADIUS,
+    terrainAmp: TERRAIN_AMP,
+    sampleTerrainHeight,
+  });
+
+  const cloudLoaderHandle = loadAndPopulate3DClouds(cloudGroup, cloudSpots, cloudMesh, (spotMaterials) => {
+    weatherSystem.setCloudMaterials(spotMaterials);
+  });
 
   return {
     cloudGroup,
     cloudMat,
+    weatherSystem,
     dispose() {
+      weatherSystem.dispose();
       cloudLoaderHandle.dispose();
       puffGeo.dispose();
       cloudMat.dispose();
@@ -1668,6 +1681,7 @@ export function createPrimordialPlanet(planktonList = []) {
   }
 
   rebuildPlankton(planktonList);
+  let lastWeatherTime = null;
 
   return {
     group,
@@ -1688,6 +1702,9 @@ export function createPrimordialPlanet(planktonList = []) {
     solidObstacles: flora.solidObstacles,
     cloudGroup: clouds.cloudGroup,
     galaxyGroup: galaxy.galaxyGroup,
+    getWeatherState() {
+      return clouds.weatherSystem.getWeatherState();
+    },
     get planktonMesh() {
       return planktonMesh;
     },
@@ -1724,6 +1741,10 @@ export function createPrimordialPlanet(planktonList = []) {
 
       clouds.cloudGroup.rotation.y = time * 0.016;
       clouds.cloudGroup.rotation.x = Math.sin(time * 0.05) * 0.025;
+      clouds.cloudGroup.updateMatrixWorld();
+      const weatherDt = lastWeatherTime === null ? 0.016 : Math.min(0.05, Math.max(0, time - lastWeatherTime));
+      lastWeatherTime = time;
+      clouds.weatherSystem.update(weatherDt, time);
 
       soupCtrl.update(time, planktonMesh);
       _updateCraterBubbles(time);
