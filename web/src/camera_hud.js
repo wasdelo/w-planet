@@ -854,6 +854,7 @@ export function initHudController({
   let activeBertinKey = null;
   let isCardMinimized = false;
   let showStarCallouts = false;
+  let showCrossDinosaurLinks = false;
   let hoveredStarId = null;
   let hoverFromCanvas = false;
   let isSearchOpen = false;
@@ -995,6 +996,7 @@ export function initHudController({
     if (birthCtrl?.simSession?.active) birthCtrl.stopSimulation({ resetCamera: false });
     isCardMinimized = false;
     showStarCallouts = false;
+    showCrossDinosaurLinks = false;
     hoveredStarId = null;
     hoverFromCanvas = false;
     focusedMicrobeId = null;
@@ -1444,7 +1446,37 @@ export function initHudController({
       const star = (creature.stars || []).find((s) => s.id === cameraCtrl.selectedStarId);
       if (star) {
         const connected = findConnectedStars(star.id);
+        const internalLinks = connected.filter((cn) => !cn.isBridge);
+        const bridgeLinks = connected.filter((cn) => cn.isBridge);
         const padBars = "★".repeat(star.padronanza || 0) + "☆".repeat(Math.max(0, 5 - (star.padronanza || 0)));
+        const internalHtml =
+          internalLinks.length > 0
+            ? `<div class="b-row" style="margin-top:10px;"><div class="b-row-head"><span>Collegamenti interni (${internalLinks.length})</span></div>
+               <div class="star-links-list">${internalLinks
+                 .slice(0, 8)
+                 .map(
+                   (cn) => `<button class="star-link-chip" data-jump-c="${escapeHtml(cn.creatureId)}" data-jump-s="${escapeHtml(cn.starId)}">${escapeHtml(cn.label)}</button>`
+                 )
+                 .join("")}</div></div>`
+            : "";
+        const crossHtml =
+          bridgeLinks.length > 0
+            ? `<div class="b-row" style="margin-top:10px;">
+                 <button id="btn-toggle-cross-links" class="cross-links-toggle ${showCrossDinosaurLinks ? "is-open" : ""}" type="button" aria-expanded="${showCrossDinosaurLinks ? "true" : "false"}">
+                   ✦ ${showCrossDinosaurLinks ? "Nascondi" : "Mostra"} connessioni con altri dinosauri (${bridgeLinks.length})
+                 </button>
+                 ${
+                   showCrossDinosaurLinks
+                     ? `<div class="star-links-list" style="margin-top:6px;">${bridgeLinks
+                         .slice(0, 8)
+                         .map(
+                           (cn) => `<button class="star-link-chip" title="${escapeHtml(cn.species || "")}" data-jump-c="${escapeHtml(cn.creatureId)}" data-jump-s="${escapeHtml(cn.starId)}">✦ ${escapeHtml(cn.label)}${cn.species ? ` · ${escapeHtml(cn.species)}` : ""}</button>`
+                         )
+                         .join("")}</div>`
+                     : ""
+                 }
+               </div>`
+            : "";
         cardEl.innerHTML = `
           <div class="card-head">
             <div class="card-eyebrow">${escapeHtml(star.area || creature.bertin.color.domain)} · ${escapeHtml(star.category)}</div>
@@ -1458,17 +1490,8 @@ export function initHudController({
           <div class="b-row">
             <div class="b-row-head"><span>Padronanza SRS (${escapeHtml(star.stato || "nota")})</span><span>${padBars}</span></div>
           </div>
-          ${
-            connected.length > 0
-              ? `<div class="b-row" style="margin-top:10px;"><div class="b-row-head"><span>Collegamenti (${connected.length})</span></div>
-                 <div class="star-links-list">${connected
-                   .slice(0, 8)
-                   .map(
-                     (cn) => `<button class="star-link-chip" data-jump-c="${escapeHtml(cn.creatureId)}" data-jump-s="${escapeHtml(cn.starId)}">${cn.isBridge ? "✦ " : ""}${escapeHtml(cn.label)}</button>`
-                   )
-                   .join("")}</div></div>`
-              : ""
-          }
+          ${internalHtml}
+          ${crossHtml}
           <div class="card-actions">
             <a class="card-btn" href="${escapeHtml(star.obsidian_url)}">Apri in Obsidian</a>
             <button id="btn-back-companion" class="card-btn card-btn-secondary" type="button">Torna al Dinosauro</button>
@@ -1477,6 +1500,10 @@ export function initHudController({
         cardEl.classList.remove("hidden");
         cardEl.querySelector("#btn-toggle-callouts")?.addEventListener("click", () => {
           showStarCallouts = !showStarCallouts;
+          renderCard();
+        });
+        cardEl.querySelector("#btn-toggle-cross-links")?.addEventListener("click", () => {
+          showCrossDinosaurLinks = !showCrossDinosaurLinks;
           renderCard();
         });
         cardEl.querySelector("#btn-minimize-card")?.addEventListener("click", () => {
@@ -1600,6 +1627,7 @@ export function initHudController({
     cardEl.querySelector("#btn-back-orbit")?.addEventListener("click", () => {
       isCardMinimized = false;
       showStarCallouts = false;
+      showCrossDinosaurLinks = false;
       hoveredStarId = null;
       hoverFromCanvas = false;
       cameraCtrl.resetOrbit();
@@ -1944,6 +1972,7 @@ export function initHudController({
       if (cameraCtrl.mode === "ORBIT") {
         isCardMinimized = false;
         showStarCallouts = false;
+        showCrossDinosaurLinks = false;
         hoveredStarId = null;
         hoverFromCanvas = false;
         if (onResetOrbit) onResetOrbit();
@@ -2020,6 +2049,7 @@ export function initHudController({
       if (cameraCtrl.mode === "ORBIT") {
         isCardMinimized = false;
         showStarCallouts = false;
+        showCrossDinosaurLinks = false;
         hoveredStarId = null;
         hoverFromCanvas = false;
         focusedMicrobeId = null;
@@ -2038,5 +2068,6 @@ export function initHudController({
     updateSoundUi,
     setContemplativeMode,
     getHighlightedStarId: () => hoveredStarId || cameraCtrl.selectedStarId,
+    shouldShowCrossCreatureBridges: () => showCrossDinosaurLinks,
   };
 }

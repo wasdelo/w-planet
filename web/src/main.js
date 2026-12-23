@@ -202,7 +202,7 @@ function animate() {
 
   dayNightCtrl.update(dt);
   dayNightCtrl.applyToScene({ hemi, rimLight, coolFill, bloomPass });
-  simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId());
+  simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId(), hud.shouldShowCrossCreatureBridges());
   planet.update(elapsed, simulator.getOceanSwimmers(), dayNightCtrl.sunDir);
   birthCtrl.update(dt, elapsed, camera, controls);
   tourCtrl.update(dt, camera, controls, simulator);

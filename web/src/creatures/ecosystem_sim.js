@@ -586,7 +586,7 @@ export class EcosystemSimulator {
     return this._swimmersScratch;
   }
 
-  step(dt, elapsed, focusFadeForId = null, highlightedStarId = null) {
+  step(dt, elapsed, focusFadeForId = null, highlightedStarId = null, showCrossCreatureBridges = true) {
     this._actorList.length = 0;
     for (const actor of this.actors.values()) {
       this._actorList.push(actor);
@@ -959,7 +959,7 @@ export class EcosystemSimulator {
         this.activeBridges.splice(i, 1);
       }
     }
-    this._updateBridgeGeometry(highlightedStarId);
+    this._updateBridgeGeometry(highlightedStarId, showCrossCreatureBridges);
 
     for (let i = this.activeInteractions.length - 1; i >= 0; i--) {
       const entry = this.activeInteractions[i];
@@ -1021,11 +1021,11 @@ export class EcosystemSimulator {
     this.interactionSparkPoints.visible = vertCount > 0;
   }
 
-  _updateBridgeGeometry(highlightedStarId = null) {
+  _updateBridgeGeometry(highlightedStarId = null, showCrossCreatureBridges = true) {
     let ptr = 0;
 
     const bridgesToRender = [...this.activeBridges];
-    if (highlightedStarId) {
+    if (highlightedStarId && showCrossCreatureBridges) {
       for (const br of this.bridgesMeta) {
         if (br.source_star === highlightedStarId || br.target_star === highlightedStarId) {
           bridgesToRender.push({

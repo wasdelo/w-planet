@@ -126,12 +126,14 @@ test("peaceful encounter activates silent roar and golden bridges", async () => 
   assert.ok(sawRoar, "Expected carnivore silent roar ring during encounter");
   assert.ok(minPairDist >= 2.2, `Creatures overlapped too closely: minPairDist=${minPairDist}`);
 
-  // Also verify highlighted star lights up inter-creature bridges even when far apart
+  // Also verify highlighted star lights up inter-creature bridges only when enabled (default OFF in UI)
   sim.activeBridges.length = 0;
   stA.unitDir.set(0, 1, 0).normalize();
   stB.unitDir.set(0, -1, 0).normalize();
-  sim.step(0.033, 5.0, null, "cA-s0");
-  assert.equal(sim.bridgeMesh.visible, true, "Expected selected star to illuminate inter-creature bridge");
+  sim.step(0.033, 4.9, null, "cA-s0", false);
+  assert.equal(sim.bridgeMesh.visible, false, "Expected cross-creature bridge to stay hidden when option is OFF");
+  sim.step(0.033, 5.0, null, "cA-s0", true);
+  assert.equal(sim.bridgeMesh.visible, true, "Expected selected star to illuminate inter-creature bridge when option is ON");
   sim.dispose();
 });
 
