@@ -1033,13 +1033,20 @@ export function initHudController({
   }
   if (soundscape) {
     updateSoundUi(soundscape.getStatus());
-    const unlockSoundOnce = () => {
+    const unlockSoundOnce = (ev) => {
+      if (btnSound && ev?.target && btnSound.contains(ev.target)) {
+        return;
+      }
       if (!soundscape.muted && !soundscape.initialized) {
         soundscape.ensureStarted();
       }
-      window.removeEventListener("pointerdown", unlockSoundOnce);
+      if (soundscape.initialized) {
+        window.removeEventListener("pointerdown", unlockSoundOnce);
+        window.removeEventListener("keydown", unlockSoundOnce);
+      }
     };
     window.addEventListener("pointerdown", unlockSoundOnce, { passive: true });
+    window.addEventListener("keydown", unlockSoundOnce, { passive: true });
   }
   btnSound?.addEventListener("click", () => {
     if (!soundscape) return;
