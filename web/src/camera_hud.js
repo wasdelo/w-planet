@@ -638,6 +638,173 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;");
 }
 
+function normalizeSearchText(str) {
+  return String(str ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function searchPlanetEntities(payload, query, limit = 18) {
+  if (!payload) return [];
+  const creatures = payload.creatures || [];
+  const plankton = payload.plankton || [];
+  const normQuery = normalizeSearchText(query);
+
+  if (!normQuery) {
+    const quick = [];
+    const maxCreatures = Math.min(8, limit);
+    for (let i = 0; i < creatures.length && quick.length < maxCreatures; i++) {
+      const c = creatures[i];
+      const count = c.bertin?.size?.concept_count ?? (c.stars?.length || 0);
+      const domain = c.bertin?.color?.domain || "";
+      quick.push({
+        type: "creature",
+        id: `creature:${c.id}`,
+        creatureId: c.id,
+        title: c.title || c.species_label || c.id,
+        subtitle: `${c.species_label || "Dinosauro"}${domain ? ` · ${domain}` : ""} · ${count} ${count === 1 ? "stella" : "stelle"}`,
+        badge: "Dinosauro",
+        dotColor: c.bertin?.color?.rim_hex || c.bertin?.color?.hex || "#38bdf8",
+        realm: c.realm || "land",
+        score: 0,
+      });
+    }
+    if (plankton.length > 0 && quick.length < limit) {
+      quick.push({
+        type: "crater",
+        id: "crater:__broth__",
+        title: "Brodo Primordiale",
+        subtitle: `${plankton.length} ${plankton.length === 1 ? "microbo" : "microbi"} nel cratere`,
+        badge: "Cratere",
+        dotColor: "#86efac",
+        score: 0,
+      });
+    }
+    return quick;
+  }
+
+  const tokens = normQuery.split(/\s+/).filter(Boolean);
+  const matches = [];
+
+  for (const c of creatures) {
+    const cTitle = c.title || c.species_label || c.id;
+    const cDomain = c.bertin?.color?.domain || "";
+    const cRealmIt = REALM_IT[c.realm] || c.realm || "";
+    const cDot = c.bertin?.color?.rim_hex || c.bertin?.color?.hex || "#38bdf8";
+    const cPrimary = normalizeSearchText(`${cTitle} ${c.species_label || ""}`);
+    const cSecondary = normalizeSearchText(`${cDomain} ${cRealmIt} ${c.realm || ""}`);
+    const cAll = `${cPrimary} ${cSecondary}`;
+
+    if (tokens.every((t) => cAll.includes(t))) {
+      let score = 3;
+      const titleNorm = normalizeSearchText(cTitle);
+      if (titleNorm === normQuery || normalizeSearchText(c.species_label) === normQuery) score += 120;
+      else if (cPrimary.startsWith(normQuery)) score += 90;
+      else if (cPrimary.includes(normQuery)) score += 60;
+      for (const t of tokens) {
+        score += cPrimary.includes(t) ? 20 : 8;
+      }
+      const count = c.bertin?.size?.concept_count ?? (c.stars?.length || 0);
+      matches.push({
+        type: "creature",
+        id: `creature:${c.id}`,
+        creatureId: c.id,
+        title: cTitle,
+        subtitle: `${c.species_label || "Dinosauro"}${cDomain ? ` · ${cDomain}` : ""} · ${count} ${count === 1 ? "stella" : "stelle"}`,
+        badge: "Dinosauro",
+        dotColor: cDot,
+        realm: c.realm || "land",
+        score,
+      });
+    }
+
+    for (const s of c.stars || []) {
+      const sTitle = s.label || s.id;
+      const sPrimary = normalizeSearchText(sTitle);
+      const sSecondary = normalizeSearchText(
+        `${s.area || ""} ${s.category || ""} ${s.excerpt || ""} ${cTitle} ${c.species_label || ""} ${cDomain}`
+      );
+      const sAll = `${sPrimary} ${sSecondary}`;
+      if (!tokens.every((t) => sAll.includes(t))) continue;
+
+      let score = s.is_core_hub ? 4 : 0;
+      if (sPrimary === normQuery) score += 120;
+      else if (sPrimary.startsWith(normQuery)) score += 90;
+      else if (sPrimary.includes(normQuery)) score += 60;
+      for (const t of tokens) {
+        score += sPrimary.includes(t) ? 20 : 8;
+      }
+      matches.push({
+        type: "star",
+        id: `star:${c.id}:${s.id}`,
+        creatureId: c.id,
+        starId: s.id,
+        title: sTitle,
+        subtitle: `${c.species_label || cTitle}${s.area ? ` · ${s.area}` : ""}${s.excerpt ? ` · ${s.excerpt}` : ""}`,
+        badge: s.is_core_hub ? "Stella Core" : "Stella",
+        dotColor: s.is_core_hub ? "#fde68a" : cDot,
+        isCore: Boolean(s.is_core_hub),
+        score,
+      });
+    }
+  }
+
+  for (const m of plankton) {
+    const mTitle = m.label || m.id;
+    const mPrimary = normalizeSearchText(mTitle);
+    const mSecondary = normalizeSearchText(`${m.area || ""} ${m.excerpt || ""} brodo primordiale cratere microbo`);
+    const mAll = `${mPrimary} ${mSecondary}`;
+    if (!tokens.every((t) => mAll.includes(t))) continue;
+
+    let score = 0;
+    if (mPrimary === normQuery) score += 120;
+    else if (mPrimary.startsWith(normQuery)) score += 90;
+    else if (mPrimary.includes(normQuery)) score += 60;
+    for (const t of tokens) {
+      score += mPrimary.includes(t) ? 20 : 8;
+    }
+    matches.push({
+      type: "microbe",
+      id: `microbe:${m.id}`,
+      microbeId: m.id,
+      title: mTitle,
+      subtitle: `Brodo Primordiale${m.area ? ` · ${m.area}` : ""}${m.excerpt ? ` · ${m.excerpt}` : ""}`,
+      badge: "Microbo",
+      dotColor: m.hex || "#86efac",
+      score,
+    });
+  }
+
+  matches.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.title.localeCompare(b.title, "it", { sensitivity: "base" });
+  });
+  return matches.slice(0, limit);
+}
+
+function formatSearchTitleWithMarks(title, query) {
+  const raw = String(title ?? "");
+  const tokens = String(query ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (tokens.length === 0) return escapeHtml(raw);
+  const re = new RegExp(`(${tokens.join("|")})`, "gi");
+  let out = "";
+  let last = 0;
+  for (const m of raw.matchAll(re)) {
+    const idx = m.index ?? 0;
+    if (idx > last) out += escapeHtml(raw.slice(last, idx));
+    out += `<mark>${escapeHtml(m[0])}</mark>`;
+    last = idx + m[0].length;
+  }
+  if (last < raw.length) out += escapeHtml(raw.slice(last));
+  return out;
+}
+
 export function initHudController({
   cameraCtrl,
   tourCtrl = null,
@@ -665,6 +832,12 @@ export function initHudController({
   const btnExitTour = document.getElementById("btn-exit-tour");
   const btnReset = document.getElementById("btn-reset");
   const toggleNoise = document.getElementById("toggle-noise");
+  const btnSearch = document.getElementById("btn-search");
+  const searchOverlayEl = document.getElementById("hud-search-overlay");
+  const searchInputEl = document.getElementById("hud-search-input");
+  const btnSearchClear = document.getElementById("btn-search-clear");
+  const searchResultsEl = document.getElementById("hud-search-results");
+  const searchCountEl = document.getElementById("hud-search-count");
 
   let currentPayload = null;
   let activeBertinKey = null;
@@ -672,6 +845,10 @@ export function initHudController({
   let showStarCallouts = false;
   let hoveredStarId = null;
   let hoverFromCanvas = false;
+  let isSearchOpen = false;
+  let searchResults = [];
+  let searchActiveIndex = 0;
+  let focusedMicrobeId = null;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pointerDownPos = { x: 0, y: 0 };
@@ -748,6 +925,7 @@ export function initHudController({
       showStarCallouts = false;
       hoveredStarId = null;
       hoverFromCanvas = false;
+      focusedMicrobeId = null;
       tourCtrl.stop(controls, { resetView: true });
       renderCard();
     } else {
@@ -755,6 +933,7 @@ export function initHudController({
       showStarCallouts = false;
       hoveredStarId = null;
       hoverFromCanvas = false;
+      focusedMicrobeId = null;
       tooltipEl?.classList.add("hidden");
       tourCtrl.start(camera, controls, simulator);
       renderCard();
@@ -766,6 +945,7 @@ export function initHudController({
     showStarCallouts = false;
     hoveredStarId = null;
     hoverFromCanvas = false;
+    focusedMicrobeId = null;
     tourCtrl.stop(controls, { resetView: true });
     renderCard();
   });
@@ -775,12 +955,176 @@ export function initHudController({
     showStarCallouts = false;
     hoveredStarId = null;
     hoverFromCanvas = false;
+    focusedMicrobeId = null;
     cameraCtrl.resetOrbit();
     if (onResetOrbit) onResetOrbit();
     renderCard();
   });
   toggleNoise?.addEventListener("change", () => {
     if (onToggleNoise) onToggleNoise(Boolean(toggleNoise.checked));
+  });
+
+  function syncSearchActiveRow() {
+    if (!searchResultsEl) return;
+    const rows = searchResultsEl.querySelectorAll(".search-result-item");
+    rows.forEach((row, idx) => {
+      const active = idx === searchActiveIndex;
+      row.classList.toggle("is-active", active);
+      row.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) row.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function activateSearchResult(item) {
+    if (!item) return;
+    closeSearch();
+    if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
+    tooltipEl?.classList.add("hidden");
+    isCardMinimized = false;
+    hoveredStarId = null;
+    hoverFromCanvas = false;
+
+    if (item.type === "creature") {
+      focusedMicrobeId = null;
+      cameraCtrl.selectCreature(item.creatureId);
+      const act = simulator.getActor(item.creatureId);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act);
+      renderCard();
+      return;
+    }
+
+    if (item.type === "star") {
+      focusedMicrobeId = null;
+      cameraCtrl.selectStar(item.creatureId, item.starId);
+      const act = simulator.getActor(item.creatureId);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3);
+      renderCard();
+      return;
+    }
+
+    if (item.type === "microbe" || item.type === "crater") {
+      focusedMicrobeId = item.type === "microbe" ? item.microbeId : null;
+      cameraCtrl.selectCrater();
+      cameraCtrl.focusOnCrater(camera, controls, planet?.craterWorldCenter);
+      renderCard();
+      if (focusedMicrobeId && cardEl) {
+        const highlighted = cardEl.querySelector(".crater-microbe-item.is-highlighted");
+        highlighted?.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+
+  function renderSearchResults() {
+    if (!searchResultsEl || !searchInputEl) return;
+    const query = searchInputEl.value || "";
+    btnSearchClear?.classList.toggle("hidden", query.length === 0);
+    searchResults = searchPlanetEntities(currentPayload, query, 18);
+    if (searchResults.length === 0) {
+      searchActiveIndex = 0;
+      searchResultsEl.innerHTML = `<div class="search-empty">Nessun risultato per "<strong>${escapeHtml(query.trim())}</strong>"</div>`;
+      if (searchCountEl) searchCountEl.textContent = "0 risultati";
+      return;
+    }
+    searchActiveIndex = Math.max(0, Math.min(searchActiveIndex, searchResults.length - 1));
+    const header = !query.trim() ? `<div class="search-section-label">Esplora rapidamente</div>` : "";
+    searchResultsEl.innerHTML =
+      header +
+      searchResults
+        .map(
+          (item, idx) => `
+          <button type="button" role="option" aria-selected="${idx === searchActiveIndex ? "true" : "false"}" class="search-result-item ${idx === searchActiveIndex ? "is-active" : ""}" data-search-idx="${idx}">
+            <span class="search-result-dot" style="background:${escapeHtml(item.dotColor || "#38bdf8")};color:${escapeHtml(item.dotColor || "#38bdf8")}"></span>
+            <div class="search-result-text">
+              <div class="search-result-title">${formatSearchTitleWithMarks(item.title, query)}</div>
+              <div class="search-result-sub">${escapeHtml(item.subtitle || "")}</div>
+            </div>
+            <span class="search-badge">${escapeHtml(item.badge || "")}</span>
+          </button>`
+        )
+        .join("");
+
+    if (searchCountEl) {
+      searchCountEl.textContent = !query.trim()
+        ? "Esplora rapidamente"
+        : `${searchResults.length} ${searchResults.length === 1 ? "risultato" : "risultati"}`;
+    }
+
+    searchResultsEl.querySelectorAll("[data-search-idx]").forEach((btn) => {
+      const idx = Number(btn.getAttribute("data-search-idx"));
+      btn.addEventListener("mouseenter", () => {
+        searchActiveIndex = idx;
+        syncSearchActiveRow();
+      });
+      btn.addEventListener("click", () => {
+        activateSearchResult(searchResults[idx]);
+      });
+    });
+  }
+
+  function openSearch() {
+    if (!searchOverlayEl || !searchInputEl) return;
+    isSearchOpen = true;
+    searchActiveIndex = 0;
+    searchOverlayEl.classList.remove("hidden");
+    renderSearchResults();
+    searchInputEl.focus();
+    searchInputEl.select();
+  }
+
+  function closeSearch() {
+    if (!searchOverlayEl) return;
+    isSearchOpen = false;
+    searchOverlayEl.classList.add("hidden");
+    searchInputEl?.blur();
+  }
+
+  btnSearch?.addEventListener("click", () => {
+    if (isSearchOpen) closeSearch();
+    else openSearch();
+  });
+  searchOverlayEl?.addEventListener("mousedown", (ev) => {
+    if (ev.target === searchOverlayEl) closeSearch();
+  });
+  searchInputEl?.addEventListener("input", () => {
+    searchActiveIndex = 0;
+    renderSearchResults();
+  });
+  btnSearchClear?.addEventListener("click", () => {
+    if (!searchInputEl) return;
+    searchInputEl.value = "";
+    searchActiveIndex = 0;
+    renderSearchResults();
+    searchInputEl.focus();
+  });
+  searchInputEl?.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      if (searchResults.length > 0) {
+        searchActiveIndex = (searchActiveIndex + 1) % searchResults.length;
+        syncSearchActiveRow();
+      }
+      return;
+    }
+    if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (searchResults.length > 0) {
+        searchActiveIndex = (searchActiveIndex - 1 + searchResults.length) % searchResults.length;
+        syncSearchActiveRow();
+      }
+      return;
+    }
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      if (searchResults[searchActiveIndex]) {
+        activateSearchResult(searchResults[searchActiveIndex]);
+      }
+      return;
+    }
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeSearch();
+    }
   });
 
   function updateStatsAndBanner(payload) {
@@ -803,6 +1147,7 @@ export function initHudController({
         bannerEl.classList.add("hidden");
       }
     }
+    if (isSearchOpen) renderSearchResults();
   }
 
   function findConnectedStars(starId) {
@@ -871,7 +1216,7 @@ export function initHudController({
           ? `<div class="crater-microbe-list">${microbes
               .map(
                 (m) => `
-              <div class="crater-microbe-item">
+              <div class="crater-microbe-item ${focusedMicrobeId && m.id === focusedMicrobeId ? "is-highlighted" : ""}" data-microbe-id="${escapeHtml(m.id)}">
                 <span class="crater-microbe-dot" style="background:${escapeHtml(m.hex || "#86efac")}"></span>
                 <div class="crater-microbe-meta">
                   <div class="crater-microbe-name">${escapeHtml(m.label || m.id)}</div>
@@ -1447,12 +1792,33 @@ export function initHudController({
   });
 
   window.addEventListener("keydown", (ev) => {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
+      ev.preventDefault();
+      if (isSearchOpen) closeSearch();
+      else openSearch();
+      return;
+    }
+    if (ev.key === "/" && !isSearchOpen) {
+      const ae = document.activeElement;
+      const tag = ae?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA" && !ae?.isContentEditable) {
+        ev.preventDefault();
+        openSearch();
+        return;
+      }
+    }
     if (ev.key === "Escape") {
+      if (isSearchOpen) {
+        ev.preventDefault();
+        closeSearch();
+        return;
+      }
       if (tourCtrl?.active) {
         isCardMinimized = false;
         showStarCallouts = false;
         hoveredStarId = null;
         hoverFromCanvas = false;
+        focusedMicrobeId = null;
         tourCtrl.stop(controls, { resetView: true });
         renderCard();
         return;
@@ -1463,6 +1829,7 @@ export function initHudController({
         showStarCallouts = false;
         hoveredStarId = null;
         hoverFromCanvas = false;
+        focusedMicrobeId = null;
         if (onResetOrbit) onResetOrbit();
       }
       renderCard();

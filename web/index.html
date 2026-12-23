@@ -28,6 +28,14 @@
       </div>
     </div>
     <div class="hud-actions">
+      <button id="btn-search" class="hud-pill hud-pill-search" type="button" title="Cerca note, dinosauri o microbi (⌘K)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+        </svg>
+        <span>Cerca</span>
+        <kbd class="hud-kbd">⌘K</kbd>
+      </button>
       <button id="btn-bertin" class="hud-pill" type="button">7 Variabili di Bertin</button>
       <label class="hud-toggle" title="Includi note Mail e Sistema">
         <input id="toggle-noise" type="checkbox" />
@@ -57,7 +65,26 @@
     <button id="btn-exit-tour" class="hud-pill hud-pill-exit-tour" type="button">Esci dal tour</button>
   </div>
 
-  <div id="hud-hint">Trascina per orbitare · Scroll per zoom · Click su un dinosauro o stella · Esc per risalire</div>
+  <div id="hud-search-overlay" class="search-overlay hidden" role="dialog" aria-modal="true" aria-label="Ricerca istantanea nel Second Brain">
+    <div class="search-modal">
+      <div class="search-input-row">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="hud-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="Cerca una nota, un dinosauro, un dominio o un microbo…" />
+        <button id="btn-search-clear" class="icon-btn hidden" type="button" aria-label="Pulisci ricerca">✕</button>
+        <kbd class="search-esc-kbd">Esc</kbd>
+      </div>
+      <div id="hud-search-results" class="search-results" role="listbox"></div>
+      <div class="search-footer">
+        <span id="hud-search-count"></span>
+        <span class="search-footer-keys">↑↓ naviga · ↵ vai · Esc chiudi</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="hud-hint">Trascina per orbitare · Scroll per zoom · Click su un dinosauro o stella · ⌘K per cercare · Esc per risalire</div>
 
   <script type="module" src="/src/main.js"></script>
 </body>

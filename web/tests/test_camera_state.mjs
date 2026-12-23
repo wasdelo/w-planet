@@ -517,3 +517,67 @@ test("PlanetTourController transitions use smooth C2 geodesic arcs with zero han
   assert.equal(handoffs, 2, "Expected 2 smooth TRANSITION -> FOLLOW handoffs");
   assert.ok(minCamR >= 28.0 + 4.0, `Tour camera clipped too close to planet: minR=${minCamR}`);
 });
+
+test("searchPlanetEntities returns quick explore items and ranks matches accurately", async () => {
+  const { searchPlanetEntities } = await import("../src/camera_hud.js");
+
+  const payload = {
+    creatures: [
+      {
+        id: "c1",
+        title: "Neuroscienze",
+        species_label: "Tyrannosaurus rex",
+        realm: "land",
+        bertin: { color: { domain: "Biologia", rim_hex: "#fbbf24" }, size: { concept_count: 2 } },
+        stars: [
+          { id: "s1", label: "Plasticità Sinapsi", area: "Biologia", excerpt: "Apprendimento", is_core_hub: true },
+          { id: "s2", label: "Sinapsi", area: "Biologia", excerpt: "Trasmissione", is_core_hub: false },
+        ],
+      },
+      {
+        id: "c2",
+        title: "Fisica Quantistica",
+        species_label: "Pteranodon",
+        realm: "sky",
+        bertin: { color: { domain: "Fisica", rim_hex: "#38bdf8" }, size: { concept_count: 1 } },
+        stars: [
+          { id: "s3", label: "Entanglement", area: "Fisica", excerpt: "Correlazione tra sinapsi concettuali", is_core_hub: true },
+        ],
+      },
+    ],
+    plankton: [
+      { id: "m1", label: "Autofagia", area: "Salute", excerpt: "Rigenerazione cellulare", hex: "#86efac" },
+    ],
+  };
+
+  assert.deepEqual(searchPlanetEntities(null, "test"), []);
+
+  // Empty query returns quick explore creatures + crater
+  const quick = searchPlanetEntities(payload, "   ");
+  assert.equal(quick.length, 3);
+  assert.equal(quick[0].type, "creature");
+  assert.equal(quick[2].type, "crater");
+
+  // Accent-insensitive and case-insensitive search on star label
+  const plastic = searchPlanetEntities(payload, "plasticita");
+  assert.equal(plastic.length, 1);
+  assert.equal(plastic[0].type, "star");
+  assert.equal(plastic[0].starId, "s1");
+  assert.equal(plastic[0].creatureId, "c1");
+
+  // Ranking: exact title match ("Sinapsi") > primary substring ("Plasticità Sinapsi") > secondary excerpt match ("Entanglement")
+  const sinapsi = searchPlanetEntities(payload, "sinapsi");
+  assert.equal(sinapsi[0].starId, "s2");
+  assert.equal(sinapsi[1].starId, "s1");
+  assert.equal(sinapsi[2].starId, "s3");
+
+  // Microbe search
+  const microbe = searchPlanetEntities(payload, "autofagia");
+  assert.equal(microbe.length, 1);
+  assert.equal(microbe[0].type, "microbe");
+  assert.equal(microbe[0].microbeId, "m1");
+
+  // Multi-token search across species and domain
+  const multi = searchPlanetEntities(payload, "pteranodon fisica");
+  assert.ok(multi.some((r) => r.type === "creature" && r.creatureId === "c2"));
+});
