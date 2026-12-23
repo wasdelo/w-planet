@@ -432,3 +432,88 @@ test("PlanetTourController stop() exits tour early and restores normal orbit", a
   assert.equal(cam.mode, "ORBIT");
   assert.equal(resetCalls, 1);
 });
+
+test("PlanetTourController transitions use smooth C2 geodesic arcs with zero handoff snap", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController, PlanetTourController } = await import("../src/camera_hud.js");
+
+  const makeActor = (id, species, dirArr) => {
+    const dir = new THREE.Vector3(...dirArr).normalize();
+    return {
+      id,
+      scaleFactor: 1.0,
+      data: { id, species, species_label: species, title: id },
+      group: {
+        position: dir.clone().multiplyScalar(29),
+        quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
+      },
+      constellation: { getStarWorldPosition: () => false },
+    };
+  };
+
+  // Includes an antipodal 180-degree jump (trex at +Z -> mosa at -Z)
+  const actors = [
+    makeActor("a-trex", "trex", [0, 0, 1]),
+    makeActor("a-mosa", "mosasaurus", [0, 0, -1]),
+  ];
+  const sim = {
+    getActors: () => actors,
+    getActor: (id) => actors.find((a) => a.id === id) || null,
+  };
+
+  const cam = new ContemplativeCameraController();
+  const tour = new PlanetTourController({
+    cameraCtrl: cam,
+    dwellDuration: 1.5,
+    transitionDuration: 1.8,
+    planetRadius: 28.0,
+  });
+
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 450);
+  camera.position.set(0, 42, 108);
+  const controls = {
+    enabled: true,
+    target: new THREE.Vector3(0, 0, 0),
+    _quat: new THREE.Quaternion(),
+    _quatInverse: new THREE.Quaternion(),
+    _sphericalDelta: new THREE.Spherical(),
+    _panOffset: new THREE.Vector3(),
+  };
+
+  tour.start(camera, controls, sim);
+
+  const dt = 1 / 60;
+  let prevPos = camera.position.clone();
+  let prevUp = camera.up.clone();
+  let prevPhase = tour.phase;
+  let handoffs = 0;
+  let minCamR = Infinity;
+
+  for (let step = 0; step < 600 && tour.active; step++) {
+    tour.update(dt, camera, controls, sim);
+    if (!tour.isTransitioning()) {
+      cam.updateThreeCamera(camera, controls, sim, dt);
+    }
+    if (!tour.active) break;
+
+    const posDelta = camera.position.distanceTo(prevPos);
+    const upDelta = prevUp.angleTo(camera.up);
+    minCamR = Math.min(minCamR, camera.position.length());
+
+    if (prevPhase === "TRANSITION" && tour.phase === "FOLLOW") {
+      handoffs += 1;
+      assert.ok(posDelta < 0.25, `Handoff position snap too large: ${posDelta.toFixed(4)}`);
+      assert.ok(upDelta < 0.05, `Handoff up-vector snap too large: ${upDelta.toFixed(4)} rad`);
+    } else if (tour.phase === "TRANSITION") {
+      assert.ok(posDelta < 3.5, `Per-frame transition jump too large at step ${step}: ${posDelta.toFixed(3)}`);
+      assert.ok(upDelta < 0.08, `Per-frame up-vector jump too large at step ${step}: ${upDelta.toFixed(4)} rad`);
+    }
+
+    prevPos.copy(camera.position);
+    prevUp.copy(camera.up);
+    prevPhase = tour.phase;
+  }
+
+  assert.equal(handoffs, 2, "Expected 2 smooth TRANSITION -> FOLLOW handoffs");
+  assert.ok(minCamR >= 28.0 + 4.0, `Tour camera clipped too close to planet: minR=${minCamR}`);
+});

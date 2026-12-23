@@ -20,6 +20,38 @@ const _camDelta = new THREE.Vector3();
 const _camDesiredOffset = new THREE.Vector3();
 const _camDesiredPos = new THREE.Vector3();
 const _camAway = new THREE.Vector3();
+const _alignUpScratch = new THREE.Vector3();
+const _tourStartDir = new THREE.Vector3();
+const _tourGoalDir = new THREE.Vector3();
+const _tourCurrDir = new THREE.Vector3();
+const _tourAxis = new THREE.Vector3();
+const _tourQuat = new THREE.Quaternion();
+const _tourPos = new THREE.Vector3();
+const _tourUp = new THREE.Vector3();
+const _tourRight = new THREE.Vector3();
+const _tourOffset = new THREE.Vector3();
+const _tourGoalCamPos = new THREE.Vector3();
+const _tourGoalTarget = new THREE.Vector3();
+const _tourGoalUp = new THREE.Vector3();
+const _lblWorldPos = new THREE.Vector3();
+const _lblProj = new THREE.Vector3();
+
+function rotateUnitTowards(fromUnit, toUnit, frac, outVec) {
+  const dot = THREE.MathUtils.clamp(fromUnit.dot(toUnit), -1.0, 1.0);
+  if (dot > 0.99999) {
+    return outVec.copy(fromUnit).lerp(toUnit, frac).normalize();
+  }
+  const ang = Math.acos(dot);
+  if (dot < -0.9999) {
+    _tourAxis.set(0, 1, 0);
+    if (Math.abs(fromUnit.dot(_tourAxis)) > 0.9) _tourAxis.set(1, 0, 0);
+    _tourAxis.crossVectors(fromUnit, _tourAxis).normalize();
+  } else {
+    _tourAxis.crossVectors(fromUnit, toUnit).normalize();
+  }
+  _tourQuat.setFromAxisAngle(_tourAxis, ang * frac);
+  return outVec.copy(fromUnit).applyQuaternion(_tourQuat).normalize();
+}
 
 function syncControlsUp(controls, upVec) {
   if (controls?._quat && controls?._quatInverse) {
@@ -176,17 +208,17 @@ export class ContemplativeCameraController {
   }
 
   _alignCameraUp(camera, controls, targetUp, alpha) {
-    const up = targetUp.clone();
-    if (up.lengthSq() < 1e-6) up.copy(WORLD_UP);
-    up.normalize();
+    _alignUpScratch.copy(targetUp);
+    if (_alignUpScratch.lengthSq() < 1e-6) _alignUpScratch.copy(WORLD_UP);
+    _alignUpScratch.normalize();
     if (alpha >= 1) {
-      camera.up.copy(up);
+      camera.up.copy(_alignUpScratch);
     } else {
-      if (camera.up.dot(up) < -0.99) {
+      if (camera.up.dot(_alignUpScratch) < -0.99) {
         camera.up.x += 0.02;
         camera.up.normalize();
       }
-      camera.up.lerp(up, alpha).normalize();
+      camera.up.lerp(_alignUpScratch, alpha).normalize();
     }
     syncControlsUp(controls, camera.up);
   }
@@ -207,15 +239,22 @@ export class ContemplativeCameraController {
     }
   }
 
-  focusOnActor(camera, controls, actor, desiredDistance = null) {
+  focusOnActor(camera, controls, actor, desiredDistance = null, lockedSideSign = null) {
     if (!actor) return;
     const dist = desiredDistance ?? this.computeCompanionDistance(actor);
     const targetPos = actor.group.position.clone();
+    controls?._sphericalDelta?.set?.(0, 0, 0);
+    controls?._panOffset?.set?.(0, 0, 0);
 
     if (actor.group.quaternion) {
       const q = actor.group.quaternion;
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
-      const sideSign = camera.position.clone().sub(targetPos).dot(right) < 0 ? -1 : 1;
+      const sideSign =
+        lockedSideSign !== null && lockedSideSign !== undefined
+          ? lockedSideSign
+          : camera.position.clone().sub(targetPos).dot(right) < 0
+            ? -1
+            : 1;
       this._localOffsetDir.set(sideSign * 0.97, 0.22, 0.0).normalize();
       const worldOffset = this._localOffsetDir.clone().applyQuaternion(q).multiplyScalar(dist);
       this._companionDistance = this.computeCompanionDistance(actor);
@@ -368,6 +407,24 @@ export class PlanetTourController {
     this._startTarget = new THREE.Vector3();
     this._startUp = new THREE.Vector3(0, 1, 0);
     this._sideSign = 1;
+    this._lastUiKey = "";
+    this._uiDirty = false;
+    this._goalScratch = {
+      camPos: _tourGoalCamPos,
+      target: _tourGoalTarget,
+      up: _tourGoalUp,
+      dist: 10,
+      sideSign: 1,
+    };
+  }
+
+  consumeUiDirty() {
+    const rem = Math.max(0, Math.ceil(this.dwellDuration - this.dwellElapsed));
+    const key = `${this.active ? 1 : 0}|${this.phase}|${this.stopIndex}|${this.currentActorId || ""}|${rem}`;
+    if (key === this._lastUiKey && !this._uiDirty) return false;
+    this._lastUiKey = key;
+    this._uiDirty = false;
+    return true;
   }
 
   start(camera, controls, simulator) {
@@ -423,29 +480,36 @@ export class PlanetTourController {
   }
 
   _computeGoalPose(actor, refCamPos, lockedSideSign = null) {
-    const target = actor.group.position.clone();
+    _tourGoalTarget.copy(actor.group.position);
     const dist = this.cameraCtrl.computeCompanionDistance(actor);
-    const up = target.lengthSq() > 1e-6 ? target.clone().normalize() : WORLD_UP.clone();
+    if (_tourGoalTarget.lengthSq() > 1e-6) _tourGoalUp.copy(_tourGoalTarget).normalize();
+    else _tourGoalUp.copy(WORLD_UP);
 
     if (actor.group.quaternion) {
       const q = actor.group.quaternion;
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
-      const sideSign =
-        lockedSideSign ?? (refCamPos.clone().sub(target).dot(right) < 0 ? -1 : 1);
-      const localOffsetDir = new THREE.Vector3(sideSign * 0.97, 0.22, 0.0).normalize();
-      const worldOffset = localOffsetDir.applyQuaternion(q).multiplyScalar(dist);
-      return { camPos: target.clone().add(worldOffset), target, up, dist, sideSign };
+      _tourRight.set(1, 0, 0).applyQuaternion(q).normalize();
+      let sideSign = lockedSideSign;
+      if (sideSign === null || sideSign === undefined) {
+        _tourOffset.copy(refCamPos).sub(_tourGoalTarget);
+        sideSign = _tourOffset.dot(_tourRight) < 0 ? -1 : 1;
+      }
+      _tourOffset.set(sideSign * 0.97, 0.22, 0.0).normalize().applyQuaternion(q).multiplyScalar(dist);
+      _tourGoalCamPos.copy(_tourGoalTarget).add(_tourOffset);
+      this._goalScratch.dist = dist;
+      this._goalScratch.sideSign = sideSign;
+      return this._goalScratch;
     }
 
-    const outDir = up.clone();
-    const side = new THREE.Vector3().crossVectors(outDir, WORLD_UP);
-    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-    side.normalize();
-    const camPos = target
-      .clone()
-      .addScaledVector(outDir, dist * 0.55)
-      .addScaledVector(side, dist * 0.72);
-    return { camPos, target, up, dist, sideSign: 1 };
+    _tourRight.crossVectors(_tourGoalUp, WORLD_UP);
+    if (_tourRight.lengthSq() < 1e-4) _tourRight.set(1, 0, 0);
+    _tourRight.normalize();
+    _tourGoalCamPos
+      .copy(_tourGoalTarget)
+      .addScaledVector(_tourGoalUp, dist * 0.55)
+      .addScaledVector(_tourRight, dist * 0.72);
+    this._goalScratch.dist = dist;
+    this._goalScratch.sideSign = 1;
+    return this._goalScratch;
   }
 
   _beginTransition(camera, controls, nextActor) {
@@ -497,38 +561,46 @@ export class PlanetTourController {
     if (this.phase === "TRANSITION") {
       this.transitionElapsed += dt;
       const t = Math.min(1.0, this.transitionElapsed / Math.max(0.05, this.transitionDuration));
-      const ease = t * t * (3.0 - 2.0 * t);
+      // C2 quintic smootherstep: zero velocity & zero acceleration at both endpoints
+      const ease = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
 
       const goal = this._computeGoalPose(actor, this._startPos, this._sideSign);
-      const pos = new THREE.Vector3().lerpVectors(this._startPos, goal.camPos, ease);
 
-      // Keep a smooth planetary clearance arc so long transitions never clip through the planet
-      const minClearR = this.planetRadius + 12.0;
-      const arcBoost = Math.sin(ease * Math.PI);
-      const startDir = this._startPos.lengthSq() > 1e-6 ? this._startPos.clone().normalize() : WORLD_UP;
-      const goalDir = goal.camPos.lengthSq() > 1e-6 ? goal.camPos.clone().normalize() : WORLD_UP;
-      const angSpan = Math.acos(THREE.MathUtils.clamp(startDir.dot(goalDir), -1.0, 1.0));
-      const desiredArcR = Math.max(
-        minClearR,
-        THREE.MathUtils.lerp(this._startPos.length(), goal.camPos.length(), ease) + angSpan * 6.0 * arcBoost
-      );
-      if (pos.length() < desiredArcR && pos.lengthSq() > 1e-6) {
-        pos.normalize().multiplyScalar(desiredArcR);
-      }
+      if (this._startPos.lengthSq() > 1e-6) _tourStartDir.copy(this._startPos).normalize();
+      else _tourStartDir.copy(WORLD_UP);
+      if (goal.camPos.lengthSq() > 1e-6) _tourGoalDir.copy(goal.camPos).normalize();
+      else _tourGoalDir.copy(WORLD_UP);
+
+      const angSpan = Math.acos(THREE.MathUtils.clamp(_tourStartDir.dot(_tourGoalDir), -1.0, 1.0));
+      rotateUnitTowards(_tourStartDir, _tourGoalDir, ease, _tourCurrDir);
+
+      // Smooth C2 planetary clearance arc (no hard radial clamp kink)
+      const rStart = this._startPos.length();
+      const rGoal = goal.camPos.length();
+      const baseR = THREE.MathUtils.lerp(rStart, rGoal, ease);
+      const arcBell = Math.sin(ease * Math.PI);
+      const arcBell2 = arcBell * arcBell;
+      const minMidR = Math.max(this.planetRadius + 12.0, Math.min(rStart, rGoal));
+      const clearanceLift = Math.max(0, minMidR - 0.5 * (rStart + rGoal));
+      const arcR = baseR + (clearanceLift + angSpan * 6.5) * arcBell2;
+      _tourPos.copy(_tourCurrDir).multiplyScalar(arcR);
 
       if (controls?.target) {
         controls.target.lerpVectors(this._startTarget, goal.target, ease);
       }
-      this.cameraCtrl._alignCameraUp(camera, controls, goal.up, Math.min(1.0, dt * 3.5 + ease * 0.25));
-      camera.position.copy(pos);
+      rotateUnitTowards(this._startUp, goal.up, ease, _tourUp);
+      camera.up.copy(_tourUp);
+      syncControlsUp(controls, camera.up);
+      camera.position.copy(_tourPos);
       camera.lookAt(controls?.target || goal.target);
 
       if (t >= 1.0) {
         this.phase = "FOLLOW";
         this.dwellElapsed = 0;
+        this._uiDirty = true;
         if (controls) controls.enabled = true;
         this.cameraCtrl.selectCreature(actor.id);
-        this.cameraCtrl.focusOnActor(camera, controls, actor, goal.dist);
+        this.cameraCtrl.focusOnActor(camera, controls, actor, goal.dist, this._sideSign);
         this.onStateChange?.(this.getStatus());
       }
       return;
@@ -1040,36 +1112,45 @@ export function initHudController({
     });
   }
 
+  function clearLabels() {
+    if (labelsEl && labelsEl.childNodes.length > 0) {
+      labelsEl.innerHTML = "";
+    }
+  }
+
   function updateStarLabels() {
     if (!labelsEl) return;
     if (cameraCtrl.mode === "ORBIT" || cameraCtrl.mode === "CRATER" || !cameraCtrl.selectedCreatureId) {
-      labelsEl.innerHTML = "";
+      clearLabels();
+      return;
+    }
+    if (!showStarCallouts && !hoveredStarId && !(cameraCtrl.mode === "CONSTELLATION" && cameraCtrl.selectedStarId)) {
+      clearLabels();
       return;
     }
     const actor = simulator.getActor(cameraCtrl.selectedCreatureId);
     if (!actor) {
-      labelsEl.innerHTML = "";
+      clearLabels();
       return;
     }
 
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const worldPos = new THREE.Vector3();
     const candidates = [];
 
     for (const rec of actor.constellation.starRecords) {
-      rec.mesh.getWorldPosition(worldPos);
-      const dist = camera.position.distanceTo(worldPos);
-      const proj = worldPos.clone().project(camera);
-      if (proj.z > 1.0 || proj.z < -1.0) continue;
-      const sx = (proj.x * 0.5 + 0.5) * w;
-      const sy = (-proj.y * 0.5 + 0.5) * h;
+      rec.mesh.getWorldPosition(_lblWorldPos);
+      const dist = camera.position.distanceTo(_lblWorldPos);
+      _lblProj.copy(_lblWorldPos).project(camera);
+      if (_lblProj.z > 1.0 || _lblProj.z < -1.0) continue;
+      const sx = (_lblProj.x * 0.5 + 0.5) * w;
+      const sy = (-_lblProj.y * 0.5 + 0.5) * h;
       if (sx < 20 || sx > w - 20 || sy < 50 || sy > h - 20) continue;
       candidates.push({ star: rec.data, sx, sy, dist });
     }
 
     if (candidates.length === 0) {
-      labelsEl.innerHTML = "";
+      clearLabels();
       return;
     }
 
@@ -1077,7 +1158,7 @@ export function initHudController({
       const targetId = hoveredStarId || (cameraCtrl.mode === "CONSTELLATION" ? cameraCtrl.selectedStarId : null);
       const target = targetId ? candidates.find((c) => c.star.id === targetId) : null;
       if (!target) {
-        labelsEl.innerHTML = "";
+        clearLabels();
         return;
       }
       const isHovered = Boolean(hoveredStarId && target.star.id === hoveredStarId);

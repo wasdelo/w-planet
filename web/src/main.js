@@ -163,7 +163,7 @@ function animate() {
   simulator.step(dt, elapsed, fadeForId, hud.getHighlightedStarId());
   planet.update(elapsed, simulator.getOceanSwimmers());
   tourCtrl.update(dt, camera, controls, simulator);
-  if (tourCtrl.active) {
+  if (tourCtrl.active && tourCtrl.consumeUiDirty()) {
     hud.updateTourUi(tourCtrl.getStatus());
   }
   if (!tourCtrl.isTransitioning()) {
