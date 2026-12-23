@@ -421,7 +421,7 @@ def create_http_server(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Primordial Planet local sidecar server")
+    parser = argparse.ArgumentParser(description="w planet local sidecar server")
     parser.add_argument("--host", default=os.environ.get("PRIMORDIAL_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PRIMORDIAL_PORT", "4325")))
     parser.add_argument(

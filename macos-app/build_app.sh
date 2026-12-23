@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="$SCRIPT_DIR/build"
-APP_BUNDLE="$BUILD_DIR/Primordial Planet.app"
+APP_BUNDLE="$BUILD_DIR/w planet.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RES_DIR="$CONTENTS_DIR/Resources"
@@ -89,7 +89,7 @@ codesign --force --deep --sign - "$APP_BUNDLE"
 echo "Build completata: $APP_BUNDLE"
 
 if [[ "$INSTALL_DESKTOP" == "true" ]]; then
-  DEST_APP="$HOME/Desktop/Primordial Planet.app"
+  DEST_APP="$HOME/Desktop/w planet.app"
   rm -rf "$DEST_APP"
   cp -R "$APP_BUNDLE" "$DEST_APP"
   codesign --force --deep --sign - "$DEST_APP"

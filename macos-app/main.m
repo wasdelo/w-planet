@@ -175,7 +175,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
         "@keyframes spin{to{transform:rotate(360deg);}}"
         "</style></head><body><div class=\"wrap\">"
         "<div class=\"orb\"></div>"
-        "<h1>Primordial Planet</h1>"
+        "<h1>w planet</h1>"
         "<p>Risveglio dell'ecosistema concettuale…</p>"
         "</div></body></html>";
     [self.webView loadHTMLString:html baseURL:nil];
@@ -421,10 +421,10 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                                                 action:@selector(openInBrowser:)
                                          keyEquivalent:@""]];
     [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Nascondi Primordial Planet"
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Nascondi w planet"
                                                 action:@selector(hide:)
                                          keyEquivalent:@"h"]];
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Esci da Primordial Planet"
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Esci da w planet"
                                                 action:@selector(terminate:)
                                          keyEquivalent:@"q"]];
 
@@ -452,7 +452,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
                              NSWindowStyleMaskResizable)
                     backing:NSBackingStoreBuffered
                       defer:NO];
-    win.title = @"Primordial Planet";
+    win.title = @"w planet";
     win.minSize = NSMakeSize(960.0, 640.0);
     win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     win.titlebarAppearsTransparent = YES;
