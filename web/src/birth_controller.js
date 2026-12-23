@@ -36,6 +36,26 @@ export const READY_SIM_SPECIES = [
 
 export const SIM_BIRTH_CREATURE_ID = "__sim_birth__";
 
+export function pickUnusedSimSpecies(
+  presentSpeciesSet,
+  readySpecies = READY_SIM_SPECIES,
+  loadedCheck = null,
+  lastSpecies = null,
+  rng = Math.random
+) {
+  const present = presentSpeciesSet instanceof Set ? presentSpeciesSet : new Set(presentSpeciesSet || []);
+  const unused = readySpecies.filter((s) => !present.has(s.species));
+  const basePool = unused.length > 0 ? unused : readySpecies;
+  const loadedPool = loadedCheck ? basePool.filter((s) => loadedCheck(s.species)) : [];
+  let pool = loadedPool.length > 0 ? loadedPool : basePool;
+  if (pool.length > 1 && lastSpecies) {
+    const filtered = pool.filter((s) => s.species !== lastSpecies);
+    if (filtered.length > 0) pool = filtered;
+  }
+  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * pool.length);
+  return pool[idx];
+}
+
 const EGG_STAR_COLORS = ["#fde68a", "#38bdf8", "#f472b6", "#a78bfa", "#34d399"];
 const EMERGE_END = 3.4;
 const HATCH_END = 5.8;
@@ -178,7 +198,7 @@ export class BirthController {
       label: "",
       phase: "IDLE",
     };
-    this._lastSimIndex = -1;
+    this._lastSimSpecies = null;
     this._eggGlbTemplate = null;
     this._eggLoadStarted = false;
     this._loadOptionalEggGlb();
@@ -535,16 +555,21 @@ export class BirthController {
   startSimulation(camera = null, controls = null) {
     this.stopSimulation({ resetCamera: false });
 
-    const withGlb = READY_SIM_SPECIES.filter((s) => this.glbRegistry?.getTemplate?.(s.species));
-    const pool = withGlb.length > 0 ? withGlb : READY_SIM_SPECIES;
-    let idx = Math.floor(Math.random() * pool.length);
-    if (pool.length > 1 && idx === this._lastSimIndex) {
-      idx = (idx + 1) % pool.length;
-    }
-    this._lastSimIndex = idx;
-    const entry = pool[idx];
+    const presentSpecies = new Set(
+      (this.simulator?.getActors?.() || [])
+        .filter((a) => a.id !== SIM_BIRTH_CREATURE_ID)
+        .map((a) => a.data?.species)
+        .filter(Boolean)
+    );
+    const entry = pickUnusedSimSpecies(
+      presentSpecies,
+      READY_SIM_SPECIES,
+      (sp) => Boolean(this.glbRegistry?.getTemplate?.(sp)),
+      this._lastSimSpecies
+    );
+    this._lastSimSpecies = entry.species;
 
-    const payload = buildSimulatedCreaturePayload(entry, idx);
+    const payload = buildSimulatedCreaturePayload(entry, READY_SIM_SPECIES.indexOf(entry));
     const added = this.simulator?.addTemporaryActor(payload);
     if (!added) return null;
 

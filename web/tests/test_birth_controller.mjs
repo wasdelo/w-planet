@@ -170,3 +170,79 @@ test("createWaterVeilMaterial, marine veil glide, and terrestrial sea-crossing s
   sim.dispose();
   planet.dispose();
 });
+
+test("pickUnusedSimSpecies and startSimulation always select species not already present on planet", async () => {
+  const { pickUnusedSimSpecies, BirthController, READY_SIM_SPECIES, SIM_BIRTH_CREATURE_ID } = await import(
+    "../src/birth_controller.js"
+  );
+  const { createPrimordialPlanet } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+
+  const present = new Set([
+    "trex",
+    "spinosaurus",
+    "velociraptor",
+    "mosasaurus",
+    "plesiosaurus",
+    "pteranodon",
+    "quetzalcoatlus",
+  ]);
+  for (let i = 0; i < 12; i++) {
+    const picked = pickUnusedSimSpecies(present, READY_SIM_SPECIES, null, null, () => (i * 0.13) % 1);
+    assert.ok(!present.has(picked.species), `Picked already-present species ${picked.species}`);
+  }
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet, null);
+  const birthCtrl = new BirthController({ planet, simulator: sim });
+
+  const makeCreature = (id, species, realm) => ({
+    id,
+    title: id,
+    species,
+    species_label: species,
+    realm,
+    is_carnivore: true,
+    bertin: {
+      position: { transversality: 0.5 },
+      size: { concept_count: 3 },
+      shape: { hub_dominance: 0.5 },
+      color: { domain: "Test", hex: "#38bdf8", rim_hex: "#bae6fd" },
+      value: { mastery_score: 0.7 },
+      grain: { internal_density: 0.5 },
+      orientation: { flow_angle_deg: 50, vitality: 0.7 },
+    },
+    stars: [{ id: `${id}_s1`, label: "S1", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+    internal_links: [],
+  });
+
+  sim.syncPayload({
+    creatures: [
+      makeCreature("c1", "trex", "land"),
+      makeCreature("c2", "spinosaurus", "land"),
+      makeCreature("c3", "velociraptor", "land"),
+      makeCreature("c4", "mosasaurus", "ocean"),
+      makeCreature("c5", "pteranodon", "sky"),
+      makeCreature("c6", "quetzalcoatlus", "sky"),
+    ],
+    plankton: [],
+  });
+
+  const existing = new Set(["trex", "spinosaurus", "velociraptor", "mosasaurus", "pteranodon", "quetzalcoatlus"]);
+  let prevSim = null;
+  for (let i = 0; i < 6; i++) {
+    birthCtrl.startSimulation();
+    const simActor = sim.getActor(SIM_BIRTH_CREATURE_ID);
+    assert.ok(simActor);
+    assert.ok(!existing.has(simActor.data.species), `Simulated dino repeated existing species: ${simActor.data.species}`);
+    if (prevSim) {
+      assert.notEqual(simActor.data.species, prevSim, "Consecutive simulated births should pick fresh species");
+    }
+    prevSim = simActor.data.species;
+    birthCtrl.stopSimulation();
+  }
+
+  birthCtrl.dispose();
+  sim.dispose();
+  planet.dispose();
+});

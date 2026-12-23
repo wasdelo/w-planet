@@ -292,6 +292,50 @@ class GraphEcosystemTests(unittest.TestCase):
                     if isinstance(v, float):
                         self.assertTrue(math.isfinite(v))
 
+    def test_assign_species_for_realm_avoids_duplicates_while_unused_models_exist(self) -> None:
+        from server.graph_ecosystem import assign_species_for_realm
+
+        land_clusters = [
+            {
+                "id": f"L{i}",
+                "hub_dominance": 0.9 - i * 0.05,
+                "concept_count": 10 - i,
+                "ocean_links": i % 3,
+                "transversality": 0.5,
+                "vitality": 0.8 - i * 0.04,
+                "internal_density": 0.75,
+                "diameter": 4,
+            }
+            for i in range(8)
+        ]
+        land_species = list(assign_species_for_realm("land", land_clusters).values())
+        self.assertEqual(len(set(land_species)), 8)
+
+        ocean_clusters = [
+            {
+                "id": f"O{i}",
+                "hub_dominance": 0.8 - i * 0.1,
+                "concept_count": 9 - i,
+                "diameter": 3,
+            }
+            for i in range(4)
+        ]
+        ocean_species = list(assign_species_for_realm("ocean", ocean_clusters).values())
+        self.assertEqual(len(set(ocean_species)), 4)
+
+        sky_clusters = [
+            {
+                "id": f"S{i}",
+                "vitality": 0.9 - i * 0.1,
+                "internal_density": 0.7,
+                "concept_count": 8 - i,
+                "transversality": 0.6,
+            }
+            for i in range(3)
+        ]
+        sky_species = list(assign_species_for_realm("sky", sky_clusters).values())
+        self.assertEqual(len(set(sky_species)), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

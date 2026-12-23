@@ -422,40 +422,59 @@ def assign_realms_terciles(scored_clusters: list[dict[str, Any]]) -> dict[str, s
     return mapping
 
 
+def _pick_unique_species(preferred: str, pool: tuple[str, ...], used: set[str], fallback_idx: int) -> str:
+    if preferred not in used:
+        used.add(preferred)
+        return preferred
+    for candidate in pool:
+        if candidate not in used:
+            used.add(candidate)
+            return candidate
+    chosen = pool[fallback_idx % len(pool)]
+    used.add(chosen)
+    return chosen
+
+
 def assign_species_for_realm(realm: str, realm_clusters: list[dict[str, Any]]) -> dict[str, str]:
-    """Assign iconic carnivore-guaranteed species deterministically within a realm."""
+    """Assign iconic carnivore-guaranteed species deterministically without repeats while unused models exist."""
     if not realm_clusters:
         return {}
 
     remaining = list(realm_clusters)
     result: dict[str, str] = {}
+    used: set[str] = set()
 
     if realm == "land":
         # 1. T-Rex -> highest hub_dominance
         remaining.sort(key=lambda c: (-c["hub_dominance"], -c["concept_count"], c["id"]))
         trex = remaining.pop(0)
         result[trex["id"]] = "trex"
+        used.add("trex")
 
         # 2. Spinosaurus -> strongest coastal/ocean connection
         if remaining:
             remaining.sort(key=lambda c: (-c["ocean_links"], -c["transversality"], c["id"]))
             spino = remaining.pop(0)
             result[spino["id"]] = "spinosaurus"
+            used.add("spinosaurus")
 
         # 3. Velociraptor -> highest vitality + internal density
         if remaining:
             remaining.sort(key=lambda c: (-(c["vitality"] + c["internal_density"]), c["concept_count"], c["id"]))
             raptor = remaining.pop(0)
             result[raptor["id"]] = "velociraptor"
+            used.add("velociraptor")
 
-        # 4+ Iconic herbivores by internal topology
+        # 4+ Iconic herbivores by internal topology (strictly unique while 5 herbivores remain)
+        herbivore_pool = ("brachiosaurus", "triceratops", "stegosaurus", "ankylosaurus", "parasaurolophus")
         for idx, c in enumerate(sorted(remaining, key=lambda x: (-x["diameter"], -x["internal_density"], x["id"]))):
             if c["diameter"] >= 3 and idx % 5 == 0:
-                result[c["id"]] = "brachiosaurus"
+                pref = "brachiosaurus"
             elif c["internal_density"] >= 0.55 and idx % 2 == 0:
-                result[c["id"]] = "triceratops"
+                pref = "triceratops"
             else:
-                result[c["id"]] = ("brachiosaurus", "triceratops", "stegosaurus", "ankylosaurus", "parasaurolophus")[idx % 5]
+                pref = herbivore_pool[idx % len(herbivore_pool)]
+            result[c["id"]] = _pick_unique_species(pref, herbivore_pool, used, idx)
         return result
 
     if realm == "ocean":
@@ -463,28 +482,34 @@ def assign_species_for_realm(realm: str, realm_clusters: list[dict[str, Any]]) -
         remaining.sort(key=lambda c: (-c["concept_count"], -c["hub_dominance"], c["id"]))
         mosa = remaining.pop(0)
         result[mosa["id"]] = "mosasaurus"
+        used.add("mosasaurus")
 
+        ocean_pool = ("plesiosaurus", "ichthyosaurus", "dunkleosteus")
         for idx, c in enumerate(sorted(remaining, key=lambda x: (-x["diameter"], x["id"]))):
             if c["diameter"] >= 2 and idx % 3 == 0:
-                result[c["id"]] = "plesiosaurus"
+                pref = "plesiosaurus"
             elif idx % 3 == 1:
-                result[c["id"]] = "ichthyosaurus"
+                pref = "ichthyosaurus"
             else:
-                result[c["id"]] = "dunkleosteus"
+                pref = "dunkleosteus"
+            result[c["id"]] = _pick_unique_species(pref, ocean_pool, used, idx)
         return result
 
     # Sky realm
     remaining.sort(key=lambda c: (-(c["vitality"] + c["internal_density"]), c["id"]))
     ptera = remaining.pop(0)
     result[ptera["id"]] = "pteranodon"
+    used.add("pteranodon")
 
     if remaining:
         remaining.sort(key=lambda c: (-c["concept_count"], -c["transversality"], c["id"]))
         quetz = remaining.pop(0)
         result[quetz["id"]] = "quetzalcoatlus"
+        used.add("quetzalcoatlus")
 
+    sky_pool = ("dimorphodon", "pteranodon", "quetzalcoatlus")
     for idx, c in enumerate(remaining):
-        result[c["id"]] = ("dimorphodon", "pteranodon", "quetzalcoatlus")[idx % 3]
+        result[c["id"]] = _pick_unique_species(sky_pool[idx % len(sky_pool)], sky_pool, used, idx)
     return result
 
 
