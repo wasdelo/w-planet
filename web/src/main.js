@@ -3,11 +3,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ContemplativeCameraController, PlanetTourController, initHudController } from "./camera_hud.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
 import { GlbModelRegistry } from "./creatures/glb_loader.js";
 import { PLANET_RADIUS, createPrimordialPlanet } from "./planet.js";
+import { createHdrSanitizeShader } from "./shaders/elden_materials.js";
 
 const canvas = document.getElementById("planet-canvas");
 const renderer = new THREE.WebGLRenderer({
@@ -24,7 +26,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color("#030306");
 
 const DEFAULT_ORBIT_POS = new THREE.Vector3(0, 42, 108);
-const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 450);
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.35, 450);
 camera.position.copy(DEFAULT_ORBIT_POS);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -45,6 +47,8 @@ scene.add(coolFill);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+const sanitizePass = new ShaderPass(createHdrSanitizeShader());
+composer.addPass(sanitizePass);
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
   0.36,

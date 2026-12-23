@@ -76,3 +76,45 @@ test("elden materials export valid uniforms and glsl", async () => {
   assert.equal(oceanMat.uniforms.uSwimmerPos.value.length, 8);
   assert.equal(oceanMat.uniforms.uSwimmerFwd.value.length, 8);
 });
+
+test("all shaders guard against NaN pow/normalize and main.js sanitizes HDR before UnrealBloomPass", async () => {
+  const mats = await import("../src/shaders/elden_materials.js");
+  const sanitize = mats.createHdrSanitizeShader();
+  assert.ok(sanitize && sanitize.uniforms?.tDiffuse);
+  assert.match(sanitize.vertexShader, /\bmain\s*\(/);
+  assert.match(sanitize.fragmentShader, /clamp\(c\.r,\s*0\.0,\s*8\.0\)/);
+
+  const shaderSrc = fs.readFileSync(path.join(ROOT, "web/src/shaders/elden_materials.js"), "utf-8");
+  assert.doesNotMatch(shaderSrc, /\bpow\s*\(\s*1\.0\s*-/, "Unsafe pow(1.0 - ...) can emit NaN at grazing angles");
+  assert.doesNotMatch(shaderSrc, /\bnormalize\s*\(\s*sunDir\s*\+\s*viewDir\s*\)/, "Unsafe normalize(sunDir + viewDir) can emit NaN opposite sun");
+  assert.doesNotMatch(shaderSrc, /\bnormalize\s*\(\s*\(viewMatrix\s*\*/, "Unsafe normalize((viewMatrix * ...) can emit NaN on flat normal texels");
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, "web/src/main.js"), "utf-8");
+  const sanitizeIdx = mainSrc.indexOf("createHdrSanitizeShader");
+  const bloomIdx = mainSrc.indexOf("new UnrealBloomPass");
+  assert.ok(sanitizeIdx !== -1 && bloomIdx !== -1 && sanitizeIdx < bloomIdx, "sanitizePass must be added before UnrealBloomPass");
+
+  // Every ShaderMaterial that calls eldenSafe* must define it in that shader stage
+  const matFactories = [
+    mats.createEldenShellMaterial({}),
+    mats.createDorsalFilamentsMaterial({}),
+    mats.createCoreStarMaterial(),
+    mats.createOceanMaterial(),
+    mats.createOpenOceanWaveMaterial(),
+    mats.createCraterLakeMaterial(),
+    mats.createAtmosphereMaterial(),
+    mats.createSporeCloudMaterial(),
+    mats.createGalacticNebulaMaterial(),
+    mats.createGalacticStarMaterial(),
+  ];
+  for (const m of matFactories) {
+    for (const src of [m.vertexShader, m.fragmentShader]) {
+      if (/eldenSafeNormalize\s*\(/.test(src)) {
+        assert.match(src, /vec3\s+eldenSafeNormalize\s*\(/, "Shader calls eldenSafeNormalize without defining SAFE_MATH_GLSL");
+      }
+      if (/eldenSafePow\s*\(/.test(src)) {
+        assert.match(src, /float\s+eldenSafePow\s*\(/, "Shader calls eldenSafePow without defining SAFE_MATH_GLSL");
+      }
+    }
+  }
+});

@@ -43,6 +43,19 @@ float fbm3D(vec3 p) {
 }
 `;
 
+const SAFE_MATH_GLSL = /* glsl */ `
+float eldenSafePow(float x, float y) {
+  return pow(max(x, 1e-5), y);
+}
+vec3 eldenSafePow3(vec3 v, vec3 e) {
+  return pow(max(v, vec3(1e-5)), e);
+}
+vec3 eldenSafeNormalize(vec3 v) {
+  float l = length(v);
+  return l > 1e-5 ? (v / l) : vec3(0.0, 1.0, 0.0);
+}
+`;
+
 export function createEldenShellMaterial(bertin = {}) {
   const baseHex = bertin?.color?.hex || "#38bdf8";
   const rimHex = bertin?.color?.rim_hex || "#f5c85c";
@@ -92,19 +105,20 @@ export function createEldenShellMaterial(bertin = {}) {
       varying vec3 vLocalPos;
 
       ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
 
       void main() {
-        vec3 nWorld = normalize(vNormalWorld);
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        vec3 nWorld = eldenSafeNormalize(vNormalWorld);
+        vec3 viewDir = eldenSafeNormalize(cameraPosition - vWorldPos);
         float ndotv = abs(dot(nWorld, viewDir));
-        float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.35);
-        float crispContour = pow(1.0 - clamp(ndotv, 0.0, 1.0), 4.8);
+        float fresnel = eldenSafePow(1.0 - clamp(ndotv, 0.0, 1.0), 2.35);
+        float crispContour = eldenSafePow(1.0 - clamp(ndotv, 0.0, 1.0), 4.8);
 
         // Subtle anatomical relief so sculpted brows, jaws, muscles, and frill scallops read cleanly
         vec3 keyLight = normalize(vec3(0.42, 0.82, 0.38));
         vec3 rimLight = normalize(vec3(-0.55, -0.35, -0.65));
         float keyDiffuse = 0.5 + 0.5 * dot(nWorld, keyLight);
-        float contraRim = pow(clamp(dot(nWorld, rimLight) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+        float contraRim = eldenSafePow(clamp(dot(nWorld, rimLight) * 0.5 + 0.5, 0.0, 1.0), 2.0);
 
         // Bertin Grain controls cosmic dust granularity; Bertin Orientation (uFlowAngle) tilts internal nebula streams
         float grainScale = mix(1.4, 5.2, clamp(uGrainDensity, 0.0, 1.0));
@@ -208,15 +222,16 @@ export function createCoreStarMaterial(hexColor = "#f5c85c", opts = {}) {
       uniform float uTwinkleSpeed;
       uniform float uTwinklePhase;
       varying vec3 vNormalView;
+      ${SAFE_MATH_GLSL}
 
       void main() {
         float d = length(vNormalView.xy);
         if (d >= 0.995 || vNormalView.z <= 0.0) discard;
 
         float core = smoothstep(1.0, 0.0, d);
-        float pinpoint = pow(core, 9.0);
-        float innerGlow = pow(core, 3.2);
-        float outerHalo = pow(core, 1.9) * 0.34;
+        float pinpoint = eldenSafePow(core, 9.0);
+        float innerGlow = eldenSafePow(core, 3.2);
+        float outerHalo = eldenSafePow(core, 1.9) * 0.34;
 
         vec2 p = abs(vNormalView.xy);
         float edgeFade = smoothstep(0.98, 0.22, d);
@@ -303,13 +318,14 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         varying float vSporeLush;
         varying float vSporeHeight;
         varying float vSporeBeach;
+        ${SAFE_MATH_GLSL}
         `
       )
       .replace(
         "#include <map_fragment>",
         /* glsl */ `
         #include <map_fragment>
-        vec3 sporeBlend = pow(abs(normalize(vSporeLocalNormal)), vec3(4.0));
+        vec3 sporeBlend = eldenSafePow3(abs(eldenSafeNormalize(vSporeLocalNormal)), vec3(4.0));
         sporeBlend /= max(0.0001, sporeBlend.x + sporeBlend.y + sporeBlend.z);
         vec2 sporeUvX = vSporeLocalPos.zy * uSporeScale;
         vec2 sporeUvY = vSporeLocalPos.xz * uSporeScale;
@@ -372,7 +388,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         /* glsl */ `
         #include <normal_fragment_maps>
         if (uSporeHasNormal > 0.5) {
-          vec3 sporeNBlend = pow(abs(normalize(vSporeLocalNormal)), vec3(4.0));
+          vec3 sporeNBlend = eldenSafePow3(abs(eldenSafeNormalize(vSporeLocalNormal)), vec3(4.0));
           sporeNBlend /= max(0.0001, sporeNBlend.x + sporeNBlend.y + sporeNBlend.z);
           vec3 sporeNX = texture2D(uSporeNormal, vSporeLocalPos.zy * uSporeScale).xyz * 2.0 - 1.0;
           vec3 sporeNY = texture2D(uSporeNormal, vSporeLocalPos.xz * uSporeScale).xyz * 2.0 - 1.0;
@@ -391,8 +407,12 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
             sporeFNX.y * sporeNBlend.x + sporeFNZ.y * sporeNBlend.z,
             sporeFNX.x * sporeNBlend.x + sporeFNY.y * sporeNBlend.y
           );
-          vec3 sporeViewBump = normalize((viewMatrix * vec4(sporeWorldBump + sporeFineBump * 0.55, 0.0)).xyz);
-          normal = normalize(normal + sporeViewBump * 0.44);
+          vec3 sporeCombinedBump = sporeWorldBump + sporeFineBump * 0.55;
+          vec3 sporeViewRaw = (viewMatrix * vec4(sporeCombinedBump, 0.0)).xyz;
+          float sporeViewLen = length(sporeViewRaw);
+          if (sporeViewLen > 1e-4) {
+            normal = eldenSafeNormalize(normal + (sporeViewRaw / sporeViewLen) * 0.44);
+          }
         }
         `
       );
@@ -431,12 +451,13 @@ export function createOceanMaterial() {
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
+      ${SAFE_MATH_GLSL}
       void main() {
         vDepth = aDepth;
         vShoreH = aShoreH;
         vSurfMask = aSurfMask;
         vSurfPhase = aSurfPhase;
-        vec3 dir = normalize(position);
+        vec3 dir = eldenSafeNormalize(position);
         vec3 wDir = normalize(
           dir +
             0.09 *
@@ -456,13 +477,13 @@ export function createOceanMaterial() {
         for (int i = 0; i < 8; i++) {
           float strength = uSwimmerPos[i].w;
           if (strength <= 0.01) continue;
-          vec3 sDir = normalize(uSwimmerPos[i].xyz);
+          vec3 sDir = eldenSafeNormalize(uSwimmerPos[i].xyz);
           float cosA = dot(dir, sDir);
           if (cosA < 0.95) continue;
 
           vec3 sFwd = uSwimmerFwd[i].xyz;
-          sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
-          vec3 sRight = normalize(cross(sDir, sFwd));
+          sFwd = eldenSafeNormalize(sFwd - sDir * dot(sFwd, sDir));
+          vec3 sRight = eldenSafeNormalize(cross(sDir, sFwd));
           vec3 rel = (dir - sDir * cosA) * 28.0;
           float along = dot(rel, sFwd);
           float across = dot(rel, sRight);
@@ -472,7 +493,8 @@ export function createOceanMaterial() {
           float halfL = 1.65 * sz;
           float u = clamp(along / max(0.5, halfL), -1.0, 1.0);
           float taper = sqrt(max(0.0, 1.0 - u * u));
-          float torsoBulge = 0.85 + 0.30 * exp(-pow((u - 0.12) * 2.4, 2.0));
+          float bulgeDx = (u - 0.12) * 2.4;
+          float torsoBulge = 0.85 + 0.30 * exp(-(bulgeDx * bulgeDx));
           float hullW = 0.28 * sz * taper * torsoBulge;
           float dLong = max(0.0, abs(along) - halfL);
           float dLat = max(0.0, abs(across) - hullW);
@@ -500,7 +522,7 @@ export function createOceanMaterial() {
           float dShoreV = -aShoreH;
           float surfBandV = smoothstep(-0.015, 0.010, dShoreV) * (1.0 - smoothstep(0.055, 0.115, dShoreV));
           float surfPhaseV = dShoreV * 44.0 + uTime * 1.45 + aSurfPhase;
-          float surfRollerV = pow(0.5 + 0.5 * sin(surfPhaseV), 2.4);
+          float surfRollerV = eldenSafePow(0.5 + 0.5 * sin(surfPhaseV), 2.4);
           float runupV = smoothstep(0.025, -0.008, dShoreV) * smoothstep(-0.025, -0.002, dShoreV) * (0.5 + 0.5 * sin(surfPhaseV - 0.6));
           surfH = aSurfMask * (surfBandV * surfRollerV * 0.048 + runupV * 0.022);
         }
@@ -531,6 +553,7 @@ export function createOceanMaterial() {
       varying vec3 vLocalPos;
 
       ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
 
       float oceanWaveField(vec3 p, float t) {
         float wBroad = fbm3D(p * 0.24 + vec3(t * 0.018, -t * 0.012, t * 0.016));
@@ -541,10 +564,10 @@ export function createOceanMaterial() {
       }
 
       void main() {
-        vec3 nWorld = normalize(vNormalWorld);
-        vec3 dir = normalize(vLocalPos);
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 sunDir = normalize(uSunDir);
+        vec3 nWorld = eldenSafeNormalize(vNormalWorld);
+        vec3 dir = eldenSafeNormalize(vLocalPos);
+        vec3 viewDir = eldenSafeNormalize(cameraPosition - vWorldPos);
+        vec3 sunDir = eldenSafeNormalize(uSunDir);
 
         float eps = 0.18;
         float ripples = oceanWaveField(vLocalPos, uTime);
@@ -559,13 +582,13 @@ export function createOceanMaterial() {
         for (int i = 0; i < 8; i++) {
           float strength = uSwimmerPos[i].w;
           if (strength <= 0.01) continue;
-          vec3 sDir = normalize(uSwimmerPos[i].xyz);
+          vec3 sDir = eldenSafeNormalize(uSwimmerPos[i].xyz);
           float cosA = dot(dir, sDir);
           if (cosA < 0.95) continue;
 
           vec3 sFwd = uSwimmerFwd[i].xyz;
-          sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
-          vec3 sRight = normalize(cross(sDir, sFwd));
+          sFwd = eldenSafeNormalize(sFwd - sDir * dot(sFwd, sDir));
+          vec3 sRight = eldenSafeNormalize(cross(sDir, sFwd));
           vec3 rel = (dir - sDir * cosA) * 28.0;
           float along = dot(rel, sFwd);
           float across = dot(rel, sRight);
@@ -574,7 +597,8 @@ export function createOceanMaterial() {
           float halfL = 1.65 * sz;
           float u = clamp(along / max(0.5, halfL), -1.0, 1.0);
           float taper = sqrt(max(0.0, 1.0 - u * u));
-          float torsoBulge = 0.85 + 0.30 * exp(-pow((u - 0.12) * 2.4, 2.0));
+          float bulgeDx = (u - 0.12) * 2.4;
+          float torsoBulge = 0.85 + 0.30 * exp(-(bulgeDx * bulgeDx));
           float hullW = 0.28 * sz * taper * torsoBulge;
           float dLong = max(0.0, abs(along) - halfL);
           float dLat = max(0.0, abs(across) - hullW);
@@ -601,12 +625,12 @@ export function createOceanMaterial() {
           wakeNormalOffset += sRight * (armSlope * 0.15 + outDir2.y * bodySlope) + sFwd * (outDir2.x * bodySlope - tailChurn * 0.12 * strength);
         }
 
-        vec3 waveNormal = normalize(nWorld - grad * 0.18 - wakeNormalOffset);
+        vec3 waveNormal = eldenSafeNormalize(nWorld - grad * 0.18 - wakeNormalOffset);
 
-        float fresnel = pow(1.0 - max(0.0, dot(waveNormal, viewDir)), 2.6);
+        float fresnel = eldenSafePow(1.0 - clamp(dot(waveNormal, viewDir), 0.0, 1.0), 2.6);
         float sunLight = smoothstep(-0.35, 0.75, dot(waveNormal, sunDir));
-        vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(0.0, dot(waveNormal, halfVec)), 40.0) * 0.28 * sunLight;
+        vec3 halfVec = eldenSafeNormalize(sunDir + viewDir);
+        float spec = eldenSafePow(max(0.0, dot(waveNormal, halfVec)), 40.0) * 0.28 * sunLight;
 
         float shallowMask = 1.0 - smoothstep(0.02, 0.22, vDepth);
         vec3 abyssWater = vec3(0.004, 0.018, 0.072);
@@ -631,9 +655,9 @@ export function createOceanMaterial() {
           float dShore = -vShoreH + (ripples - 0.5) * 0.014;
           float wPhase = dShore * 46.0 + uTime * 1.45 + vSurfPhase;
           float primaryEnv = smoothstep(-0.004, 0.014, dShore) * (1.0 - smoothstep(0.042, 0.090, dShore));
-          float primaryCrest = pow(max(0.0, sin(wPhase)), 5.0) * primaryEnv;
+          float primaryCrest = eldenSafePow(max(0.0, sin(wPhase)), 5.0) * primaryEnv;
           float innerEnv = smoothstep(-0.006, 0.008, dShore) * (1.0 - smoothstep(0.024, 0.058, dShore));
-          float innerCrest = pow(max(0.0, sin(wPhase + 2.35)), 6.0) * innerEnv * 0.72;
+          float innerCrest = eldenSafePow(max(0.0, sin(wPhase + 2.35)), 6.0) * innerEnv * 0.72;
           float swashZone = smoothstep(-0.016, 0.002, dShore) * (1.0 - smoothstep(0.010, 0.028, dShore));
           float swashPulse = smoothstep(0.20, 0.92, 0.5 + 0.5 * sin(wPhase - 0.75));
           float lacyNoise = smoothstep(0.32, 0.76, ripples);
@@ -677,7 +701,8 @@ export function createOpenOceanWaveMaterial() {
         vWaveThin = aWaveThin;
 
         vec3 localPos = position;
-        float crestLift = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265) * exp(-pow((uv.y - 0.52) / 0.25, 2.0)) * 0.035 * aWaveAlpha;
+        float crestDy = (uv.y - 0.52) / 0.25;
+        float crestLift = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265) * exp(-(crestDy * crestDy)) * 0.035 * aWaveAlpha;
         localPos.y += crestLift - 0.014 * dot(localPos.xz, localPos.xz);
 
         vec4 instPos = instanceMatrix * vec4(localPos, 1.0);
@@ -693,18 +718,21 @@ export function createOpenOceanWaveMaterial() {
       varying float vWaveAlpha;
       varying float vWaveThin;
       varying vec3 vWorldNormal;
+      ${SAFE_MATH_GLSL}
       void main() {
         if (vWaveAlpha <= 0.005) discard;
-        float centerY = 0.50 + (1.0 - pow(vUv.x * 2.0 - 1.0, 2.0)) * 0.12 + sin(vUv.x * 6.283 + uTime * 1.1) * 0.04;
+        float uvxBias = vUv.x * 2.0 - 1.0;
+        float centerY = 0.50 + (1.0 - uvxBias * uvxBias) * 0.12 + sin(vUv.x * 6.283 + uTime * 1.1) * 0.04;
         float halfH = mix(0.05, 0.20, clamp(vWaveThin, 0.0, 1.0));
-        float core = exp(-pow((vUv.y - centerY) / halfH, 2.0));
-        float lenTaper = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265), 1.35);
+        float coreDy = (vUv.y - centerY) / halfH;
+        float core = exp(-(coreDy * coreDy));
+        float lenTaper = eldenSafePow(max(0.0, sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265)), 1.35);
         float shimmer = 0.82 + 0.18 * sin(vUv.x * 10.0 - uTime * 1.8);
         float shape = core * lenTaper * shimmer;
         if (shape <= 0.01) discard;
 
-        vec3 nW = normalize(vWorldNormal);
-        float sunLight = smoothstep(-0.35, 0.75, dot(nW, normalize(uSunDir)));
+        vec3 nW = eldenSafeNormalize(vWorldNormal);
+        float sunLight = smoothstep(-0.35, 0.75, dot(nW, eldenSafeNormalize(uSunDir)));
         vec3 col = mix(vec3(0.10, 0.28, 0.48), vec3(0.44, 0.70, 0.88), core) * (0.38 + 0.62 * sunLight);
         float alpha = clamp(shape * vWaveAlpha * 0.58, 0.0, 0.66);
         gl_FragColor = vec4(col, alpha);
@@ -735,9 +763,10 @@ export function createCraterLakeMaterial() {
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
       varying vec3 vLocalPos;
+      ${SAFE_MATH_GLSL}
       void main() {
         vLakeDepth = aLakeDepth;
-        vec3 dir = normalize(position);
+        vec3 dir = eldenSafeNormalize(position);
         float edgeDamp = smoothstep(0.0, 0.14, aLakeDepth);
         float ripple =
           (sin(dot(dir, vec3(0.6, 0.5, 0.6)) * 55.0 + uTime * 1.4) * 0.008 +
@@ -749,13 +778,13 @@ export function createCraterLakeMaterial() {
         for (int i = 0; i < 12; i++) {
           float strength = uMicrobePos[i].w;
           if (strength <= 0.01) continue;
-          vec3 sDir = normalize(uMicrobePos[i].xyz);
+          vec3 sDir = eldenSafeNormalize(uMicrobePos[i].xyz);
           float cosA = dot(dir, sDir);
           if (cosA < 0.996) continue;
 
           vec3 sFwd = uMicrobeFwd[i].xyz;
-          sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
-          vec3 sRight = normalize(cross(sDir, sFwd));
+          sFwd = eldenSafeNormalize(sFwd - sDir * dot(sFwd, sDir));
+          vec3 sRight = eldenSafeNormalize(cross(sDir, sFwd));
           vec3 rel = (dir - sDir * cosA) * 29.23;
           float along = dot(rel, sFwd);
           float across = dot(rel, sRight);
@@ -764,7 +793,8 @@ export function createCraterLakeMaterial() {
           float halfL = 0.55 * sz;
           float u = clamp(along / max(0.10, halfL), -1.0, 1.0);
           float taper = sqrt(max(0.0, 1.0 - u * u));
-          float torsoBulge = 0.85 + 0.30 * exp(-pow((u - 0.12) * 2.4, 2.0));
+          float bulgeDx = (u - 0.12) * 2.4;
+          float torsoBulge = 0.85 + 0.30 * exp(-(bulgeDx * bulgeDx));
           float hullW = 0.14 * sz * taper * torsoBulge;
           float dLong = max(0.0, abs(along) - halfL);
           float dLat = max(0.0, abs(across) - hullW);
@@ -794,6 +824,7 @@ export function createCraterLakeMaterial() {
       varying vec3 vLocalPos;
 
       ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
 
       float lakeWaveField(vec3 p, float t) {
         float w1 = fbm3D(p * 0.55 + vec3(t * 0.04, -t * 0.03, t * 0.035));
@@ -803,10 +834,10 @@ export function createCraterLakeMaterial() {
 
       void main() {
         if (vLakeDepth <= 0.002) discard;
-        vec3 nWorld = normalize(vNormalWorld);
-        vec3 dir = normalize(vLocalPos);
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 sunDir = normalize(uSunDir);
+        vec3 nWorld = eldenSafeNormalize(vNormalWorld);
+        vec3 dir = eldenSafeNormalize(vLocalPos);
+        vec3 viewDir = eldenSafeNormalize(cameraPosition - vWorldPos);
+        vec3 sunDir = eldenSafeNormalize(uSunDir);
 
         float eps = 0.14;
         float ripples = lakeWaveField(vLocalPos, uTime);
@@ -821,13 +852,13 @@ export function createCraterLakeMaterial() {
         for (int i = 0; i < 12; i++) {
           float strength = uMicrobePos[i].w;
           if (strength <= 0.01) continue;
-          vec3 sDir = normalize(uMicrobePos[i].xyz);
+          vec3 sDir = eldenSafeNormalize(uMicrobePos[i].xyz);
           float cosA = dot(dir, sDir);
           if (cosA < 0.996) continue;
 
           vec3 sFwd = uMicrobeFwd[i].xyz;
-          sFwd = normalize(sFwd - sDir * dot(sFwd, sDir));
-          vec3 sRight = normalize(cross(sDir, sFwd));
+          sFwd = eldenSafeNormalize(sFwd - sDir * dot(sFwd, sDir));
+          vec3 sRight = eldenSafeNormalize(cross(sDir, sFwd));
           vec3 rel = (dir - sDir * cosA) * 29.23;
           float along = dot(rel, sFwd);
           float across = dot(rel, sRight);
@@ -836,7 +867,8 @@ export function createCraterLakeMaterial() {
           float halfL = 0.55 * sz;
           float u = clamp(along / max(0.10, halfL), -1.0, 1.0);
           float taper = sqrt(max(0.0, 1.0 - u * u));
-          float torsoBulge = 0.85 + 0.30 * exp(-pow((u - 0.12) * 2.4, 2.0));
+          float bulgeDx = (u - 0.12) * 2.4;
+          float torsoBulge = 0.85 + 0.30 * exp(-(bulgeDx * bulgeDx));
           float hullW = 0.14 * sz * taper * torsoBulge;
           float dLong = max(0.0, abs(along) - halfL);
           float dLat = max(0.0, abs(across) - hullW);
@@ -852,12 +884,12 @@ export function createCraterLakeMaterial() {
           wakeNormalOffset += sRight * (outDir2.y * bodySlope) + sFwd * (outDir2.x * bodySlope);
         }
 
-        vec3 waveNormal = normalize(nWorld - grad * 0.28 - wakeNormalOffset);
+        vec3 waveNormal = eldenSafeNormalize(nWorld - grad * 0.28 - wakeNormalOffset);
 
-        float fresnel = pow(1.0 - max(0.0, dot(waveNormal, viewDir)), 2.5);
+        float fresnel = eldenSafePow(1.0 - clamp(dot(waveNormal, viewDir), 0.0, 1.0), 2.5);
         float sunLight = smoothstep(-0.35, 0.75, dot(waveNormal, sunDir));
-        vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(0.0, dot(waveNormal, halfVec)), 36.0) * 0.26 * sunLight;
+        vec3 halfVec = eldenSafeNormalize(sunDir + viewDir);
+        float spec = eldenSafePow(max(0.0, dot(waveNormal, halfVec)), 36.0) * 0.26 * sunLight;
 
         float shallow = 1.0 - smoothstep(0.05, 0.60, vLakeDepth);
         vec3 deepGreen = vec3(0.03, 0.16, 0.07);
@@ -908,11 +940,12 @@ export function createAtmosphereMaterial() {
       uniform vec3 uSunDir;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
+      ${SAFE_MATH_GLSL}
       void main() {
-        vec3 nWorld = normalize(vNormalWorld);
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(1.0 - clamp(dot(nWorld, viewDir), 0.0, 1.0), 2.8);
-        float sunMix = smoothstep(-0.35, 0.65, dot(nWorld, normalize(uSunDir)));
+        vec3 nWorld = eldenSafeNormalize(vNormalWorld);
+        vec3 viewDir = eldenSafeNormalize(cameraPosition - vWorldPos);
+        float fresnel = eldenSafePow(1.0 - clamp(dot(nWorld, viewDir), 0.0, 1.0), 2.8);
+        float sunMix = smoothstep(-0.35, 0.65, dot(nWorld, eldenSafeNormalize(uSunDir)));
         vec3 dayAir = vec3(0.20, 0.45, 0.78);
         vec3 nightAir = vec3(0.05, 0.12, 0.26);
         vec3 col = mix(nightAir, dayAir, sunMix);
@@ -973,6 +1006,7 @@ export function createSporeCloudMaterial(cloudMap = null) {
       varying vec3 vNormalDir;
 
       ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
 
       void main() {
         float distToCam = length(cameraPosition - vWorldPos);
@@ -993,7 +1027,7 @@ export function createSporeCloudMaterial(cloudMap = null) {
 
         if (puffAlpha < 0.02) discard;
 
-        float planetLight = smoothstep(-0.35, 0.65, dot(normalize(vNormalDir), normalize(uSunDir)));
+        float planetLight = smoothstep(-0.35, 0.65, dot(eldenSafeNormalize(vNormalDir), eldenSafeNormalize(uSunDir)));
         vec3 shadowCol = vec3(0.55, 0.68, 0.86);
         vec3 litWhite = vec3(0.99, 0.99, 0.98);
         vec3 col = mix(shadowCol, litWhite, planetLight) * puffShade;
@@ -1032,6 +1066,7 @@ export function createGalacticNebulaMaterial(galaxyMap = null) {
       varying vec3 vDir;
 
       ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
 
       void main() {
         if (uHasMap > 0.5) {
@@ -1040,11 +1075,11 @@ export function createGalacticNebulaMaterial(galaxyMap = null) {
           gl_FragColor = vec4(texCol * shimmer, 1.0);
           return;
         }
-        vec3 dir = normalize(vDir);
+        vec3 dir = eldenSafeNormalize(vDir);
         vec3 galNormal = normalize(vec3(-0.52, 0.78, 0.34));
         float planeDist = abs(dot(dir, galNormal));
-        float band = exp(-pow(planeDist / 0.16, 1.75));
-        float wideGlow = exp(-pow(planeDist / 0.34, 1.5)) * 0.32;
+        float band = exp(-eldenSafePow(planeDist / 0.16, 1.75));
+        float wideGlow = exp(-eldenSafePow(planeDist / 0.34, 1.5)) * 0.32;
 
         float clouds = fbm3D(dir * 4.2 + vec3(0.0, uTime * 0.002, 1.3));
         float dustRift = smoothstep(0.32, 0.70, fbm3D(dir * 9.5 + vec3(2.1, -1.4, 0.8)));
@@ -1079,12 +1114,13 @@ export function createGalacticStarMaterial() {
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;
+      ${SAFE_MATH_GLSL}
       void main() {
         float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
         if (d > 1.0) discard;
         float core = smoothstep(1.0, 0.0, d);
-        float halo = pow(core, 2.2);
-        vec3 col = mix(vColor, vec3(1.0, 0.97, 0.90), pow(core, 5.0) * 0.65);
+        float halo = eldenSafePow(core, 2.2);
+        vec3 col = mix(vColor, vec3(1.0, 0.97, 0.90), eldenSafePow(core, 5.0) * 0.65);
         gl_FragColor = vec4(col, halo * 0.92);
       }
     `,
@@ -1182,14 +1218,15 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
         varying vec3 vEldenLocalPos;
         varying vec3 vEldenWorldPos;
         ${NOISE_GLSL}
+        ${SAFE_MATH_GLSL}
         `
       )
       .replace(
         "#include <opaque_fragment>",
         /* glsl */ `
-        float eldenNdotV = abs(dot(normalize(normal), normalize(vViewPosition)));
-        float eldenFresnel = pow(1.0 - clamp(eldenNdotV, 0.0, 1.0), 2.15);
-        float eldenMicroEdge = pow(1.0 - clamp(eldenNdotV, 0.0, 1.0), 4.8);
+        float eldenNdotV = abs(dot(eldenSafeNormalize(normal), eldenSafeNormalize(vViewPosition)));
+        float eldenFresnel = eldenSafePow(1.0 - clamp(eldenNdotV, 0.0, 1.0), 2.15);
+        float eldenMicroEdge = eldenSafePow(1.0 - clamp(eldenNdotV, 0.0, 1.0), 4.8);
 
         // Preserve photorealistic scales, folds, teeth, and eyes as crystal micro-relief without opaque mud
         float eldenSkinLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
@@ -1240,4 +1277,33 @@ export function updateEldenMaterialUniforms(material, time, focusFade = undefine
   if (focusFade !== undefined && uniforms.uFocusFade) {
     uniforms.uFocusFade.value = focusFade;
   }
+}
+
+export function createHdrSanitizeShader() {
+  return {
+    uniforms: {
+      tDiffuse: { value: null },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        vec3 safeRgb = vec3(
+          (c.r >= -1e10 && c.r <= 1e10) ? clamp(c.r, 0.0, 8.0) : 0.0,
+          (c.g >= -1e10 && c.g <= 1e10) ? clamp(c.g, 0.0, 8.0) : 0.0,
+          (c.b >= -1e10 && c.b <= 1e10) ? clamp(c.b, 0.0, 8.0) : 0.0
+        );
+        float safeA = (c.a >= 0.0 && c.a <= 1.0) ? c.a : 1.0;
+        gl_FragColor = vec4(safeRgb, safeA);
+      }
+    `,
+  };
 }
