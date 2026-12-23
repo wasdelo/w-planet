@@ -29,10 +29,14 @@ done
 rm -rf "$APP_BUNDLE" "$ICONSET_DIR" "$MAKE_ICON_BIN"
 mkdir -p "$MACOS_DIR" "$RES_DIR" "$APP_RES_DIR" "$ICONSET_DIR"
 
-echo "1/5 Generazione icona procedurale AppIcon.icns..."
+echo "1/5 Generazione icona AppIcon.icns..."
 clang -O2 -fobjc-arc -target arm64-apple-macosx14.0 -framework Cocoa \
   "$SCRIPT_DIR/make_icon.m" -o "$MAKE_ICON_BIN"
-"$MAKE_ICON_BIN" "$ICONSET_DIR"
+if [[ -f "$SCRIPT_DIR/AppIcon_1024.png" ]]; then
+  "$MAKE_ICON_BIN" "$ICONSET_DIR" "$SCRIPT_DIR/AppIcon_1024.png"
+else
+  "$MAKE_ICON_BIN" "$ICONSET_DIR"
+fi
 
 PYTHON_BIN="$HOME/.local/bin/python3"
 [[ -x "$PYTHON_BIN" ]] || PYTHON_BIN="$(command -v python3)"

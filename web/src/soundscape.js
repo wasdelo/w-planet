@@ -101,7 +101,7 @@ export class SpatialSoundscape {
     if (this._bgmAudio || typeof Audio === "undefined" || !this.bgmSrc) return this._bgmAudio;
     const audio = new Audio(this.bgmSrc);
     audio.loop = true;
-    audio.preload = "auto";
+    audio.preload = "metadata";
     audio.volume = 0;
     this._bgmAudio = audio;
     return audio;

@@ -1039,10 +1039,10 @@ export function initHudController({
       if (btnSound && ev?.target && btnSound.contains(ev.target)) {
         return;
       }
-      if (!soundscape.muted && !soundscape.initialized) {
+      if (!soundscape.muted && (!soundscape.initialized || soundscape.ctx?.state === "suspended")) {
         soundscape.ensureStarted();
       }
-      if (soundscape.initialized) {
+      if (soundscape.ctx?.state === "running") {
         window.removeEventListener("pointerdown", unlockSoundOnce);
         window.removeEventListener("keydown", unlockSoundOnce);
       }

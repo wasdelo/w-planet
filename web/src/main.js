@@ -231,4 +231,5 @@ controls.minDistance = Math.max(2.2, PLANET_RADIUS * 0.08);
 fetchPlanet();
 glbRegistry.refreshAvailableModels();
 connectEvents();
+soundscape.ensureStarted();
 animate();

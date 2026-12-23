@@ -1,6 +1,6 @@
 #import <Cocoa/Cocoa.h>
 
-static NSData * _Nullable RenderIconPNG(NSInteger pixelSize) {
+static NSData * _Nullable RenderIconPNG(NSInteger pixelSize, NSImage * _Nullable sourceArt) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
         initWithBitmapDataPlanes:NULL
                       pixelsWide:pixelSize
@@ -21,6 +21,7 @@ static NSData * _Nullable RenderIconPNG(NSInteger pixelSize) {
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext:ctx];
     ctx.shouldAntialias = YES;
+    ctx.imageInterpolation = NSImageInterpolationHigh;
 
     CGFloat s = (CGFloat)pixelSize;
     CGFloat sc = s / 1024.0;
@@ -31,6 +32,13 @@ static NSData * _Nullable RenderIconPNG(NSInteger pixelSize) {
 
     [NSGraphicsContext saveGraphicsState];
     [squircle addClip];
+
+    if (sourceArt) {
+        [sourceArt drawInRect:rect
+                     fromRect:NSZeroRect
+                    operation:NSCompositingOperationSourceOver
+                     fraction:1.0];
+    } else {
 
     // Deep primordial space background gradient
     NSGradient *bgGrad = [[NSGradient alloc]
@@ -101,6 +109,7 @@ static NSData * _Nullable RenderIconPNG(NSInteger pixelSize) {
         }
         [dot fill];
     }
+    }
 
     [NSGraphicsContext restoreGraphicsState];
 
@@ -115,10 +124,17 @@ static NSData * _Nullable RenderIconPNG(NSInteger pixelSize) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc < 2) {
-            fprintf(stderr, "Usage: make_icon <output_iconset_dir>\n");
+            fprintf(stderr, "Usage: make_icon <output_iconset_dir> [source_png]\n");
             return 2;
         }
         NSString *outDir = [NSString stringWithUTF8String:argv[1]];
+        NSImage *sourceArt = nil;
+        if (argc >= 3) {
+            NSString *srcPath = [NSString stringWithUTF8String:argv[2]];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:srcPath]) {
+                sourceArt = [[NSImage alloc] initWithContentsOfFile:srcPath];
+            }
+        }
         NSFileManager *fm = [NSFileManager defaultManager];
         [fm createDirectoryAtPath:outDir withIntermediateDirectories:YES attributes:nil error:nil];
 
@@ -135,7 +151,7 @@ int main(int argc, const char *argv[]) {
             @"icon_512x512@2x.png": @1024,
         };
         for (NSString *fname in sizes) {
-            NSData *png = RenderIconPNG(sizes[fname].integerValue);
+            NSData *png = RenderIconPNG(sizes[fname].integerValue, sourceArt);
             if (!png) return 1;
             [png writeToFile:[outDir stringByAppendingPathComponent:fname] atomically:YES];
         }
