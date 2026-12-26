@@ -117,6 +117,11 @@ body {
   z-index: 10;
 }
 
+.hud-brand-wrap {
+  position: relative;
+  pointer-events: auto;
+}
+
 .hud-brand,
 .hud-actions {
   pointer-events: auto;
@@ -136,6 +141,72 @@ body {
   background: var(--glass);
   border: 1px solid rgba(148, 163, 184, 0.16);
   backdrop-filter: blur(16px);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.hud-brand:hover,
+.hud-brand.is-open {
+  border-color: rgba(245, 200, 92, 0.65);
+  background: rgba(20, 29, 52, 0.86);
+}
+
+.brand-chevron {
+  margin-left: 2px;
+  color: var(--muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.hud-brand.is-open .brand-chevron {
+  transform: rotate(180deg);
+  color: #fde68a;
+}
+
+.brand-menu.glass-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 220px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 20;
+}
+
+.brand-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.brand-menu-item:hover,
+.brand-menu-item.active {
+  border-color: rgba(245, 200, 92, 0.65);
+  background: rgba(30, 41, 68, 0.85);
+}
+
+.brand-menu-toggle {
+  color: var(--muted);
+}
+
+.brand-menu-toggle input {
+  accent-color: var(--gold);
 }
 
 .brand-dot {
@@ -952,6 +1023,11 @@ body {
 .hud-pill-contemplative.active {
   border-color: rgba(245, 200, 92, 0.72);
   color: #fde68a;
+}
+
+.hud-pill-broth:hover {
+  border-color: rgba(45, 212, 191, 0.65);
+  color: #99f6e4;
 }
 
 #hud-top,

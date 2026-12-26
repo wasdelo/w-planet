@@ -34,11 +34,23 @@
   <div id="hud-star-labels" aria-hidden="true"></div>
 
   <header id="hud-top">
-    <div class="hud-brand">
-      <span class="brand-dot"></span>
-      <div>
-        <h1>w planet</h1>
-        <p id="hud-stats">Caricamento ecosistema…</p>
+    <div class="hud-brand-wrap">
+      <button id="btn-brand-menu" class="hud-brand" type="button" aria-expanded="false" aria-haspopup="menu" title="Menu w planet">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>w planet</h1>
+          <p id="hud-stats">Caricamento ecosistema…</p>
+        </div>
+        <svg class="brand-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+      <div id="hud-brand-menu" class="brand-menu glass-panel hidden" role="menu" aria-label="Menu w planet">
+        <button id="btn-bertin" class="brand-menu-item" type="button" role="menuitem">7 Variabili di Bertin</button>
+        <label class="brand-menu-item brand-menu-toggle" title="Includi note Mail e Sistema">
+          <input id="toggle-noise" type="checkbox" />
+          <span>Sistema / Mail</span>
+        </label>
       </div>
     </div>
     <div class="hud-actions">
@@ -50,13 +62,8 @@
         <span>Cerca</span>
         <kbd class="hud-kbd">⌘K</kbd>
       </button>
-      <button id="btn-bertin" class="hud-pill" type="button">7 Variabili di Bertin</button>
-      <label class="hud-toggle" title="Includi note Mail e Sistema">
-        <input id="toggle-noise" type="checkbox" />
-        <span>Sistema / Mail</span>
-      </label>
       <button id="btn-daynight" class="hud-pill hud-pill-daynight is-cycle" type="button" title="Ciclo giorno/notte (clicca per cambiare modalità)">⟳ Ciclo</button>
-      <button id="btn-sound" class="hud-pill hud-pill-sound" type="button" title="Paesaggio sonoro spaziale (M)" aria-pressed="true">
+      <button id="btn-sound" class="hud-pill hud-pill-sound" type="button" title="Paesaggio sonoro spaziale — silenzia (M)" aria-pressed="true">
         <svg class="sound-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
           <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
@@ -67,7 +74,7 @@
           <line x1="23" y1="9" x2="17" y2="15"></line>
           <line x1="17" y1="9" x2="23" y2="15"></line>
         </svg>
-        <span id="btn-sound-label">Suoni</span>
+        <kbd class="hud-kbd">M</kbd>
       </button>
       <button id="btn-contemplative" class="hud-pill hud-pill-contemplative" type="button" title="Modalità contemplativa / Photo Mode (H)" aria-pressed="false">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -76,6 +83,7 @@
         </svg>
         <kbd class="hud-kbd">H</kbd>
       </button>
+      <button id="btn-broth" class="hud-pill hud-pill-broth" type="button" title="Vai al Brodo Primordiale">Brodo</button>
       <button id="btn-tour" class="hud-pill" type="button">Tour</button>
       <button id="btn-reset" class="hud-pill hud-pill-ghost" type="button">Orbita</button>
     </div>

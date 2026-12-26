@@ -855,12 +855,14 @@ export function initHudController({
   const drawerEl = document.getElementById("hud-bertin-drawer");
   const legendListEl = document.getElementById("bertin-legend-list");
   const labelsEl = document.getElementById("hud-star-labels");
+  const btnBrandMenu = document.getElementById("btn-brand-menu");
+  const brandMenuEl = document.getElementById("hud-brand-menu");
   const btnBertin = document.getElementById("btn-bertin");
   const btnCloseBertin = document.getElementById("btn-close-bertin");
+  const btnBroth = document.getElementById("btn-broth");
   const btnTour = document.getElementById("btn-tour");
   const btnDayNight = document.getElementById("btn-daynight");
   const btnSound = document.getElementById("btn-sound");
-  const btnSoundLabel = document.getElementById("btn-sound-label");
   const btnContemplative = document.getElementById("btn-contemplative");
   const contemplativeExitBtn = document.getElementById("hud-contemplative-exit");
   const tourBarEl = document.getElementById("hud-tour-bar");
@@ -967,13 +969,57 @@ export function initHudController({
   }
   renderBertinLegend();
 
+  function closeBrandMenu() {
+    if (!brandMenuEl || brandMenuEl.classList.contains("hidden")) return;
+    brandMenuEl.classList.add("hidden");
+    btnBrandMenu?.classList.remove("is-open");
+    btnBrandMenu?.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleBrandMenu() {
+    if (!brandMenuEl) return;
+    const willOpen = brandMenuEl.classList.contains("hidden");
+    brandMenuEl.classList.toggle("hidden", !willOpen);
+    btnBrandMenu?.classList.toggle("is-open", willOpen);
+    btnBrandMenu?.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  }
+
+  btnBrandMenu?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleBrandMenu();
+  });
+
+  window.addEventListener("pointerdown", (ev) => {
+    if (!brandMenuEl || brandMenuEl.classList.contains("hidden")) return;
+    const target = ev.target;
+    if (brandMenuEl.contains(target) || btnBrandMenu?.contains(target)) return;
+    closeBrandMenu();
+  });
+
   btnBertin?.addEventListener("click", () => {
+    closeBrandMenu();
     drawerEl.classList.toggle("hidden");
     btnBertin.classList.toggle("active", !drawerEl.classList.contains("hidden"));
   });
   btnCloseBertin?.addEventListener("click", () => {
     drawerEl.classList.add("hidden");
     btnBertin?.classList.remove("active");
+  });
+  btnBroth?.addEventListener("click", () => {
+    if (!planet?.craterWorldCenter) return;
+    closeBrandMenu();
+    if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
+    if (birthCtrl?.simSession?.active) birthCtrl.stopSimulation({ resetCamera: false });
+    tooltipEl?.classList.add("hidden");
+    isCardMinimized = false;
+    showStarCallouts = false;
+    showCrossDinosaurLinks = false;
+    hoveredStarId = null;
+    hoverFromCanvas = false;
+    focusedMicrobeId = null;
+    cameraCtrl.selectCrater();
+    cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter);
+    renderCard();
   });
   btnTour?.addEventListener("click", () => {
     if (!tourCtrl) return;
@@ -1057,9 +1103,9 @@ export function initHudController({
     const isMuted = Boolean(state.muted);
     btnSound.classList.toggle("is-muted", isMuted);
     btnSound.setAttribute("aria-pressed", isMuted ? "false" : "true");
-    if (btnSoundLabel) {
-      btnSoundLabel.textContent = isMuted ? "Muto" : "Suoni";
-    }
+    btnSound.title = isMuted
+      ? "Audio disattivato — attiva (M)"
+      : "Paesaggio sonoro spaziale — silenzia (M)";
   }
   if (soundscape) {
     updateSoundUi(soundscape.getStatus());
@@ -2043,6 +2089,11 @@ export function initHudController({
       return;
     }
     if (ev.key === "Escape") {
+      if (brandMenuEl && !brandMenuEl.classList.contains("hidden")) {
+        ev.preventDefault();
+        closeBrandMenu();
+        return;
+      }
       if (isSearchOpen) {
         ev.preventDefault();
         closeSearch();
