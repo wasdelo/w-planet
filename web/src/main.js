@@ -6,6 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { BirthController } from "./birth_controller.js";
+import { BootLoaderController } from "./boot_loader.js";
 import { ContemplativeCameraController, PlanetTourController, initHudController } from "./camera_hud.js";
 import { DayNightController } from "./day_night.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
@@ -20,6 +21,14 @@ import { createHdrSanitizeShader } from "./shaders/elden_materials.js";
 import { SpatialSoundscape } from "./soundscape.js";
 
 const canvas = document.getElementById("planet-canvas");
+const bootLoader = new BootLoaderController({
+  overlayEl: document.getElementById("boot-loader"),
+  barEl: document.getElementById("boot-bar"),
+  percentEl: document.getElementById("boot-percent"),
+  statusEl: document.getElementById("boot-status"),
+});
+bootLoader.attachLoadingManager(THREE.DefaultLoadingManager);
+
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -72,6 +81,7 @@ scene.add(planet.group);
 const glbRegistry = new GlbModelRegistry();
 const simulator = new EcosystemSimulator(planet, glbRegistry);
 scene.add(simulator.group);
+bootLoader.markSceneReady();
 
 const cameraCtrl = new ContemplativeCameraController();
 const dayNightCtrl = new DayNightController({ mode: "cycle", cycleDuration: 90 });
@@ -224,13 +234,18 @@ function animate() {
   });
   hud.updateStarLabels();
   composer.render();
+  bootLoader.tick(dt);
 }
 
 // Keep reference to PLANET_RADIUS for camera bounds safety
 controls.minDistance = Math.max(2.2, PLANET_RADIUS * 0.08);
 
-fetchPlanet();
-glbRegistry.refreshAvailableModels();
+Promise.all([
+  fetchPlanet(),
+  glbRegistry.refreshAvailableModels(),
+]).finally(() => {
+  bootLoader.markDataReady();
+});
 connectEvents();
 soundscape.ensureStarted();
 animate();

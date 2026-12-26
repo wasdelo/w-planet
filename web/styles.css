@@ -1009,3 +1009,85 @@ body.is-contemplative #hud-star-labels {
 .hidden {
   display: none !important;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Boot Loading Overlay                                                       */
+/* -------------------------------------------------------------------------- */
+#boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at 50% 42%, #0b152a 0%, #03050b 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+}
+
+#boot-loader.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.boot-logo {
+  width: 76px;
+  height: 76px;
+  border-radius: 22%;
+  object-fit: cover;
+  box-shadow: 0 12px 34px rgba(56, 189, 248, 0.24), 0 0 0 1px rgba(245, 200, 92, 0.26);
+}
+
+.boot-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.boot-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.boot-bar-track {
+  width: 180px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.boot-bar-fill {
+  height: 100%;
+  width: 18%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold), var(--cyan));
+  transition: width 0.14s ease-out;
+}
+
+.boot-percent {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+}
+
+.boot-status {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}

@@ -160,24 +160,45 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 }
 
 - (void)showSplashHTML {
-    NSString *html =
+    NSString *logoTag = @"<div class=\"orb\"></div>";
+    NSString *logoPath = [[self bundledAppRoot] stringByAppendingPathComponent:@"web/assets/logo.png"];
+    NSData *logoData = [NSData dataWithContentsOfFile:logoPath];
+    if (logoData.length > 0) {
+        NSString *b64 = [logoData base64EncodedStringWithOptions:0];
+        logoTag = [NSString stringWithFormat:
+            @"<img class=\"logo\" src=\"data:image/png;base64,%@\" width=\"76\" height=\"76\" alt=\"w planet\" />",
+            b64];
+    }
+
+    NSString *html = [NSString stringWithFormat:
         @"<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\">"
         "<style>"
-        "html,body{margin:0;padding:0;height:100%;width:100%;background:#03050b;color:#eef2ff;"
+        "html,body{margin:0;padding:0;height:100%%;width:100%%;"
+        "background:radial-gradient(circle at 50%% 42%%,#0b152a 0%%,#03050b 72%%);color:#eef2ff;"
         "font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;"
         "display:flex;align-items:center;justify-content:center;}"
-        ".wrap{text-align:center;}"
-        ".orb{width:38px;height:38px;margin:0 auto 18px;border-radius:50%;"
-        "border:2px solid rgba(245,200,92,.25);border-top-color:#f5c85c;"
-        "animation:spin 1s linear infinite;}"
-        "h1{font-size:17px;font-weight:600;margin:0 0 6px;}"
-        "p{font-size:12px;color:#94a3b8;margin:0;}"
-        "@keyframes spin{to{transform:rotate(360deg);}}"
+        ".wrap{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:20px 24px;}"
+        ".logo{width:76px;height:76px;border-radius:22%%;object-fit:cover;"
+        "box-shadow:0 12px 34px rgba(56,189,248,.24),0 0 0 1px rgba(245,200,92,.26);}"
+        ".orb{width:76px;height:76px;border-radius:22%%;"
+        "background:radial-gradient(circle at 35%% 35%%,#38bdf8,#0b152a);}"
+        "h1{font-size:17px;font-weight:600;letter-spacing:.02em;margin:0;}"
+        ".row{display:flex;align-items:center;gap:10px;margin-top:2px;}"
+        ".track{width:180px;height:4px;border-radius:999px;background:rgba(148,163,184,.2);overflow:hidden;}"
+        ".fill{height:100%%;width:8%%;border-radius:999px;background:linear-gradient(90deg,#f5c85c,#38bdf8);transition:width .18s ease-out;}"
+        ".pct{min-width:34px;text-align:right;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:#f5c85c;}"
+        "p{font-size:11px;color:#94a3b8;margin:0;letter-spacing:.01em;}"
         "</style></head><body><div class=\"wrap\">"
-        "<div class=\"orb\"></div>"
+        "%@"
         "<h1>w planet</h1>"
-        "<p>Risveglio dell'ecosistema concettuale…</p>"
-        "</div></body></html>";
+        "<div class=\"row\"><div class=\"track\"><div id=\"b\" class=\"fill\"></div></div>"
+        "<span id=\"p\" class=\"pct\">8%%</span></div>"
+        "<p>Avvio del motore 3D…</p>"
+        "</div><script>"
+        "var v=8,b=document.getElementById('b'),p=document.getElementById('p');"
+        "setInterval(function(){if(v<18){v+=1;b.style.width=v+'%%';p.textContent=v+'%%';}},160);"
+        "</script></body></html>",
+        logoTag];
     [self.webView loadHTMLString:html baseURL:nil];
 }
 

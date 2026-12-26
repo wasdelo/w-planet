@@ -15,6 +15,20 @@
   </script>
 </head>
 <body>
+  <div id="boot-loader" role="status" aria-live="polite" aria-label="Caricamento w planet">
+    <div class="boot-card">
+      <img src="/assets/logo.png" alt="w planet" class="boot-logo" width="76" height="76" />
+      <div class="boot-title">w planet</div>
+      <div class="boot-progress-row">
+        <div class="boot-bar-track">
+          <div id="boot-bar" class="boot-bar-fill" style="width: 18%"></div>
+        </div>
+        <span id="boot-percent" class="boot-percent">18%</span>
+      </div>
+      <div id="boot-status" class="boot-status">Preparazione pianeta…</div>
+    </div>
+  </div>
+
   <canvas id="planet-canvas"></canvas>
 
   <div id="hud-star-labels" aria-hidden="true"></div>
