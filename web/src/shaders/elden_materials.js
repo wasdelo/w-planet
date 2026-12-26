@@ -929,8 +929,8 @@ export function createCraterLakeMaterial() {
         float biolumMask = bioActivity * (0.16 + 0.34 * bioVeins + 0.26 * shallow * smoothstep(0.35, 0.75, ripples) + wakeAmt * 2.6);
         col += bioColor * biolumMask * biolumPulse * 0.48;
 
-        float depthAlpha = mix(0.84, 0.50, shallow);
-        float alpha = clamp((depthAlpha + fresnel * 0.08 + wakeAmt * 0.03) * edgeFade, 0.0, 0.96);
+        float depthAlpha = mix(0.95, 0.72, shallow);
+        float alpha = clamp((depthAlpha + fresnel * 0.05 + wakeAmt * 0.03) * edgeFade, 0.0, 0.985);
         gl_FragColor = vec4(col, alpha);
       }
     `,
