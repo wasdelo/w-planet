@@ -87,6 +87,9 @@ const _bFootSample = new THREE.Vector3();
 const _bObsAway = new THREE.Vector3();
 const _bObsPush = new THREE.Vector3();
 const _bTargetQuat = new THREE.Quaternion();
+const _bWorldUp = new THREE.Vector3(0, 1, 0);
+const _bCamFocus = new THREE.Vector3();
+const _bCamTanUp = new THREE.Vector3();
 
 function smoothstep01(t) {
   const c = Math.max(0, Math.min(1, t));
@@ -212,7 +215,27 @@ export class BirthController {
     this._lastSimSpecies = null;
     this._eggGlbTemplate = null;
     this._eggLoadStarted = false;
+    this._sharedEggGeo = null;
+    this._sharedStarGeo = null;
+    this._sharedRippleGeo = null;
+    this._warmedUp = false;
     this._loadOptionalEggGlb();
+  }
+
+  warmUp(renderer, camera, scene) {
+    if (this._warmedUp || !renderer?.compile || !camera || !scene) return;
+    this._warmedUp = true;
+    const eggRig = this._createEggRig();
+    const veilRig = this._createWaterVeilRig();
+    eggRig.root.visible = false;
+    veilRig.mesh.visible = false;
+    try {
+      renderer.compile(scene, camera);
+    } catch {
+      // Ignore compile errors in headless/mock environments
+    }
+    eggRig.dispose();
+    veilRig.dispose();
   }
 
   _loadOptionalEggGlb() {
@@ -277,13 +300,15 @@ export class BirthController {
       });
       shellPivot.add(clone);
     } else {
-      const geo = createProceduralEggGeometry();
+      if (!this._sharedEggGeo) {
+        this._sharedEggGeo = createProceduralEggGeometry();
+      }
+      const geo = this._sharedEggGeo;
       const mat = createMulticolorEggMaterial();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = 3;
       shellPivot.add(mesh);
       shellMats.push(mat);
-      geometriesToDispose.push(geo);
       materialsToDispose.push(mat);
     }
 
@@ -299,8 +324,10 @@ export class BirthController {
       return m;
     });
 
-    const starGeo = new THREE.SphereGeometry(0.068, 12, 12);
-    geometriesToDispose.push(starGeo);
+    if (!this._sharedStarGeo) {
+      this._sharedStarGeo = new THREE.SphereGeometry(0.068, 12, 12);
+    }
+    const starGeo = this._sharedStarGeo;
 
     const starPositions = [];
     const starMeshes = [];
@@ -382,8 +409,11 @@ export class BirthController {
     materialsToDispose.push(burstMat);
 
     // Water ripple ring on the crater surface
-    const rippleGeo = new THREE.RingGeometry(0.55, 0.85, 32);
-    rippleGeo.rotateX(-Math.PI / 2);
+    if (!this._sharedRippleGeo) {
+      this._sharedRippleGeo = new THREE.RingGeometry(0.55, 0.85, 32);
+      this._sharedRippleGeo.rotateX(-Math.PI / 2);
+    }
+    const rippleGeo = this._sharedRippleGeo;
     const rippleMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color("#a7f3d0"),
       transparent: true,
@@ -394,7 +424,6 @@ export class BirthController {
     });
     const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat);
     root.add(rippleMesh);
-    geometriesToDispose.push(rippleGeo);
     materialsToDispose.push(rippleMat);
 
     this.group.add(root);
@@ -784,7 +813,7 @@ export class BirthController {
         const eggR = THREE.MathUtils.lerp(b.waterR - 1.15, b.waterR + 1.45, u);
         _bPos.copy(CRATER_CENTER).multiplyScalar(eggR);
         rig.root.position.copy(_bPos);
-        rig.root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), CRATER_CENTER);
+        rig.root.quaternion.setFromUnitVectors(_bWorldUp, CRATER_CENTER);
         rig.shellPivot.rotation.y = t * 0.9;
         rig.shellPivot.rotation.z = Math.sin(t * 2.4) * 0.08;
         rig.shellPivot.position.set(0, 0, 0);
@@ -802,14 +831,15 @@ export class BirthController {
         rig.rippleMesh.position.set(0, b.waterR - eggR, 0);
         rig.rippleMesh.scale.setScalar(0.6 + rep * 2.2);
         rig.rippleMat.opacity = (1.0 - rep) * 0.52 * smoothstep01(t / 1.2);
-        cameraFocusPos = _bPos.clone();
+        _bCamFocus.copy(_bPos);
+        cameraFocusPos = _bCamFocus;
       } else if (t < HATCH_END) {
         b.phase = "HATCH";
         const hatchU = (t - EMERGE_END) / (HATCH_END - EMERGE_END);
         const eggR = b.waterR + 1.45 + Math.sin(hatchU * Math.PI) * 0.18;
         _bPos.copy(CRATER_CENTER).multiplyScalar(eggR);
         rig.root.position.copy(_bPos);
-        rig.root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), CRATER_CENTER);
+        rig.root.quaternion.setFromUnitVectors(_bWorldUp, CRATER_CENTER);
 
         const shakeAmp = 0.04 + hatchU * 0.12;
         rig.shellPivot.position.set(
@@ -849,7 +879,8 @@ export class BirthController {
           this._orientActorOnSphere(actor, st, CRATER_CENTER, Math.max(b.waterR + 0.65, hatchFloor + 0.15), _bFwd, { dt: safeDt });
           actor.updateAnimation(safeDt, elapsed, 1.0, null);
         }
-        cameraFocusPos = _bPos.clone();
+        _bCamFocus.copy(_bPos);
+        cameraFocusPos = _bCamFocus;
       } else if (t < LEAP_END) {
         b.phase = "LEAP";
         b.subPhase = actor.data.realm === "ocean" ? "GLIDE_VEIL" : "LEAP";
@@ -860,9 +891,10 @@ export class BirthController {
         actor.group.visible = true;
         actor.group.scale.setScalar(1.0);
 
-        const u = smoothstep01((t - HATCH_END) / (LEAP_END - HATCH_END));
-        rotateDirTowards(CRATER_CENTER, b.rimExitDir, u, _bUp);
-        const arc = Math.sin(u * Math.PI) * (actor.data.realm === "ocean" ? 0.95 : 2.7);
+        const rawU = Math.max(0, Math.min(1, (t - HATCH_END) / (LEAP_END - HATCH_END)));
+        const uDir = 1 - Math.pow(1 - rawU, 3);
+        rotateDirTowards(CRATER_CENTER, b.rimExitDir, uDir, _bUp);
+        const arc = Math.sin(rawU * Math.PI) * (actor.data.realm === "ocean" ? 0.95 : 2.7);
         tangentTowards(_bUp, b.targetUnitDir, _bFwd);
         const rimFloor = this._computeTerrainFloorRadius(b.rimExitDir, _bFwd, actor.scaleFactor || 1.0);
         const endGroundR = actor.data.realm === "ocean"
@@ -873,8 +905,8 @@ export class BirthController {
         const curGroundR = actor.data.realm === "land"
           ? this._computeLandGroundRadius(actor, _bUp, _bFwd)
           : this._computeTerrainFloorRadius(_bUp, _bFwd, actor.scaleFactor || 1.0);
-        const leapR = Math.max(curGroundR, THREE.MathUtils.lerp(b.waterR + 0.65, endGroundR, u) + arc);
-        const leapSlope = actor.data.realm === "sky" ? 0 : u;
+        const leapR = Math.max(curGroundR, THREE.MathUtils.lerp(b.waterR + 0.65, endGroundR, uDir) + arc);
+        const leapSlope = actor.data.realm === "sky" ? 0 : uDir;
         this._orientActorOnSphere(actor, st, _bUp, leapR, _bFwd, { alignSlope: leapSlope, dt: safeDt });
         actor.updateAnimation(safeDt, elapsed, 1.0, null);
         if (b.veilRig) {
@@ -882,7 +914,8 @@ export class BirthController {
           b.veilOpacity = Math.min(0.9, b.veilOpacity + safeDt * 2.2);
           b.veilRig.updateRibbon(0.95 * (actor.scaleFactor || 1), elapsed, b.veilOpacity);
         }
-        cameraFocusPos = actor.group.position.clone();
+        _bCamFocus.copy(actor.group.position);
+        cameraFocusPos = _bCamFocus;
       } else if (t < TRAVEL_END) {
         b.phase = "TRAVEL";
         actor.group.visible = true;
@@ -947,7 +980,8 @@ export class BirthController {
 
         this._orientActorOnSphere(actor, st, _bUp, curR, _bFwd, { pitchRad, alignSlope, dt: safeDt });
         actor.updateAnimation(safeDt, elapsed, 1.0, null);
-        cameraFocusPos = actor.group.position.clone();
+        _bCamFocus.copy(actor.group.position);
+        cameraFocusPos = _bCamFocus;
       } else {
         b.phase = "SETTLED";
         b.subPhase = "SETTLED";
@@ -983,7 +1017,7 @@ export class BirthController {
           if (this.cameraCtrl) {
             this.cameraCtrl.selectCreature(SIM_BIRTH_CREATURE_ID);
             if (camera && controls) {
-              this.cameraCtrl.focusOnActor(camera, controls, actor);
+              this.cameraCtrl.focusOnActor(camera, controls, actor, null, null, { animate: true, duration: 0.75 });
             }
           }
           this._notifyState();
@@ -1011,11 +1045,16 @@ export class BirthController {
       const targetR = cameraFocusPos.length();
       _bCamDir.copy(cameraFocusPos).normalize();
       _bCamTarget.copy(cameraFocusPos);
-      controls.target.lerp(_bCamTarget, Math.min(1, safeDt * 6.0));
-      _bCamPos.copy(_bCamDir).multiplyScalar(targetR + 10.5);
-      _bCamPos.y += 2.6;
-      camera.position.lerp(_bCamPos, Math.min(1, safeDt * 4.2));
-      camera.up.lerp(_bCamDir, Math.min(1, safeDt * 5.0)).normalize();
+      const tgtAlpha = safeDt > 0 ? 1 - Math.exp(-6.5 * safeDt) : 1;
+      const posAlpha = safeDt > 0 ? 1 - Math.exp(-4.8 * safeDt) : 1;
+      const upAlpha = safeDt > 0 ? 1 - Math.exp(-5.5 * safeDt) : 1;
+      controls.target.lerp(_bCamTarget, tgtAlpha);
+      _bCamTanUp.copy(_bWorldUp).addScaledVector(_bCamDir, -_bWorldUp.dot(_bCamDir));
+      if (_bCamTanUp.lengthSq() < 1e-6) _bCamTanUp.set(0, 0, 1).cross(_bCamDir);
+      _bCamTanUp.normalize();
+      _bCamPos.copy(_bCamDir).multiplyScalar(targetR + 10.5).addScaledVector(_bCamTanUp, 2.6);
+      camera.position.lerp(_bCamPos, posAlpha);
+      camera.up.lerp(_bCamDir, upAlpha).normalize();
       controls.update();
     }
   }
@@ -1031,5 +1070,17 @@ export class BirthController {
     }
     this.activeBirths = [];
     this.fadingVeils = [];
+    if (this._sharedEggGeo) {
+      this._sharedEggGeo.dispose();
+      this._sharedEggGeo = null;
+    }
+    if (this._sharedStarGeo) {
+      this._sharedStarGeo.dispose();
+      this._sharedStarGeo = null;
+    }
+    if (this._sharedRippleGeo) {
+      this._sharedRippleGeo.dispose();
+      this._sharedRippleGeo = null;
+    }
   }
 }

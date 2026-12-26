@@ -630,7 +630,7 @@ export function createVolcanoController(options = {}) {
       b.phase = (b.phase + b.speed * safeDt) % 1.0;
       const p = b.phase;
       const r = b.radial * rimRadius * 0.78;
-      const sc = p < 0.75 ? Math.sin((p / 0.75) * Math.PI * 0.5) : Math.max(0, (1 - p) / 0.25);
+      const sc = Math.sin(p * Math.PI);
       _pScratch.set(
         Math.cos(b.angle) * r,
         craterY - 0.04 + Math.sin(p * Math.PI) * 0.08,
@@ -698,7 +698,8 @@ export function createVolcanoController(options = {}) {
       const sc = THREE.MathUtils.lerp(s.startScale, s.endScale, p);
       s.sprite.scale.set(sc, sc, 1);
 
-      const fadeIn = Math.min(1, p / 0.18);
+      const fInRaw = Math.min(1, p / 0.18);
+      const fadeIn = fInRaw * fInRaw * (3 - 2 * fInRaw);
       const fadeOut = Math.max(0, 1 - Math.pow(p, 1.35));
       s.mat.opacity = s.peakOpacity * fadeIn * fadeOut;
     }
@@ -716,7 +717,8 @@ export function createVolcanoController(options = {}) {
       );
       const sc = THREE.MathUtils.lerp(0.14, 0.56, p);
       w.sprite.scale.set(sc, sc, 1);
-      const fIn = Math.min(1, p / 0.22);
+      const fInRaw = Math.min(1, p / 0.22);
+      const fIn = fInRaw * fInRaw * (3 - 2 * fInRaw);
       const fOut = Math.max(0, 1 - Math.pow(p, 1.3));
       w.mat.opacity = 0.16 * fIn * fOut;
     }

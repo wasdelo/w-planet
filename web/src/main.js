@@ -72,7 +72,10 @@ composer.addPass(new RenderPass(scene, camera));
 const sanitizePass = new ShaderPass(createHdrSanitizeShader());
 composer.addPass(sanitizePass);
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  new THREE.Vector2(
+    Math.max(1, Math.floor(window.innerWidth * 0.5)),
+    Math.max(1, Math.floor(window.innerHeight * 0.5))
+  ),
   0.36,
   0.36,
   0.84
@@ -95,13 +98,17 @@ let currentPayload = null;
 let activeBertinKey = null;
 let currentShellFade = 1.0;
 
-function resetOrbitView() {
+function resetOrbitView(immediate = false) {
   const nextPos = computeContextualOrbitPosition(camera, controls, DEFAULT_ORBIT_POS);
-  camera.position.copy(nextPos);
-  camera.up.set(0, 1, 0);
-  controls.target.set(0, 0, 0);
-  camera.lookAt(0, 0, 0);
-  controls.update();
+  if (immediate) {
+    camera.position.copy(nextPos);
+    camera.up.set(0, 1, 0);
+    controls.target.set(0, 0, 0);
+    camera.lookAt(0, 0, 0);
+    controls.update();
+    return;
+  }
+  cameraCtrl.glideToOrbit(camera, controls, nextPos, 0.9);
 }
 
 let hud = null;
@@ -116,6 +123,7 @@ const birthCtrl = new BirthController({
   },
 });
 scene.add(birthCtrl.group);
+birthCtrl.warmUp(renderer, camera, scene);
 
 const tourCtrl = new PlanetTourController({
   cameraCtrl,
@@ -197,6 +205,7 @@ window.addEventListener("resize", () => {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
+  bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
 });
 
 const clock = new THREE.Clock();
@@ -207,7 +216,7 @@ function animate() {
   const dt = Math.min(0.05, clock.getDelta());
   elapsed += dt;
 
-  currentShellFade = THREE.MathUtils.lerp(currentShellFade, cameraCtrl.targetShellFade, Math.min(1, dt * 6.0));
+  currentShellFade = THREE.MathUtils.lerp(currentShellFade, cameraCtrl.targetShellFade, 1 - Math.exp(-6.0 * dt));
   const fadeForId = (id) => {
     if (activeBertinKey === "orientation") {
       // Slightly dim shell to emphasize Bertin #7 internal angled cosmic streams

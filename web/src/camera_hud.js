@@ -21,6 +21,7 @@ const _camDesiredOffset = new THREE.Vector3();
 const _camDesiredPos = new THREE.Vector3();
 const _camAway = new THREE.Vector3();
 const _alignUpScratch = new THREE.Vector3();
+const _camGlideUp = new THREE.Vector3();
 const _tourStartDir = new THREE.Vector3();
 const _tourGoalDir = new THREE.Vector3();
 
@@ -106,6 +107,42 @@ export class ContemplativeCameraController {
     this._hasLateralFollow = false;
     this._userInteracting = false;
     this._wheelCooldown = 0;
+    this._glide = null;
+  }
+
+  _startGlide(camera, controls, { endPos, endTarget, endUp, duration = 0.85, trackActor = null, onComplete = null } = {}) {
+    if (!camera || !controls || !endPos || !endTarget) return;
+    controls?._sphericalDelta?.set?.(0, 0, 0);
+    controls?._panOffset?.set?.(0, 0, 0);
+    const startUp = camera.up.lengthSq() > 1e-6 ? camera.up.clone().normalize() : WORLD_UP.clone();
+    const goalUp = endUp && endUp.lengthSq() > 1e-6 ? endUp.clone().normalize() : WORLD_UP.clone();
+    if (startUp.dot(goalUp) < -0.99) {
+      startUp.x += 0.02;
+      startUp.normalize();
+    }
+    this._glide = {
+      elapsed: 0,
+      duration: Math.max(0.05, duration),
+      startPos: camera.position.clone(),
+      startTarget: controls.target.clone(),
+      startUp,
+      endPos: endPos.clone(),
+      endTarget: endTarget.clone(),
+      endUp: goalUp,
+      trackActor,
+      lastActorPos: trackActor?.group?.position ? trackActor.group.position.clone() : null,
+      onComplete,
+    };
+  }
+
+  glideToOrbit(camera, controls, orbitPos, duration = 0.9) {
+    this.resetOrbit();
+    this._startGlide(camera, controls, {
+      endPos: orbitPos,
+      endTarget: _camZero,
+      endUp: WORLD_UP,
+      duration,
+    });
   }
 
   selectCreature(creatureId) {
@@ -118,6 +155,7 @@ export class ContemplativeCameraController {
     this._hasPrevAnchor = false;
     this._userInteracting = false;
     this._wheelCooldown = 0;
+    this._glide = null;
   }
 
   selectStar(creatureId, starId) {
@@ -131,6 +169,7 @@ export class ContemplativeCameraController {
     this._hasLateralFollow = false;
     this._userInteracting = false;
     this._wheelCooldown = 0;
+    this._glide = null;
   }
 
   setZoomDistance(dist) {
@@ -160,22 +199,32 @@ export class ContemplativeCameraController {
     this._hasLateralFollow = false;
     this._userInteracting = false;
     this._wheelCooldown = 0;
+    this._glide = null;
   }
 
-  focusOnCrater(camera, controls, craterCenterPos) {
+  focusOnCrater(camera, controls, craterCenterPos, opts = {}) {
     if (!craterCenterPos) return;
     this._craterAnchor.copy(craterCenterPos);
     const outDir = craterCenterPos.clone().normalize();
     const ref = Math.abs(outDir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
     const side = new THREE.Vector3().crossVectors(ref, outDir).normalize();
     const tangentUp = new THREE.Vector3().crossVectors(outDir, side).normalize();
-    this._alignCameraUp(camera, controls, tangentUp, 1.0);
     const aspect = camera?.aspect && camera.aspect > 0 ? camera.aspect : 1.0;
     const dist = 23.5 / Math.min(1.0, aspect);
     const camGoal = craterCenterPos
       .clone()
       .addScaledVector(outDir, dist * 0.94)
       .addScaledVector(side, dist * 0.30);
+    if (opts?.animate) {
+      this._startGlide(camera, controls, {
+        endPos: camGoal,
+        endTarget: craterCenterPos,
+        endUp: tangentUp,
+        duration: opts.duration ?? 0.85,
+      });
+      return;
+    }
+    this._alignCameraUp(camera, controls, tangentUp, 1.0);
     controls.target.copy(craterCenterPos);
     camera.position.copy(camGoal);
     camera.lookAt(craterCenterPos);
@@ -206,6 +255,7 @@ export class ContemplativeCameraController {
     this._hasLateralFollow = false;
     this._userInteracting = false;
     this._wheelCooldown = 0;
+    this._glide = null;
   }
 
   computeCompanionDistance(actor) {
@@ -215,6 +265,7 @@ export class ContemplativeCameraController {
 
   beginUserInteraction() {
     this._userInteracting = true;
+    this._glide = null;
   }
 
   endUserInteraction(camera, controls, actor) {
@@ -233,6 +284,7 @@ export class ContemplativeCameraController {
 
   notifyUserWheel() {
     this._wheelCooldown = 0.35;
+    this._glide = null;
   }
 
   _alignCameraUp(camera, controls, targetUp, alpha) {
@@ -267,12 +319,15 @@ export class ContemplativeCameraController {
     }
   }
 
-  focusOnActor(camera, controls, actor, desiredDistance = null, lockedSideSign = null) {
+  focusOnActor(camera, controls, actor, desiredDistance = null, lockedSideSign = null, opts = {}) {
     if (!actor) return;
     const dist = desiredDistance ?? this.computeCompanionDistance(actor);
     const targetPos = actor.group.position.clone();
     controls?._sphericalDelta?.set?.(0, 0, 0);
     controls?._panOffset?.set?.(0, 0, 0);
+
+    let camGoal;
+    let localUp;
 
     if (actor.group.quaternion) {
       const q = actor.group.quaternion;
@@ -290,21 +345,29 @@ export class ContemplativeCameraController {
       this._hasLateralFollow = this.mode === "COMPANION";
       this._userInteracting = false;
       this._wheelCooldown = 0;
-      const localUp = targetPos.lengthSq() > 1e-6 ? targetPos.clone().normalize() : WORLD_UP.clone();
-      this._alignCameraUp(camera, controls, localUp, 1.0);
-      controls.target.copy(targetPos);
-      camera.position.copy(targetPos).add(worldOffset);
-      camera.lookAt(targetPos);
+      localUp = targetPos.lengthSq() > 1e-6 ? targetPos.clone().normalize() : WORLD_UP.clone();
+      camGoal = targetPos.clone().add(worldOffset);
     } else {
       const outDir = targetPos.clone().normalize();
       const side = new THREE.Vector3().crossVectors(outDir, new THREE.Vector3(0, 1, 0));
       if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
       side.normalize();
-      const camGoal = targetPos
+      camGoal = targetPos
         .clone()
         .addScaledVector(outDir, dist * 0.55)
         .addScaledVector(side, dist * 0.72);
-      const localUp = targetPos.lengthSq() > 1e-6 ? targetPos.clone().normalize() : WORLD_UP.clone();
+      localUp = targetPos.lengthSq() > 1e-6 ? targetPos.clone().normalize() : WORLD_UP.clone();
+    }
+
+    if (opts?.animate) {
+      this._startGlide(camera, controls, {
+        endPos: camGoal,
+        endTarget: targetPos,
+        endUp: localUp,
+        duration: opts.duration ?? 0.85,
+        trackActor: actor,
+      });
+    } else {
       this._alignCameraUp(camera, controls, localUp, 1.0);
       controls.target.copy(targetPos);
       camera.position.copy(camGoal);
@@ -316,6 +379,34 @@ export class ContemplativeCameraController {
   }
 
   updateThreeCamera(camera, controls, simulator, dt) {
+    if (this._glide) {
+      const g = this._glide;
+      g.elapsed += Math.max(0, dt || 0);
+      if (g.trackActor?.group?.position && g.lastActorPos) {
+        _camDelta.subVectors(g.trackActor.group.position, g.lastActorPos);
+        g.startPos.add(_camDelta);
+        g.startTarget.add(_camDelta);
+        g.endPos.add(_camDelta);
+        g.endTarget.add(_camDelta);
+        g.lastActorPos.copy(g.trackActor.group.position);
+      }
+      const rawT = g.duration > 0 ? Math.min(1, g.elapsed / g.duration) : 1;
+      const ease = rawT * rawT * rawT * (rawT * (rawT * 6 - 15) + 10);
+      camera.position.lerpVectors(g.startPos, g.endPos, ease);
+      controls.target.lerpVectors(g.startTarget, g.endTarget, ease);
+      _camGlideUp.copy(g.startUp).lerp(g.endUp, ease).normalize();
+      this._alignCameraUp(camera, controls, _camGlideUp, 1.0);
+      if (this.mode === "COMPANION" || this.mode === "CONSTELLATION") {
+        this._prevAnchor.copy(controls.target);
+        this._hasPrevAnchor = true;
+        this.setZoomDistance(camera.position.distanceTo(controls.target));
+      }
+      if (rawT >= 1) {
+        this._glide = null;
+        if (g.onComplete) g.onComplete();
+      }
+      return;
+    }
     if (this.mode === "CRATER" && this.isCraterSelected) {
       const alpha = dt > 0 ? 1 - Math.exp(-6.0 * dt) : 1;
       controls.target.lerp(this._craterAnchor, alpha);
@@ -1018,7 +1109,7 @@ export function initHudController({
     hoverFromCanvas = false;
     focusedMicrobeId = null;
     cameraCtrl.selectCrater();
-    cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter);
+    cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter, { animate: true });
     renderCard();
   });
   btnTour?.addEventListener("click", () => {
@@ -1204,7 +1295,7 @@ export function initHudController({
       focusedMicrobeId = null;
       cameraCtrl.selectCreature(item.creatureId);
       const act = simulator.getActor(item.creatureId);
-      if (act) cameraCtrl.focusOnActor(camera, controls, act);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act, null, null, { animate: true });
       renderCard();
       return;
     }
@@ -1213,7 +1304,7 @@ export function initHudController({
       focusedMicrobeId = null;
       cameraCtrl.selectStar(item.creatureId, item.starId);
       const act = simulator.getActor(item.creatureId);
-      if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3, null, { animate: true });
       renderCard();
       return;
     }
@@ -1221,7 +1312,7 @@ export function initHudController({
     if (item.type === "microbe" || item.type === "crater") {
       focusedMicrobeId = item.type === "microbe" ? item.microbeId : null;
       cameraCtrl.selectCrater();
-      cameraCtrl.focusOnCrater(camera, controls, planet?.craterWorldCenter);
+      cameraCtrl.focusOnCrater(camera, controls, planet?.craterWorldCenter, { animate: true });
       renderCard();
       if (focusedMicrobeId && cardEl) {
         const highlighted = cardEl.querySelector(".crater-microbe-item.is-highlighted");
@@ -1594,7 +1685,7 @@ export function initHudController({
             const sid = chip.getAttribute("data-jump-s");
             cameraCtrl.selectStar(cid, sid);
             const act = simulator.getActor(cid);
-            if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.4);
+            if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.4, null, { animate: true });
             renderCard();
           });
         });
@@ -1685,7 +1776,7 @@ export function initHudController({
         hoverFromCanvas = false;
         cameraCtrl.selectStar(creature.id, sid);
         const act = simulator.getActor(creature.id);
-        if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3);
+        if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3, null, { animate: true });
         renderCard();
       });
     });
@@ -1694,7 +1785,7 @@ export function initHudController({
       if (hub) {
         cameraCtrl.selectStar(creature.id, hub.id);
         const act = simulator.getActor(creature.id);
-        if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3);
+        if (act) cameraCtrl.focusOnActor(camera, controls, act, 4.3, null, { animate: true });
         renderCard();
       }
     });
@@ -1997,7 +2088,7 @@ export function initHudController({
       if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
       cameraCtrl.selectCreature(cid);
       const act = simulator.getActor(cid);
-      if (act) cameraCtrl.focusOnActor(camera, controls, act);
+      if (act) cameraCtrl.focusOnActor(camera, controls, act, null, null, { animate: true });
       renderCard();
       return;
     }
@@ -2015,7 +2106,7 @@ export function initHudController({
         isCardMinimized = false;
         if (tourCtrl?.active) tourCtrl.stop(controls, { resetView: false });
         cameraCtrl.selectCrater();
-        cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter);
+        cameraCtrl.focusOnCrater(camera, controls, planet.craterWorldCenter, { animate: true });
         renderCard();
       }
     }

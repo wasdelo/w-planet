@@ -183,6 +183,7 @@ export class EcosystemSimulator {
     this._hasInitialSync = false;
     this._steerForces = new Map();
     this._swimmersScratch = [];
+    this._swimmersPool = [];
     this._actorList = [];
     this.bridgesMeta = [];
     this.affinitiesMap = new Map(); // "a|b" -> count
@@ -569,6 +570,7 @@ export class EcosystemSimulator {
 
   getOceanSwimmers() {
     this._swimmersScratch.length = 0;
+    let poolIdx = 0;
     for (const actor of this.actors.values()) {
       const st = this.states.get(actor.id);
       if (!st) continue;
@@ -576,12 +578,17 @@ export class EcosystemSimulator {
       const intensity = st.isCrossingWater
         ? 0.85
         : THREE.MathUtils.clamp((1.0 - (st.restBlend || 0)) * (st.encounterTimer > 0 ? 0.35 : 1.0), 0, 1);
-      this._swimmersScratch.push({
-        dir: st.unitDir,
-        forward: st.forwardDir,
-        intensity,
-        scale: ((actor.profile?.length || 4.0) * 0.25) * (actor.scaleFactor || 1.0),
-      });
+      let slot = this._swimmersPool[poolIdx];
+      if (!slot) {
+        slot = { dir: st.unitDir, forward: st.forwardDir, intensity: 0, scale: 1 };
+        this._swimmersPool[poolIdx] = slot;
+      }
+      slot.dir = st.unitDir;
+      slot.forward = st.forwardDir;
+      slot.intensity = intensity;
+      slot.scale = ((actor.profile?.length || 4.0) * 0.25) * (actor.scaleFactor || 1.0);
+      this._swimmersScratch.push(slot);
+      poolIdx++;
     }
     return this._swimmersScratch;
   }
@@ -713,8 +720,6 @@ export class EcosystemSimulator {
       const actor = list[idx];
       const st = this.states.get(actor.id);
       if (st.birthLocked) {
-        const fade = focusFadeForId ? focusFadeForId(actor.id) : 1.0;
-        actor.updateAnimation(dt, elapsed, fade, highlightedStarId);
         continue;
       }
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);

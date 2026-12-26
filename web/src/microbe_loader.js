@@ -257,9 +257,16 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
   const _qAlign = new THREE.Quaternion();
   const _qFwd = new THREE.Quaternion();
   const _qWiggle = new THREE.Quaternion();
+  const _qInv = new THREE.Quaternion();
   const _localFwd = new THREE.Vector3(0, 0, 1);
   const _away = new THREE.Vector3();
   const _right = new THREE.Vector3();
+  const _cand = new THREE.Vector3();
+  const _localZ = new THREE.Vector3();
+  const _euler = new THREE.Euler();
+  const _col = new THREE.Color();
+  const _swimmersScratch = [];
+  const _swimmersPool = Array.from({ length: 12 }, () => ({ dir: null, forward: null, intensity: 1.0, scale: 0.28 }));
 
   function update(time, fallbackMesh = currentFallbackMesh) {
     if (fallbackMesh) currentFallbackMesh = fallbackMesh;
@@ -267,7 +274,6 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
     lastTime = time;
     if (agents.length === 0) return;
 
-    const col = new THREE.Color();
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
       if (dt > 0) {
@@ -282,7 +288,7 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
           _away.subVectors(center, ag.dir);
           _away.addScaledVector(ag.dir, -_away.dot(ag.dir));
           if (_away.lengthSq() > 1e-6) {
-            ag.fwd.lerp(_away.normalize(), Math.min(1, dt * 4.2));
+            ag.fwd.lerp(_away.normalize(), 1 - Math.exp(-4.2 * dt));
           }
         }
         ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir));
@@ -290,13 +296,15 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
 
         const paceMod = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(time * (ag.paceFreq || 0.5) + ag.phase));
         const curSpeed = ag.speed * paceMod;
-        const cand = ag.dir.clone().addScaledVector(ag.fwd, curSpeed * dt).normalize();
-        if (sampleCraterNormalizedDist(cand) < 0.64) {
-          ag.dir.copy(cand);
+        _cand.copy(ag.dir).addScaledVector(ag.fwd, curSpeed * dt).normalize();
+        if (sampleCraterNormalizedDist(_cand) < 0.64) {
+          ag.dir.copy(_cand);
         } else {
           _away.subVectors(center, ag.dir);
           _away.addScaledVector(ag.dir, -_away.dot(ag.dir));
-          if (_away.lengthSq() > 1e-6) ag.fwd.copy(_away.normalize());
+          if (_away.lengthSq() > 1e-6) {
+            ag.fwd.lerp(_away.normalize(), 1 - Math.exp(-8.0 * dt));
+          }
         }
         ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir)).normalize();
       }
@@ -307,17 +315,17 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       const r = waterRadius + 0.14 + bob;
 
       _qAlign.setFromUnitVectors(UP_Y, ag.dir);
-      const localZ = ag.fwd.clone().applyQuaternion(_qAlign.clone().invert()).setY(0);
-      if (localZ.lengthSq() > 1e-6) localZ.normalize();
-      else localZ.set(0, 0, 1);
-      _qFwd.setFromUnitVectors(_localFwd, localZ);
-      _qWiggle.setFromEuler(
-        new THREE.Euler(
-          Math.sin(time * 1.4 * wiggleRate + ag.phase) * 0.05,
-          Math.sin(time * 1.8 * wiggleRate + ag.phase) * 0.10,
-          Math.cos(time * 1.3 * wiggleRate + ag.phase) * 0.05
-        )
+      _qInv.copy(_qAlign).invert();
+      _localZ.copy(ag.fwd).applyQuaternion(_qInv).setY(0);
+      if (_localZ.lengthSq() > 1e-6) _localZ.normalize();
+      else _localZ.set(0, 0, 1);
+      _qFwd.setFromUnitVectors(_localFwd, _localZ);
+      _euler.set(
+        Math.sin(time * 1.4 * wiggleRate + ag.phase) * 0.05,
+        Math.sin(time * 1.8 * wiggleRate + ag.phase) * 0.10,
+        Math.cos(time * 1.3 * wiggleRate + ag.phase) * 0.05
       );
+      _qWiggle.setFromEuler(_euler);
 
       if (ag.meshGroup) {
         ag.meshGroup.position.copy(ag.dir).multiplyScalar(r);
@@ -335,8 +343,8 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         _dummy.scale.setScalar(ag.scaleMul);
         _dummy.updateMatrix();
         currentFallbackMesh.setMatrixAt(i, _dummy.matrix);
-        col.copy(ag.color);
-        currentFallbackMesh.setColorAt(i, col);
+        _col.copy(ag.color);
+        currentFallbackMesh.setColorAt(i, _col);
       }
     }
 
@@ -357,12 +365,18 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
   }
 
   function getSwimmers() {
-    return agents.slice(0, 12).map((ag) => ({
-      dir: ag.dir,
-      forward: ag.fwd,
-      intensity: 1.0,
-      scale: ag.scaleMul * 0.28,
-    }));
+    _swimmersScratch.length = 0;
+    const count = Math.min(12, agents.length);
+    for (let i = 0; i < count; i++) {
+      const ag = agents[i];
+      const slot = _swimmersPool[i];
+      slot.dir = ag.dir;
+      slot.forward = ag.fwd;
+      slot.intensity = 1.0;
+      slot.scale = ag.scaleMul * 0.28;
+      _swimmersScratch.push(slot);
+    }
+    return _swimmersScratch;
   }
 
   return { rebuild, update, dispose, getAgents: () => agents, getSwimmers };

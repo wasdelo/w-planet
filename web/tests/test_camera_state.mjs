@@ -613,3 +613,53 @@ test("computeContextualOrbitPosition pulls back directly above crater, dinosaur,
   assert.ok(Math.abs(res3.length() - expectedDist) < 1e-4);
   assert.ok(res3.clone().normalize().dot(zoomDir) > 0.99, "Must pull back along current orbital direction");
 });
+
+test("ContemplativeCameraController smooth glides interpolate and cancel on user interaction", async () => {
+  const THREE = await import("three");
+  const { ContemplativeCameraController } = await import("../src/camera_hud.js");
+
+  const camCtrl = new ContemplativeCameraController();
+  const camera = new THREE.PerspectiveCamera(48, 1.3, 0.35, 450);
+  camera.position.set(0, 42, 108);
+  const controls = {
+    target: new THREE.Vector3(0, 0, 0),
+    _quat: new THREE.Quaternion(),
+    _quatInverse: new THREE.Quaternion(),
+    update() {},
+  };
+
+  // 1. focusOnCrater({ animate: true }) glides smoothly rather than jumping in 1 frame
+  const craterPos = new THREE.Vector3(-4, 0, -29);
+  camCtrl.selectCrater();
+  camCtrl.focusOnCrater(camera, controls, craterPos, { animate: true, duration: 0.8 });
+  assert.ok(camera.position.distanceTo(new THREE.Vector3(0, 42, 108)) < 1e-4, "Must start from current position");
+
+  camCtrl.updateThreeCamera(camera, controls, { getActor: () => null }, 0.4);
+  assert.ok(controls.target.length() > 1.0 && controls.target.distanceTo(craterPos) > 1.0, "Should be mid-glide at t=0.4s");
+
+  camCtrl.updateThreeCamera(camera, controls, { getActor: () => null }, 0.5);
+  assert.ok(controls.target.distanceTo(craterPos) < 1e-4, "Should finish glide at crater target");
+
+  // 2. focusOnActor({ animate: true }) tracks a moving actor during glide
+  const actorPos = new THREE.Vector3(10, 26, 5);
+  const mockActor = {
+    scaleFactor: 1.0,
+    group: { position: actorPos, quaternion: new THREE.Quaternion() },
+    constellation: { getStarWorldPosition: () => false },
+  };
+  const sim = { getActor: () => mockActor };
+  camCtrl.selectCreature("c1");
+  camCtrl.focusOnActor(camera, controls, mockActor, null, null, { animate: true, duration: 0.8 });
+  camCtrl.updateThreeCamera(camera, controls, sim, 0.4);
+  actorPos.set(12, 26, 6); // actor moves mid-glide
+  camCtrl.updateThreeCamera(camera, controls, sim, 0.45);
+  assert.ok(controls.target.distanceTo(actorPos) < 1e-3, "Must land on moved actor position at end of glide");
+
+  // 3. glideToOrbit cancels immediately on beginUserInteraction
+  camCtrl.glideToOrbit(camera, controls, new THREE.Vector3(0, 42, 108), 0.9);
+  camCtrl.updateThreeCamera(camera, controls, sim, 0.2);
+  const posAtCancel = camera.position.clone();
+  camCtrl.beginUserInteraction();
+  camCtrl.updateThreeCamera(camera, controls, sim, 0.5);
+  assert.ok(camera.position.distanceTo(posAtCancel) < 1e-4, "Glide must stop immediately when user grabs camera");
+});
