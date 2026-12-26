@@ -246,3 +246,84 @@ test("pickUnusedSimSpecies and startSimulation always select species not already
   sim.dispose();
   planet.dispose();
 });
+
+test("Hatched dinosaurs maintain terrain/seabed clearance and align to terrain slope", async () => {
+  const {
+    createPrimordialPlanet,
+    CONTINENT_A_CENTER,
+    ISLAND_C_CENTER,
+    PLANET_RADIUS,
+    TERRAIN_AMP,
+    sampleTerrainHeight,
+  } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const { BirthController } = await import("../src/birth_controller.js");
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet, null);
+  const birthCtrl = new BirthController({ planet, simulator: sim });
+
+  const makeCreature = (id, species, realm) => ({
+    id,
+    title: id,
+    species,
+    species_label: species,
+    realm,
+    is_carnivore: true,
+    bertin: {
+      position: { transversality: 0.5 },
+      size: { concept_count: 3 },
+      shape: { hub_dominance: 0.5 },
+      color: { domain: "Test", hex: "#22c55e", rim_hex: "#bbf7d0" },
+      value: { mastery_score: 0.7 },
+      grain: { internal_density: 0.5 },
+      orientation: { flow_angle_deg: 50, vitality: 0.7 },
+    },
+    stars: [{ id: `${id}_s1`, label: "S1", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+    internal_links: [],
+  });
+
+  // Same-continent land, sea-crossing land, ocean, and sky births
+  const landSame = sim.addTemporaryActor(makeCreature("t_land_c", "trex", "land"));
+  const sameDir = ISLAND_C_CENTER.clone().add(new THREE.Vector3(0.28, 0.14, 0.08)).normalize();
+  landSame.state.unitDir.copy(sameDir);
+  landSame.state.radius = sim._targetRadius(landSame.actor.data, sameDir, null, landSame.actor.scaleFactor);
+
+  const landCross = sim.addTemporaryActor(makeCreature("t_land_a", "triceratops", "land"));
+  const crossDir = CONTINENT_A_CENTER.clone().normalize();
+  landCross.state.unitDir.copy(crossDir);
+  landCross.state.radius = sim._targetRadius(landCross.actor.data, crossDir, null, landCross.actor.scaleFactor);
+
+  sim.addTemporaryActor(makeCreature("t_ocean", "mosasaurus", "ocean"));
+  sim.addTemporaryActor(makeCreature("t_sky", "pteranodon", "sky"));
+
+  birthCtrl._startBirthSequence("t_land_c", { isSimulated: false });
+  birthCtrl._startBirthSequence("t_land_a", { isSimulated: false });
+  birthCtrl._startBirthSequence("t_ocean", { isSimulated: false });
+  birthCtrl._startBirthSequence("t_sky", { isSimulated: false });
+
+  let maxSlopeTilt = 0;
+  for (let i = 0; i < 260; i++) {
+    birthCtrl.update(0.05, i * 0.05);
+    for (const id of ["t_land_c", "t_land_a", "t_ocean", "t_sky"]) {
+      const act = sim.getActor(id);
+      const st = sim.getState(id);
+      if (!act.group.visible) continue;
+      const terrainR = PLANET_RADIUS + sampleTerrainHeight(st.unitDir) * TERRAIN_AMP;
+      assert.ok(
+        st.radius >= terrainR + 0.04,
+        `Creature ${id} penetrated terrain/seabed at step ${i}: radius=${st.radius.toFixed(3)}, terrainR=${terrainR.toFixed(3)}`
+      );
+      if (id === "t_land_c" || id === "t_land_a") {
+        const tilt = st.smoothedUp.angleTo(st.unitDir);
+        if (tilt > maxSlopeTilt) maxSlopeTilt = tilt;
+      }
+    }
+  }
+
+  assert.ok(maxSlopeTilt > 0.005, `Expected land birth to align smoothedUp with terrain slope, got maxSlopeTilt=${maxSlopeTilt}`);
+
+  birthCtrl.dispose();
+  sim.dispose();
+  planet.dispose();
+});

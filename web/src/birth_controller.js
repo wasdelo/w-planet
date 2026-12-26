@@ -7,6 +7,7 @@ import {
   CRATER_WATER_H,
   PLANET_RADIUS,
   TERRAIN_AMP,
+  sampleTerrainGradient,
   sampleTerrainHeight,
 } from "./planet.js";
 import {
@@ -76,6 +77,16 @@ const _bPitchQuat = new THREE.Quaternion();
 const _bPitchAxis = new THREE.Vector3(1, 0, 0);
 const _bVeilTan = new THREE.Vector3();
 const _bVeilSide = new THREE.Vector3();
+const _bGrad = new THREE.Vector3();
+const _bSurfUp = new THREE.Vector3();
+const _bAlignedUp = new THREE.Vector3();
+const _bAlignedFwd = new THREE.Vector3();
+const _bFootFwd = new THREE.Vector3();
+const _bFootRight = new THREE.Vector3();
+const _bFootSample = new THREE.Vector3();
+const _bObsAway = new THREE.Vector3();
+const _bObsPush = new THREE.Vector3();
+const _bTargetQuat = new THREE.Quaternion();
 
 function smoothstep01(t) {
   const c = Math.max(0, Math.min(1, t));
@@ -626,28 +637,124 @@ export class BirthController {
     if (wasActive) this._notifyState();
   }
 
-  _orientActorOnSphere(actor, st, unitDir, radius, forwardDir, pitchRad = 0) {
+  _computeTerrainFloorRadius(unitDir, forwardDir, scaleFactor = 1.0) {
+    const h = sampleTerrainHeight(unitDir);
+    const rCenter = PLANET_RADIUS + h * TERRAIN_AMP;
+    if (forwardDir) {
+      _bFootFwd.copy(forwardDir).addScaledVector(unitDir, -forwardDir.dot(unitDir));
+    } else {
+      _bFootFwd.set(0, 0, 0);
+    }
+    if (_bFootFwd.lengthSq() < 1e-6) {
+      const ref = Math.abs(unitDir.y) < 0.9 ? _bAxis.set(0, 1, 0) : _bAxis.set(1, 0, 0);
+      _bFootFwd.crossVectors(ref, unitDir).normalize();
+    } else {
+      _bFootFwd.normalize();
+    }
+    _bFootRight.crossVectors(unitDir, _bFootFwd).normalize();
+
+    const halfLenAng = (1.8 * scaleFactor) / PLANET_RADIUS;
+    const halfWidAng = (0.75 * scaleFactor) / PLANET_RADIUS;
+    const rFront = PLANET_RADIUS + sampleTerrainHeight(_bFootSample.copy(unitDir).addScaledVector(_bFootFwd, halfLenAng).normalize()) * TERRAIN_AMP;
+    const rBack = PLANET_RADIUS + sampleTerrainHeight(_bFootSample.copy(unitDir).addScaledVector(_bFootFwd, -halfLenAng).normalize()) * TERRAIN_AMP;
+    const rLeft = PLANET_RADIUS + sampleTerrainHeight(_bFootSample.copy(unitDir).addScaledVector(_bFootRight, halfWidAng).normalize()) * TERRAIN_AMP;
+    const rRight = PLANET_RADIUS + sampleTerrainHeight(_bFootSample.copy(unitDir).addScaledVector(_bFootRight, -halfWidAng).normalize()) * TERRAIN_AMP;
+
+    const rMidFB = 0.5 * (rFront + rBack);
+    const rMidLR = 0.5 * (rLeft + rRight);
+    const rMaxFoot = Math.max(rFront, rBack, rLeft, rRight);
+    return Math.max(rCenter, rMidFB, rMidLR, rMaxFoot - 0.14) + 0.08;
+  }
+
+  _computeLandGroundRadius(actor, unitDir, forwardDir) {
+    const minFloor = actor.data?.species === "spinosaurus" ? PLANET_RADIUS + 0.04 : PLANET_RADIUS + 0.08;
+    return Math.max(minFloor, this._computeTerrainFloorRadius(unitDir, forwardDir, actor.scaleFactor || 1.0));
+  }
+
+  _deflectLandObstacles(unitDir, scaleFactor, u) {
+    if (u >= 0.96) return;
+    const obstacles = this.planet?.solidObstacles;
+    if (!obstacles || obstacles.length === 0) return;
+    const dinoR = 1.15 * scaleFactor;
+    const invR = 1 / PLANET_RADIUS;
+    for (let oi = 0; oi < obstacles.length; oi++) {
+      const obs = obstacles[oi];
+      const minClearance = obs.radius + dinoR;
+      const threshChord = minClearance * invR;
+      const distSq = unitDir.distanceToSquared(obs.dir);
+      if (distSq < threshChord * threshChord) {
+        const worldDist = Math.sqrt(distSq) * PLANET_RADIUS;
+        _bObsAway.copy(unitDir).sub(obs.dir);
+        _bObsAway.addScaledVector(unitDir, -_bObsAway.dot(unitDir));
+        if (_bObsAway.lengthSq() < 1e-6) {
+          const ref = Math.abs(unitDir.y) < 0.9 ? _bAxis.set(0, 1, 0) : _bAxis.set(1, 0, 0);
+          _bObsAway.crossVectors(ref, unitDir);
+        }
+        _bObsAway.normalize();
+        const pushAng = (minClearance - worldDist + 0.05) * invR;
+        _bObsPush.copy(unitDir).addScaledVector(_bObsAway, pushAng).normalize();
+        unitDir.copy(_bObsPush);
+      }
+    }
+  }
+
+  _orientActorOnSphere(actor, st, unitDir, radius, forwardDir, { pitchRad = 0, alignSlope = 0, dt = 0 } = {}) {
     _bUp.copy(unitDir).normalize();
     _bFwd.copy(forwardDir).addScaledVector(_bUp, -forwardDir.dot(_bUp));
     if (_bFwd.lengthSq() < 1e-6) _bFwd.set(1, 0, 0).cross(_bUp).normalize();
     else _bFwd.normalize();
-    _bRight.crossVectors(_bUp, _bFwd).normalize();
-    _bMat.makeBasis(_bRight, _bUp, _bFwd);
-    _bQuat.setFromRotationMatrix(_bMat);
+
+    if (alignSlope > 1e-4) {
+      sampleTerrainGradient(_bUp, 0.025, _bGrad);
+      _bSurfUp.copy(_bUp).addScaledVector(_bGrad, -(TERRAIN_AMP / PLANET_RADIUS)).normalize();
+      const angle = Math.acos(THREE.MathUtils.clamp(_bUp.dot(_bSurfUp), -1, 1));
+      const maxTilt = 0.42;
+      if (angle > maxTilt && angle > 1e-4) {
+        _bSurfUp.copy(_bUp).lerp(_bSurfUp, maxTilt / angle).normalize();
+      }
+      _bAlignedUp.copy(_bUp).lerp(_bSurfUp, Math.min(1, alignSlope)).normalize();
+    } else {
+      _bAlignedUp.copy(_bUp);
+    }
+
+    if (dt > 0) {
+      const upAlpha = 1 - Math.exp(-7.5 * dt);
+      st.smoothedUp.lerp(_bAlignedUp, upAlpha).normalize();
+    } else {
+      st.smoothedUp.copy(_bAlignedUp);
+    }
+
+    _bAlignedUp.copy(st.smoothedUp);
+    _bAlignedFwd.copy(_bFwd).addScaledVector(_bAlignedUp, -_bFwd.dot(_bAlignedUp));
+    if (_bAlignedFwd.lengthSq() < 1e-6) {
+      const ref = Math.abs(_bAlignedUp.y) < 0.9 ? _bAxis.set(0, 1, 0) : _bAxis.set(1, 0, 0);
+      _bAlignedFwd.crossVectors(ref, _bAlignedUp).normalize();
+    } else {
+      _bAlignedFwd.normalize();
+    }
+
+    _bRight.crossVectors(_bAlignedUp, _bAlignedFwd).normalize();
+    _bMat.makeBasis(_bRight, _bAlignedUp, _bAlignedFwd);
+    _bTargetQuat.setFromRotationMatrix(_bMat);
     if (Math.abs(pitchRad) > 1e-4) {
       _bPitchQuat.setFromAxisAngle(_bPitchAxis, -pitchRad);
-      _bQuat.multiply(_bPitchQuat);
+      _bTargetQuat.multiply(_bPitchQuat);
+    }
+
+    if (!st.hasDisplayQuat || dt <= 0) {
+      st.displayQuat.copy(_bTargetQuat);
+      st.hasDisplayQuat = true;
+    } else {
+      const quatRate = actor.data?.realm === "sky" ? 6.5 : 8.5;
+      st.displayQuat.slerp(_bTargetQuat, 1 - Math.exp(-quatRate * dt));
     }
 
     st.unitDir.copy(_bUp);
     st.forwardDir.copy(_bFwd);
     st.radius = radius;
-    st.smoothedUp.copy(_bUp);
-    st.displayQuat.copy(_bQuat);
-    st.hasDisplayQuat = true;
 
     actor.group.position.copy(_bUp).multiplyScalar(radius);
-    actor.group.quaternion.copy(_bQuat);
+    actor.group.quaternion.copy(st.displayQuat);
   }
 
   update(dt, elapsed, camera = null, controls = null) {
@@ -738,7 +845,8 @@ export class BirthController {
           const grow = smoothstep01(burstT);
           actor.group.scale.setScalar(THREE.MathUtils.lerp(0.18, 1.0, grow));
           tangentTowards(CRATER_CENTER, b.targetUnitDir, _bFwd);
-          this._orientActorOnSphere(actor, st, CRATER_CENTER, b.waterR + 0.65, _bFwd);
+          const hatchFloor = this._computeTerrainFloorRadius(CRATER_CENTER, _bFwd, actor.scaleFactor || 1.0);
+          this._orientActorOnSphere(actor, st, CRATER_CENTER, Math.max(b.waterR + 0.65, hatchFloor + 0.15), _bFwd, { dt: safeDt });
           actor.updateAnimation(safeDt, elapsed, 1.0, null);
         }
         cameraFocusPos = _bPos.clone();
@@ -755,12 +863,19 @@ export class BirthController {
         const u = smoothstep01((t - HATCH_END) / (LEAP_END - HATCH_END));
         rotateDirTowards(CRATER_CENTER, b.rimExitDir, u, _bUp);
         const arc = Math.sin(u * Math.PI) * (actor.data.realm === "ocean" ? 0.95 : 2.7);
-        const endR = actor.data.realm === "ocean"
-          ? Math.max(PLANET_RADIUS, PLANET_RADIUS + sampleTerrainHeight(_bUp) * TERRAIN_AMP) + 0.38
-          : PLANET_RADIUS + 1.45;
-        const leapR = THREE.MathUtils.lerp(b.waterR + 0.65, endR, u) + arc;
         tangentTowards(_bUp, b.targetUnitDir, _bFwd);
-        this._orientActorOnSphere(actor, st, _bUp, leapR, _bFwd);
+        const rimFloor = this._computeTerrainFloorRadius(b.rimExitDir, _bFwd, actor.scaleFactor || 1.0);
+        const endGroundR = actor.data.realm === "ocean"
+          ? Math.max(PLANET_RADIUS, rimFloor) + 0.36
+          : actor.data.realm === "land"
+          ? this._computeLandGroundRadius(actor, b.rimExitDir, _bFwd)
+          : rimFloor + 0.85;
+        const curGroundR = actor.data.realm === "land"
+          ? this._computeLandGroundRadius(actor, _bUp, _bFwd)
+          : this._computeTerrainFloorRadius(_bUp, _bFwd, actor.scaleFactor || 1.0);
+        const leapR = Math.max(curGroundR, THREE.MathUtils.lerp(b.waterR + 0.65, endGroundR, u) + arc);
+        const leapSlope = actor.data.realm === "sky" ? 0 : u;
+        this._orientActorOnSphere(actor, st, _bUp, leapR, _bFwd, { alignSlope: leapSlope, dt: safeDt });
         actor.updateAnimation(safeDt, elapsed, 1.0, null);
         if (b.veilRig) {
           b.veilRig.trail.push(_bUp.clone());
@@ -775,18 +890,24 @@ export class BirthController {
 
         const u = quintic01((t - LEAP_END) / (TRAVEL_END - LEAP_END));
         rotateDirTowards(b.rimExitDir, b.targetUnitDir, u, _bUp);
-        const h = sampleTerrainHeight(_bUp);
+        let h = sampleTerrainHeight(_bUp);
         tangentTowards(_bUp, b.targetUnitDir, _bFwd);
 
         let curR = b.targetRadius;
         let pitchRad = 0;
+        let alignSlope = 0;
 
         if (actor.data.realm === "ocean") {
           b.subPhase = "GLIDE_VEIL";
-          const surfaceGlideR = Math.max(PLANET_RADIUS, PLANET_RADIUS + h * TERRAIN_AMP) + 0.36;
+          const terrainFloorR = this._computeTerrainFloorRadius(_bUp, _bFwd, actor.scaleFactor || 1.0);
+          const surfaceGlideR = Math.max(PLANET_RADIUS, terrainFloorR) + 0.34;
           const seaBlend = smoothstep01((0.08 - h) / 0.24);
-          curR = THREE.MathUtils.lerp(surfaceGlideR, b.targetRadius, seaBlend);
+          const localOceanR = this.simulator?._targetRadius
+            ? this.simulator._targetRadius(actor.data, _bUp, _bFwd, actor.scaleFactor || 1.0)
+            : Math.min(PLANET_RADIUS - 0.85, Math.max(PLANET_RADIUS + h * TERRAIN_AMP + 0.55, PLANET_RADIUS - 1.35));
+          curR = Math.max(terrainFloorR + 0.22, THREE.MathUtils.lerp(surfaceGlideR, localOceanR, seaBlend));
           pitchRad = -0.14 * seaBlend * Math.sin(u * Math.PI);
+          alignSlope = 1 - seaBlend;
           if (b.veilRig) {
             if (b.veilRig.trail.length === 0 || b.veilRig.trail[b.veilRig.trail.length - 1].angleTo(_bUp) > 0.012) {
               b.veilRig.trail.push(_bUp.clone());
@@ -798,23 +919,33 @@ export class BirthController {
             b.veilRig.updateRibbon(1.05 * (actor.scaleFactor || 1), elapsed, b.veilOpacity);
           }
         } else if (actor.data.realm === "land") {
+          if (h > 0.06) {
+            this._deflectLandObstacles(_bUp, actor.scaleFactor || 1.0, u);
+            h = sampleTerrainHeight(_bUp);
+            tangentTowards(_bUp, b.targetUnitDir, _bFwd);
+          }
           const targetSwim = h < 0.06 ? smoothstep01((0.06 - h) / 0.12) : 0.0;
           b.swimBlend = THREE.MathUtils.lerp(b.swimBlend, targetSwim, 1 - Math.exp(-6.5 * safeDt));
           st.isCrossingWater = b.swimBlend > 0.15;
           b.subPhase = b.swimBlend > 0.25 ? "SWIM_CROSSING" : "TRAVEL";
 
-          const landR = PLANET_RADIUS + Math.max(0.08, h * TERRAIN_AMP) + 0.14 + Math.sin(u * Math.PI) * 0.25 * (1 - b.swimBlend);
-          const swimR = PLANET_RADIUS - 0.34 * (actor.scaleFactor || 1.0) + Math.sin(elapsed * 4.2) * 0.045;
-          curR = THREE.MathUtils.lerp(landR, swimR, b.swimBlend);
+          const landGroundR = this._computeLandGroundRadius(actor, _bUp, _bFwd);
+          const seabedFloorR = this._computeTerrainFloorRadius(_bUp, _bFwd, actor.scaleFactor || 1.0);
+          const landR = landGroundR + Math.sin(u * Math.PI) * 0.16 * (1 - b.swimBlend);
+          const swimR = Math.max(seabedFloorR, PLANET_RADIUS - 0.34 * (actor.scaleFactor || 1.0) + Math.sin(elapsed * 4.2) * 0.045);
+          curR = Math.max(seabedFloorR, THREE.MathUtils.lerp(landR, swimR, b.swimBlend));
           pitchRad = 0.28 * b.swimBlend;
+          alignSlope = 1 - b.swimBlend;
           actor.turnBank = Math.sin(elapsed * 5.0) * 0.05 * b.swimBlend;
         } else {
           b.subPhase = "TRAVEL";
           const hop = Math.sin(u * Math.PI) * 2.2;
-          curR = THREE.MathUtils.lerp(PLANET_RADIUS + 1.45, b.targetRadius, u) + hop;
+          const rimStartR = this._computeTerrainFloorRadius(b.rimExitDir, _bFwd, actor.scaleFactor || 1.0) + 0.85;
+          const terrainFloorR = this._computeTerrainFloorRadius(_bUp, _bFwd, actor.scaleFactor || 1.0);
+          curR = Math.max(terrainFloorR + 0.85, THREE.MathUtils.lerp(rimStartR, b.targetRadius, u) + hop);
         }
 
-        this._orientActorOnSphere(actor, st, _bUp, curR, _bFwd, pitchRad);
+        this._orientActorOnSphere(actor, st, _bUp, curR, _bFwd, { pitchRad, alignSlope, dt: safeDt });
         actor.updateAnimation(safeDt, elapsed, 1.0, null);
         cameraFocusPos = actor.group.position.clone();
       } else {
@@ -837,7 +968,13 @@ export class BirthController {
           b.veilRig = null;
         }
         tangentTowards(b.targetUnitDir, b.rimExitDir, _bFwd).negate();
-        this._orientActorOnSphere(actor, st, b.targetUnitDir, b.targetRadius, _bFwd);
+        const finalR = this.simulator?._targetRadius
+          ? this.simulator._targetRadius(actor.data, b.targetUnitDir, _bFwd, actor.scaleFactor || 1.0)
+          : b.targetRadius;
+        this._orientActorOnSphere(actor, st, b.targetUnitDir, finalR, _bFwd, {
+          alignSlope: actor.data.realm === "land" ? 1 : 0,
+          dt: safeDt,
+        });
         st.birthLocked = false;
         this.activeBirths.splice(i, 1);
 
