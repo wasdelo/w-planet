@@ -173,6 +173,132 @@ export const FLORA_SPECIES_CONFIG = {
     minH: 0.04,
     maxH: 0.195,
   },
+  pine_tree: {
+    url: "/assets/models/flora/pine_tree.glb",
+    layer: "tree",
+    targetHeight: 1.04,
+    minH: 0.24,
+    maxH: 0.72,
+  },
+  fern_low: {
+    url: "/assets/models/flora/fern_low.glb",
+    layer: "undergrowth",
+    targetHeight: 0.36,
+    minH: 0.08,
+    maxH: 0.62,
+  },
+  tropical_plant: {
+    url: "/assets/models/flora/tropical_plant.glb",
+    layer: "undergrowth",
+    targetHeight: 0.44,
+    minH: 0.08,
+    maxH: 0.54,
+  },
+  bush_compact: {
+    url: "/assets/models/flora/bush_compact.glb",
+    layer: "undergrowth",
+    targetHeight: 0.38,
+    minH: 0.08,
+    maxH: 0.64,
+  },
+  basalt_rock: {
+    url: "/assets/models/flora/basalt_rock.glb",
+    layer: "inland_rock",
+    targetHeight: 0.78,
+    targetSize: 1.12,
+    normalizeByMaxDim: true,
+    embedOffset: -0.09,
+    minH: 0.14,
+    maxH: 1.0,
+  },
+  canyon_rock: {
+    url: "/assets/models/flora/canyon_rock.glb",
+    layer: "inland_rock",
+    targetHeight: 0.88,
+    targetSize: 1.24,
+    normalizeByMaxDim: true,
+    embedOffset: -0.10,
+    minH: 0.18,
+    maxH: 1.0,
+  },
+  mossy_boulder: {
+    url: "/assets/models/flora/mossy_boulder.glb",
+    layer: "rock",
+    targetHeight: 0.64,
+    targetSize: 0.84,
+    normalizeByMaxDim: true,
+    embedOffset: -0.06,
+    minH: 0.08,
+    maxH: 0.72,
+  },
+  dead_tree: {
+    url: "/assets/models/flora/dead_tree.glb",
+    layer: "dead_tree",
+    targetHeight: 0.92,
+    embedOffset: -0.08,
+    minH: 0.14,
+    maxH: 1.0,
+  },
+  fallen_log: {
+    url: "/assets/models/flora/fallen_log.glb",
+    layer: "fallen_log",
+    targetHeight: 0.38,
+    targetSize: 1.05,
+    normalizeByMaxDim: true,
+    embedOffset: -0.07,
+    minH: 0.10,
+    maxH: 0.70,
+  },
+  stone_arch: {
+    url: "/assets/models/flora/stone_arch.glb",
+    layer: "stone_arch",
+    targetHeight: 1.65,
+    targetSize: 2.35,
+    normalizeByMaxDim: true,
+    embedOffset: -0.22,
+    minH: 0.20,
+    maxH: 1.0,
+  },
+  dino_fossil: {
+    url: "/assets/models/flora/dino_fossil.glb",
+    layer: "dino_fossil",
+    targetHeight: 0.85,
+    targetSize: 1.65,
+    normalizeByMaxDim: true,
+    embedOffset: -0.14,
+    minH: 0.01,
+    maxH: 1.0,
+  },
+  crystal_cluster: {
+    url: "/assets/models/flora/crystal_cluster.glb",
+    layer: "crystal_cluster",
+    targetHeight: 0.56,
+    targetSize: 0.68,
+    normalizeByMaxDim: true,
+    embedOffset: -0.06,
+    minH: 0.25,
+    maxH: 1.0,
+  },
+  glow_mushroom: {
+    url: "/assets/models/flora/glow_mushroom.glb",
+    layer: "glow_mushroom",
+    targetHeight: 0.32,
+    targetSize: 0.36,
+    normalizeByMaxDim: true,
+    embedOffset: -0.04,
+    minH: 0.10,
+    maxH: 0.68,
+  },
+  coral_reef: {
+    url: "/assets/models/flora/coral_reef.glb",
+    layer: "coral_reef",
+    targetHeight: 0.28,
+    targetSize: 0.48,
+    normalizeByMaxDim: true,
+    embedOffset: -0.04,
+    minH: -0.12,
+    maxH: -0.005,
+  },
 };
 
 function _pickLayerSpecies(spot, layer, idx = 0) {
@@ -187,7 +313,13 @@ function _pickLayerSpecies(spot, layer, idx = 0) {
     if (dense.length > 0) return dense[idx % dense.length];
   }
   if (layer === "inland_rock") {
-    const order = ["cliff_stone", "desert_boulder", "boulder_rock", "scree_stones"].filter((k) => pool.includes(k));
+    const order = ["cliff_stone", "basalt_rock", "canyon_rock", "desert_boulder", "boulder_rock", "scree_stones"].filter(
+      (k) => pool.includes(k)
+    );
+    if (order.length > 0) return order[idx % order.length];
+  }
+  if (layer === "rock") {
+    const order = ["moss_rock", "mossy_boulder"].filter((k) => pool.includes(k));
     if (order.length > 0) return order[idx % order.length];
   }
   if (layer === "inland_rock_hero") {
@@ -214,10 +346,17 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
     mat.depthWrite = true;
   }
   const isRock =
-    layer === "rock" || layer === "inland_rock" || layer === "inland_rock_hero" || layer === "coastal_rock";
-  const isRockOrWood = isRock || layer === "driftwood";
+    layer === "rock" ||
+    layer === "inland_rock" ||
+    layer === "inland_rock_hero" ||
+    layer === "coastal_rock" ||
+    layer === "stone_arch" ||
+    layer === "dino_fossil";
+  const isWood = layer === "driftwood" || layer === "dead_tree" || layer === "fallen_log";
+  const isSpecial = layer === "crystal_cluster" || layer === "glow_mushroom" || layer === "coral_reef";
+  const isRockOrWood = isRock || isWood || isSpecial;
   if (typeof mat.roughness === "number") {
-    mat.roughness = Math.max(mat.roughness, isRock ? 0.88 : 0.74);
+    mat.roughness = Math.max(mat.roughness, isRock ? 0.88 : isWood ? 0.85 : 0.72);
   }
   if (typeof mat.metalness === "number") {
     mat.metalness = 0.0;
@@ -240,6 +379,15 @@ function _normalizeFloraMaterial(srcMat, layer, species = "") {
   if (!isRockOrWood) {
     mat.emissive = new THREE.Color("#182c0e");
     mat.emissiveIntensity = 0.28;
+  } else if (layer === "glow_mushroom") {
+    mat.emissive = new THREE.Color("#2dd4bf");
+    mat.emissiveIntensity = 0.35;
+  } else if (layer === "crystal_cluster") {
+    mat.emissive = new THREE.Color("#7dd3fc");
+    mat.emissiveIntensity = 0.30;
+  } else if (layer === "coral_reef") {
+    mat.emissive = new THREE.Color("#0f3b3e");
+    mat.emissiveIntensity = 0.12;
   }
   mat.needsUpdate = true;
   return mat;
@@ -311,6 +459,14 @@ export function loadAndPopulatePrehistoricFlora(
   const coastalRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.coastalRockSpots || [];
   const inlandRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.inlandRockSpots || [];
   const heroRockSpots = Array.isArray(spotsInput) ? [] : spotsInput.heroRockSpots || [];
+  const deadTreeSpots = Array.isArray(spotsInput) ? [] : spotsInput.deadTreeSpots || [];
+  const fallenLogSpots = Array.isArray(spotsInput) ? [] : spotsInput.fallenLogSpots || [];
+  const stoneArchSpots = Array.isArray(spotsInput) ? [] : spotsInput.stoneArchSpots || [];
+  const dinoFossilSpots = Array.isArray(spotsInput) ? [] : spotsInput.dinoFossilSpots || [];
+  const crystalSpots = Array.isArray(spotsInput) ? [] : spotsInput.crystalSpots || [];
+  const mushroomSpots = Array.isArray(spotsInput) ? [] : spotsInput.mushroomSpots || [];
+  const coralSpots = Array.isArray(spotsInput) ? [] : spotsInput.coralSpots || [];
+  const volcanoBasaltSpots = Array.isArray(spotsInput) ? [] : spotsInput.volcanoBasaltSpots || [];
 
   for (let i = 0; i < treeSpots.length; i++) {
     buckets[_pickLayerSpecies(treeSpots[i], "tree", i)].push(treeSpots[i]);
@@ -324,8 +480,8 @@ export function loadAndPopulatePrehistoricFlora(
   for (let i = 0; i < heroRockSpots.length; i++) {
     buckets[_pickLayerSpecies(heroRockSpots[i], "inland_rock_hero", i)].push(heroRockSpots[i]);
   }
-  for (const spot of mossRockSpots) {
-    buckets.moss_rock.push(spot);
+  for (let i = 0; i < mossRockSpots.length; i++) {
+    buckets[_pickLayerSpecies(mossRockSpots[i], "rock", i)].push(mossRockSpots[i]);
   }
   for (const spot of coastalPalmSpots) {
     buckets.coastal_palm.push(spot);
@@ -338,6 +494,30 @@ export function loadAndPopulatePrehistoricFlora(
   }
   for (const spot of coastalRockSpots) {
     buckets.coastal_rock.push(spot);
+  }
+  for (const spot of deadTreeSpots) {
+    buckets.dead_tree.push(spot);
+  }
+  for (const spot of fallenLogSpots) {
+    buckets.fallen_log.push(spot);
+  }
+  for (const spot of stoneArchSpots) {
+    buckets.stone_arch.push(spot);
+  }
+  for (const spot of dinoFossilSpots) {
+    buckets.dino_fossil.push(spot);
+  }
+  for (const spot of crystalSpots) {
+    buckets.crystal_cluster.push(spot);
+  }
+  for (const spot of mushroomSpots) {
+    buckets.glow_mushroom.push(spot);
+  }
+  for (const spot of coralSpots) {
+    buckets.coral_reef.push(spot);
+  }
+  for (const spot of volcanoBasaltSpots) {
+    buckets.basalt_rock.push(spot);
   }
 
   const dummy = new THREE.Object3D();
@@ -380,8 +560,12 @@ export function loadAndPopulatePrehistoricFlora(
                 : 0.78 + ((seed * 0.6180339887) % 1.0) * 0.57;
             const sc = baseSc * scaleMul;
             const yaw = (seed * 2.39996323) % (Math.PI * 2);
-            const tiltX = (((seed * 0.381966) % 1.0) - 0.5) * 0.22;
-            const tiltZ = (((seed * 0.754877) % 1.0) - 0.5) * 0.22;
+            const tiltAmp =
+              cfg.layer === "stone_arch" || cfg.layer === "dino_fossil" || cfg.layer === "fallen_log"
+                ? 0.08
+                : 0.22;
+            const tiltX = (((seed * 0.381966) % 1.0) - 0.5) * tiltAmp;
+            const tiltZ = (((seed * 0.754877) % 1.0) - 0.5) * tiltAmp;
 
             qAlign.setFromUnitVectors(UP_Y, dir);
             qYaw.setFromAxisAngle(UP_Y, yaw);

@@ -360,8 +360,8 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
           smoothstep(0.50, 1.0, sporeTone)
         );
         vec3 sporeInlandCol = mix(sporeTriAlbedo, sporeLushCol, smoothstep(0.18, 0.82, vSporeLush));
-        vec3 eldenVolcanoBasalt = mix(vec3(0.11, 0.085, 0.075), vec3(0.24, 0.175, 0.145), sporeTone);
-        sporeInlandCol = mix(sporeInlandCol, eldenVolcanoBasalt, smoothstep(0.02, 0.92, vSporeVolcano) * 0.88);
+        vec3 eldenVolcanoBasalt = mix(vec3(0.14, 0.105, 0.088), vec3(0.28, 0.20, 0.155), sporeTone);
+        sporeInlandCol = mix(sporeInlandCol, eldenVolcanoBasalt, smoothstep(0.02, 0.94, vSporeVolcano) * 0.84);
 
         // Coastal beach shading: dry sunlit sand, wet tidal sand, and submerged sandy shoal
         float sporeSandGrain = 0.88 + 0.22 * sporeTone;

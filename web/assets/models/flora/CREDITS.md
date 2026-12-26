@@ -101,3 +101,74 @@ All 4 prehistoric tree `.glb` models in `web/assets/models/flora/` were download
     - **Author**: Fabi_G (`@plasmaernst`, https://sketchfab.com/plasmaernst)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/stone-pile01-2aaf12b5892e4f81afd3e1dd4c5c197b
+
+
+21. **`dead_tree.glb`** — *Dead Tree*
+    - **Author**: Пень (`@penb`, https://sketchfab.com/penb)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/dead-tree-4729035baa714dafba9fa0a59ca38241
+
+22. **`pine_tree.glb`** — *Stylized Pine Tree - Free PBR Game Asset*
+    - **Author**: Anton 3D (`@Manalishi`, https://sketchfab.com/Manalishi)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/stylized-pine-tree-free-pbr-game-asset-7a67d4d78f76412faf3ecc2d99b3c85d
+
+23. **`fern_low.glb`** — *Low Poly Fern*
+    - **Author**: Logan S. (`@Logan_S`, https://sketchfab.com/Logan_S)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/low-poly-fern-f440280792f34d4cad97ca8bca8194fc
+
+24. **`tropical_plant.glb`** — *Tropical plant*
+    - **Author**: adam127 (`@adam127`, https://sketchfab.com/adam127)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/tropical-plant-7365d3fc0eb148028c751364dd172952
+
+25. **`bush_compact.glb`** — *bush*
+    - **Author**: lev26 (`@levandreev23032010`, https://sketchfab.com/levandreev23032010)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/bush-844e6a315757431da97efb5f17383bb5
+
+26. **`basalt_rock.glb`** — *Rock - Basalt*
+    - **Author**: yonimantz (`@yonimantz09`, https://sketchfab.com/yonimantz09)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/rock-basalt-9c42ca8140994bfca5029cf61b431214
+
+27. **`mossy_boulder.glb`** — *Realistic Mossy Boulder/Rock | Games |Films*
+    - **Author**: 3D Environment Artist Shop (`@3d-artist-shop`, https://sketchfab.com/3d-artist-shop)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/realistic-mossy-boulderrock-games-films-b22f2cae465e4445b598353df55c805a
+
+28. **`canyon_rock.glb`** — *Rock (17)*
+    - **Author**: mohamedhussien (`@mohamedhussien`, https://sketchfab.com/mohamedhussien)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/rock-17-e7778771c06d4705a80cccb23a471d5c
+
+29. **`stone_arch.glb`** — *Stone Arch*
+    - **Author**: KAI_DSGN (`@KAI_Dsgn`, https://sketchfab.com/KAI_Dsgn)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/stone-arch-a54dc19752cf4908aaa32ebf46cee13d
+
+30. **`fallen_log.glb`** — *Fallen Log / Mossy Tree Log - Low Poly*
+    - **Author**: wallstreetgoat (`@wallstreetgoat`, https://sketchfab.com/wallstreetgoat)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/fallen-log-mossy-tree-log-low-poly-f8a3e230ad4a4b4fa98e5bd16e45e723
+
+31. **`glow_mushroom.glb`** — *Glowing Mushroom*
+    - **Author**: Meleagors (`@Meleagors`, https://sketchfab.com/Meleagors)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/glowing-mushroom-3307733b41c2477e8ec5c854939fbbd6
+
+32. **`dino_fossil.glb`** — *Trike skull*
+    - **Author**: MikeBG (`@MikeBG`, https://sketchfab.com/MikeBG)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/trike-skull-a3ebe01959fb4023b50d58da6b41fa44
+
+33. **`crystal_cluster.glb`** — *Stylized Crystal Cluster*
+    - **Author**: Agustín Hönnun (`@Agustin_Honnun`, https://sketchfab.com/Agustin_Honnun)
+    - **License**: Sketchfab Standard License (Free)
+    - **Source**: https://sketchfab.com/3d-models/stylized-crystal-cluster-410d4621cb1b4f498628e3a8d402d5f7
+
+34. **`coral_reef.glb`** — *Coral*
+    - **Author**: _dark_alice_ (`@dark_alice`, https://sketchfab.com/dark_alice)
+    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+    - **Source**: https://sketchfab.com/3d-models/coral-2a3de20eda2748719133d0f5133af07c

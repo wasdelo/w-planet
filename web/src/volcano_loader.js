@@ -248,7 +248,7 @@ export function createVolcanoController(options = {}) {
     lavaMeshes.push(mesh);
   }
 
-  // Occasional soft smoke puffs (pool of 14 sprites)
+  // Occasional soft smoke puffs (pool of 14 sprites) + 3 lower-flank fumarole steam wisps (pool of 9)
   const SMOKE_COUNT = 14;
   const smokeSprites = [];
   const smokeMaterials = [];
@@ -276,6 +276,35 @@ export function createVolcanoController(options = {}) {
       startScale: 0.35,
       endScale: 1.35,
       peakOpacity: 0.24,
+    });
+  }
+
+  const fumaroleVents = [
+    { x: 1.55, y: 0.22, z: 0.55 },
+    { x: -1.15, y: 0.24, z: 1.35 },
+    { x: -0.45, y: 0.20, z: -1.62 },
+  ];
+  const fumaroleWisps = [];
+  for (let i = 0; i < 9; i++) {
+    const fMat = new THREE.SpriteMaterial({
+      map: smokeTex,
+      color: "#e2e8f0",
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const fSp = new THREE.Sprite(fMat);
+    fSp.visible = false;
+    fxGroup.add(fSp);
+    smokeMaterials.push(fMat);
+    fumaroleWisps.push({
+      sprite: fSp,
+      mat: fMat,
+      ventIdx: i % fumaroleVents.length,
+      phase: (i * 0.37) % 1.0,
+      speed: 0.24 + _hashU(i * 19 + 5) * 0.14,
+      driftX: (_hashU(i * 23 + 2) - 0.5) * 0.14,
+      driftZ: (_hashU(i * 29 + 4) - 0.5) * 0.14,
     });
   }
 
@@ -314,7 +343,7 @@ export function createVolcanoController(options = {}) {
         box.getCenter(center);
 
         const horizSpan = Math.max(0.001, size.x, size.z);
-        const targetSpan = VOLCANO_BASE_RADIUS * 2.25;
+        const targetSpan = VOLCANO_BASE_RADIUS * 2.45;
         const scale = targetSpan / horizSpan;
 
         model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
@@ -338,27 +367,31 @@ export function createVolcanoController(options = {}) {
         const vDir = new THREE.Vector3();
         const invMat = new THREE.Matrix4();
         const warmRockTint = new THREE.Color("#ccb39e");
+        const skirtTerrainBlend = new THREE.Color("#8b684f");
+        const upperConeTint = new THREE.Color("#ffffff");
+        const tmpVCol = new THREE.Color();
         const baseLocalRadius = targetSpan * 0.5;
 
         model.traverse((obj) => {
           if (!obj.isMesh || !obj.geometry) return;
 
           // Conform vertices to local spherical terrain so base merges seamlessly into crust
-          if (sampleTerrainHeight) {
-            const geom = obj.geometry.clone();
-            obj.geometry = geom;
-            const posAttr = geom.attributes.position;
-            invMat.copy(obj.matrixWorld).invert();
+          const geom = obj.geometry.clone();
+          obj.geometry = geom;
+          const posAttr = geom.attributes.position;
+          const vColArr = new Float32Array(posAttr.count * 3);
+          invMat.copy(obj.matrixWorld).invert();
 
-            for (let i = 0; i < posAttr.count; i++) {
-              vLocal.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
-              const hNorm = THREE.MathUtils.clamp(vLocal.y / Math.max(0.01, scaledHeight), 0, 1);
-              const rNorm = THREE.MathUtils.clamp(
-                Math.hypot(vLocal.x, vLocal.z) / Math.max(0.01, baseLocalRadius),
-                0,
-                1.2
-              );
+          for (let i = 0; i < posAttr.count; i++) {
+            vLocal.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+            const hNorm = THREE.MathUtils.clamp(vLocal.y / Math.max(0.01, scaledHeight), 0, 1);
+            const rNorm = THREE.MathUtils.clamp(
+              Math.hypot(vLocal.x, vLocal.z) / Math.max(0.01, baseLocalRadius),
+              0,
+              1.2
+            );
 
+            if (sampleTerrainHeight) {
               vDir
                 .copy(VOLCANO_CENTER)
                 .multiplyScalar(anchorRadius)
@@ -370,34 +403,50 @@ export function createVolcanoController(options = {}) {
 
               const ang = Math.atan2(vLocal.z, vLocal.x);
               const rOrg =
-                rNorm * (1.0 + 0.09 * Math.sin(ang * 5.0) + 0.05 * Math.cos(ang * 9.0));
+                rNorm * (1.0 + 0.14 * Math.sin(ang * 5.0) + 0.08 * Math.cos(ang * 9.0));
               const skirtW =
-                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.45)) *
-                THREE.MathUtils.smoothstep(rOrg, 0.22, 0.85);
+                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.48)) *
+                THREE.MathUtils.smoothstep(rOrg, 0.18, 0.72);
               const outerTuck =
-                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.35)) *
-                THREE.MathUtils.smoothstep(rOrg, 0.58, 0.92);
-              const baseFollow = localGroundY * (1.0 - hNorm * 0.72);
+                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.38)) *
+                THREE.MathUtils.smoothstep(rOrg, 0.46, 0.78);
+              const baseFollow = localGroundY * (1.0 - hNorm * 0.78);
               vLocal.y =
-                THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.14, skirtW) -
-                outerTuck * 0.28;
+                THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.16, skirtW) -
+                outerTuck * 0.44;
 
               vLocal.applyMatrix4(invMat);
               posAttr.setXYZ(i, vLocal.x, vLocal.y, vLocal.z);
             }
+
+            // Smooth per-vertex color blend from warm terrain brown at skirt to natural basalt above
+            const skirtColMask = (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.04, 0.38)) *
+              THREE.MathUtils.smoothstep(rNorm, 0.22, 0.78);
+            tmpVCol.lerpColors(upperConeTint, skirtTerrainBlend, skirtColMask * 0.65);
+            vColArr[i * 3] = tmpVCol.r;
+            vColArr[i * 3 + 1] = tmpVCol.g;
+            vColArr[i * 3 + 2] = tmpVCol.b;
+          }
+          if (sampleTerrainHeight) {
             posAttr.needsUpdate = true;
             geom.computeVertexNormals();
           }
+          geom.setAttribute("color", new THREE.BufferAttribute(vColArr, 3));
 
           glbResources.push(obj.geometry);
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of mats) {
-            if (!m) continue;
-            if (typeof m.roughness === "number") m.roughness = Math.max(m.roughness, 0.88);
-            if (typeof m.metalness === "number") m.metalness = Math.min(m.metalness, 0.06);
-            if (m.color) m.color.multiply(warmRockTint);
-            glbResources.push(m);
-          }
+          const srcMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const clonedMats = srcMats.map((m) => {
+            if (!m) return m;
+            const cm = m.clone();
+            if (typeof cm.roughness === "number") cm.roughness = Math.max(cm.roughness, 0.88);
+            if (typeof cm.metalness === "number") cm.metalness = Math.min(cm.metalness, 0.06);
+            if (cm.color) cm.color.multiply(warmRockTint);
+            cm.vertexColors = true;
+            cm.needsUpdate = true;
+            glbResources.push(cm);
+            return cm;
+          });
+          obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
         });
 
         glbRoot = model;
@@ -484,6 +533,16 @@ export function createVolcanoController(options = {}) {
           }
           posAttr.needsUpdate = true;
           ch.geo.computeVertexNormals();
+        }
+
+        // Snap lower-flank fumarole vents onto the volcano piedmont
+        for (const v of fumaroleVents) {
+          rayOrigin.set(v.x, scaledHeight + 2.0, v.z);
+          raycaster.set(rayOrigin, rayDown);
+          const hits = raycaster.intersectObject(model, true);
+          if (hits.length > 0) {
+            v.y = hits[0].point.y + 0.05;
+          }
         }
       },
       undefined,
@@ -599,6 +658,24 @@ export function createVolcanoController(options = {}) {
       const fadeIn = Math.min(1, p / 0.18);
       const fadeOut = Math.max(0, 1 - Math.pow(p, 1.35));
       s.mat.opacity = s.peakOpacity * fadeIn * fadeOut;
+    }
+
+    // 5. Subtle lower-flank fumarole steam wisps
+    for (const w of fumaroleWisps) {
+      w.phase = (w.phase + w.speed * safeDt) % 1.0;
+      const p = w.phase;
+      const v = fumaroleVents[w.ventIdx];
+      w.sprite.visible = true;
+      w.sprite.position.set(
+        v.x + w.driftX * p,
+        v.y + p * 0.62,
+        v.z + w.driftZ * p
+      );
+      const sc = THREE.MathUtils.lerp(0.14, 0.56, p);
+      w.sprite.scale.set(sc, sc, 1);
+      const fIn = Math.min(1, p / 0.22);
+      const fOut = Math.max(0, 1 - Math.pow(p, 1.3));
+      w.mat.opacity = 0.16 * fIn * fOut;
     }
   }
 
