@@ -336,6 +336,87 @@ class GraphEcosystemTests(unittest.TestCase):
         sky_species = list(assign_species_for_realm("sky", sky_clusters).values())
         self.assertEqual(len(set(sky_species)), 3)
 
+    def test_combined_broth_collects_inbox_seeds_and_leaves_without_starving_dinosaurs(self) -> None:
+        snap = _make_snapshot_from_clusters(
+            clusters=[
+                ("A", ["A1", "A2", "A3", "A4"], "AI", 4, "consolidata"),
+                ("B", ["B1", "B2", "B3", "B4"], "Design", 3, "in-corso"),
+                ("C", ["C1", "C2", "C3", "C4"], "Marketing", 2, "consolidata"),
+                ("D", ["D1", "D2", "D3", "D4"], "AI", 3, "consolidata"),
+                ("E", ["E1", "E2", "E3", "E4"], "Design", 2, "in-corso"),
+                ("F", ["F1", "F2", "F3", "F4"], "Marketing", 3, "consolidata"),
+            ],
+        )
+        # Attach an inbox note, a seed note, a degree-1 leaf, and draft notes to Cluster A
+        inbox_path = "00 - Inbox/Germina1.md"
+        seed_path = "03 - Risorse/Note Atomiche/Seme1.md"
+        leaf_path = "03 - Risorse/Note Atomiche/Foglia1.md"
+        draft_path = "03 - Risorse/Note Atomiche/Bozza1.md"
+        distill_path = "03 - Risorse/Note Atomiche/Distill1.md"
+        snap.stem_map["Germina1"] = inbox_path
+        snap.stem_map["Seme1"] = seed_path
+        snap.stem_map["Foglia1"] = leaf_path
+        snap.stem_map["Bozza1"] = draft_path
+        snap.stem_map["Distill1"] = distill_path
+        snap.notes.extend(
+            [
+                NoteRecord(
+                    path=inbox_path,
+                    stem="Germina1",
+                    title="Germina1",
+                    category="inbox",
+                    is_noise=False,
+                    meta={"stato": "in-corso", "area": "[[MOC - AI]]"},
+                    wikilinks=["A1", "A2"],
+                ),
+                NoteRecord(
+                    path=seed_path,
+                    stem="Seme1",
+                    title="Seme1",
+                    category="atomic",
+                    is_noise=False,
+                    meta={"stato": "seme", "area": "[[MOC - AI]]"},
+                    wikilinks=["A2", "A3"],
+                ),
+                NoteRecord(
+                    path=leaf_path,
+                    stem="Foglia1",
+                    title="Foglia1",
+                    category="atomic",
+                    is_noise=False,
+                    meta={"stato": "consolidata", "area": "[[MOC - AI]]"},
+                    wikilinks=["A1"],
+                ),
+                NoteRecord(
+                    path=draft_path,
+                    stem="Bozza1",
+                    title="Bozza1",
+                    category="atomic",
+                    is_noise=False,
+                    meta={"stato": "bozza", "area": "[[MOC - AI]]"},
+                    wikilinks=["A1", "A3"],
+                ),
+                NoteRecord(
+                    path=distill_path,
+                    stem="Distill1",
+                    title="Distill1",
+                    category="atomic",
+                    is_noise=False,
+                    meta={"stato": "da-distillare", "area": "[[MOC - AI]]"},
+                    wikilinks=["A2", "A4"],
+                ),
+            ]
+        )
+        payload = build_planet_payload(snap, today="2026-12-12")
+        plankton_ids = {pl["id"] for pl in payload["plankton"]}
+        self.assertIn(inbox_path, plankton_ids)
+        self.assertIn(seed_path, plankton_ids)
+        self.assertIn(leaf_path, plankton_ids)
+        self.assertIn(draft_path, plankton_ids)
+        self.assertIn(distill_path, plankton_ids)
+        for c in payload["creatures"]:
+            self.assertGreaterEqual(len(c["stars"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
