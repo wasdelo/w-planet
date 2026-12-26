@@ -677,7 +677,7 @@ export function searchPlanetEntities(payload, query, limit = 18) {
         type: "crater",
         id: "crater:__broth__",
         title: "Brodo Primordiale",
-        subtitle: `${plankton.length} ${plankton.length === 1 ? "microbo" : "microbi"} nel cratere`,
+        subtitle: `${plankton.length} ${plankton.length === 1 ? "organismo" : "organismi"} nel cratere`,
         badge: "Cratere",
         dotColor: "#86efac",
         score: 0,
@@ -755,7 +755,7 @@ export function searchPlanetEntities(payload, query, limit = 18) {
   for (const m of plankton) {
     const mTitle = m.label || m.id;
     const mPrimary = normalizeSearchText(mTitle);
-    const mSecondary = normalizeSearchText(`${m.area || ""} ${m.excerpt || ""} brodo primordiale cratere microbo`);
+    const mSecondary = normalizeSearchText(`${m.area || ""} ${m.excerpt || ""} brodo primordiale cratere organismo organismi`);
     const mAll = `${mPrimary} ${mSecondary}`;
     if (!tokens.every((t) => mAll.includes(t))) continue;
 
@@ -772,7 +772,7 @@ export function searchPlanetEntities(payload, query, limit = 18) {
       microbeId: m.id,
       title: mTitle,
       subtitle: `Brodo Primordiale${m.area ? ` · ${m.area}` : ""}${m.excerpt ? ` · ${m.excerpt}` : ""}`,
-      badge: "Microbo",
+      badge: "Organismo",
       dotColor: m.hex || "#86efac",
       score,
     });
@@ -1274,7 +1274,7 @@ export function initHudController({
     currentPayload = payload;
     const st = payload?.stats || {};
     if (statsEl) {
-      statsEl.textContent = `Cielo ${st.sky_count ?? 0} · Terra ${st.land_count ?? 0} · Oceano ${st.ocean_count ?? 0} · Microbi ${st.plankton_count ?? 0}`;
+      statsEl.textContent = `Cielo ${st.sky_count ?? 0} · Terra ${st.land_count ?? 0} · Oceano ${st.ocean_count ?? 0} · Organismi ${st.plankton_count ?? 0}`;
     }
     if (bannerEl) {
       if (payload.vault_status === "permission_denied") {
@@ -1376,7 +1376,7 @@ export function initHudController({
           <div class="card-eyebrow">Brodo Primordiale · Cratere</div>
           <button id="btn-minimize-card" class="icon-btn card-min-btn" type="button" title="Riduci ad icona" aria-label="Riduci scheda ad icona">—</button>
         </div>
-        <div class="card-title">Microbi nel Cratere (${microbes.length})</div>
+        <div class="card-title">Organismi nel Cratere (${microbes.length})</div>
         ${listHtml}
         <div class="card-actions">
           ${birthCtrl ? `<button id="btn-simulate-hatch" class="card-btn card-btn-hatch" type="button">✦ Simula schiusa</button>` : ""}
@@ -1853,7 +1853,7 @@ export function initHudController({
       );
       if (insideCrater && tooltipEl) {
         const count = (currentPayload?.plankton || []).length;
-        tooltipEl.innerHTML = `<strong>Brodo Primordiale</strong> · ${count} ${count === 1 ? "microbo" : "microbi"}`;
+        tooltipEl.innerHTML = `<strong>Brodo Primordiale</strong> · ${count} ${count === 1 ? "organismo" : "organismi"}`;
         tooltipEl.style.left = `${ev.clientX + 14}px`;
         tooltipEl.style.top = `${ev.clientY + 14}px`;
         tooltipEl.classList.remove("hidden");
