@@ -368,11 +368,19 @@ export function createVolcanoController(options = {}) {
               const exactR = planetRadius + Math.max(0.05, sampleTerrainHeight(vDir)) * terrainAmp;
               const localGroundY = exactR - anchorRadius;
 
+              const ang = Math.atan2(vLocal.z, vLocal.x);
+              const rOrg =
+                rNorm * (1.0 + 0.09 * Math.sin(ang * 5.0) + 0.05 * Math.cos(ang * 9.0));
               const skirtW =
                 (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.45)) *
-                THREE.MathUtils.smoothstep(rNorm, 0.22, 0.88);
+                THREE.MathUtils.smoothstep(rOrg, 0.22, 0.85);
+              const outerTuck =
+                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.35)) *
+                THREE.MathUtils.smoothstep(rOrg, 0.58, 0.92);
               const baseFollow = localGroundY * (1.0 - hNorm * 0.72);
-              vLocal.y = THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.12, skirtW);
+              vLocal.y =
+                THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.14, skirtW) -
+                outerTuck * 0.28;
 
               vLocal.applyMatrix4(invMat);
               posAttr.setXYZ(i, vLocal.x, vLocal.y, vLocal.z);
