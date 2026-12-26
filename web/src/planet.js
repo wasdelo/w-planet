@@ -29,7 +29,7 @@ export const ISLAND_C_CENTER = new THREE.Vector3(-0.10, -0.08, -0.99).normalize(
 // Natural circular volcanic/impact crater (~10% of Island C) filled with greenish water
 export const CRATER_CENTER = new THREE.Vector3(-0.145, -0.01, -0.989).normalize();
 export const CRATER_RADIUS_RAD = 0.212;
-export const CRATER_WATER_H = 0.53;
+export const CRATER_WATER_H = 0.545;
 const CRATER_T1 = new THREE.Vector3().crossVectors(UP_Y, CRATER_CENTER).normalize();
 const CRATER_T2 = new THREE.Vector3().crossVectors(CRATER_CENTER, CRATER_T1).normalize();
 
@@ -1563,8 +1563,8 @@ export function createPrimordialPlanet(planktonList = []) {
   _updateOpenOceanWaves(0);
 
   // 2b. Elevated greenish crater lake inside Island C's natural crater
-  const lakeRadialSegs = 24;
-  const lakeAngSegs = 48;
+  const lakeRadialSegs = 40;
+  const lakeAngSegs = 96;
   const lakeVertCount = (lakeRadialSegs + 1) * (lakeAngSegs + 1);
   const lakePos = new Float32Array(lakeVertCount * 3);
   const lakeNorm = new Float32Array(lakeVertCount * 3);

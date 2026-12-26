@@ -783,6 +783,12 @@ export function createCraterLakeMaterial() {
             sin(dot(dir, vec3(0.25, -0.82, 0.51)) * 96.0 + uTime * 2.4) * 0.005) *
           edgeDamp;
 
+        float shoreBob =
+          sin(dot(dir, vec3(0.58, -0.52, 0.63)) * 34.0 + uTime * 1.25) *
+          0.004 *
+          smoothstep(0.02, 0.10, aLakeDepth) *
+          (1.0 - smoothstep(0.14, 0.34, aLakeDepth));
+
         float wakeH = 0.0;
         for (int i = 0; i < 12; i++) {
           float strength = uMicrobePos[i].w;
@@ -814,7 +820,7 @@ export function createCraterLakeMaterial() {
           wakeH += bodyRipple * 0.006 * strength * edgeDamp;
         }
 
-        vec3 displaced = position + normal * (ripple + wakeH);
+        vec3 displaced = position + normal * (ripple + shoreBob + wakeH);
         vLocalPos = displaced;
         vec4 wp = modelMatrix * vec4(displaced, 1.0);
         vWorldPos = wp.xyz;
@@ -918,7 +924,17 @@ export function createCraterLakeMaterial() {
         float wakeAmt = clamp(wakeTint * 0.18, 0.0, 0.16);
         col = mix(col, vec3(0.20, 0.62, 0.58), wakeAmt);
 
-        float edgeFade = smoothstep(0.0, 0.06, vLakeDepth);
+        float shoreWave1 = sin(dot(dir, vec3(0.62, 0.48, -0.62)) * 28.0 + uTime * 1.15);
+        float shoreWave2 = cos(dot(dir, vec3(-0.54, 0.68, 0.49)) * 39.0 - uTime * 0.90);
+        float shoreWave3 = sin(ripples * 10.5 - uTime * 1.35);
+        float shoreLap = (shoreWave1 * 0.45 + shoreWave2 * 0.35 + shoreWave3 * 0.20) * 0.022;
+        float lapDepth = vLakeDepth + shoreLap * smoothstep(0.32, 0.04, vLakeDepth);
+        float edgeFade = smoothstep(0.026, 0.25, lapDepth);
+
+        float edgeBand = smoothstep(0.03, 0.13, lapDepth) * (1.0 - smoothstep(0.13, 0.30, lapDepth));
+        float shoreRipple = 0.5 + 0.5 * sin(vLakeDepth * 52.0 - uTime * 1.45 + ripples * 5.0);
+        float edgeShimmer = edgeBand * smoothstep(0.55, 0.92, shoreRipple) * 0.16;
+        col = mix(col, vec3(0.20, 0.54, 0.52), edgeShimmer);
         float bioFlow = fbm3D(vLocalPos * 0.85 + vec3(uTime * 0.025, -uTime * 0.02, uTime * 0.03));
         float bioVeins = smoothstep(0.36, 0.78, bioFlow * 0.65 + ripples * 0.35);
         float nightMask = 1.0 - smoothstep(-0.28, 0.24, dot(nWorld, sunDir));
