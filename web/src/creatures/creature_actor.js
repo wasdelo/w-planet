@@ -16,8 +16,15 @@ import {
 } from "./species_profiles.js";
 
 const _tmpMatrix = new THREE.Matrix4();
+const _normInvMatrix = new THREE.Matrix4();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpVec = new THREE.Vector3();
+const _bPos = new THREE.Vector3();
+const _bNorm = new THREE.Vector3();
+const _bBinorm = new THREE.Vector3();
+const _accPos = new THREE.Vector3();
+const _accNorm = new THREE.Vector3();
+const _accBinorm = new THREE.Vector3();
 const _pitchAxis = new THREE.Vector3(1, 0, 0);
 
 function _hashId(id) {
@@ -192,6 +199,8 @@ export class CreatureActor {
     this.glbTorsoBone = null;
     this.glbTorsoChain = null;
     this.glbTorsoRestPos = null;
+    this.glbBoundBones = [];
+    this.glbScale = 1.0;
     this.restBlend = 0;
     this.turnBank = 0;
     this._idlePhase = _hashId(creatureData.id) * Math.PI * 2;
@@ -205,6 +214,9 @@ export class CreatureActor {
 
     // Clean up any previous GLB root if hot-swapping
     if (this.glbRoot) {
+      if (this.constellation.group.parent === this.glbRoot) {
+        this.glbRoot.remove(this.constellation.group);
+      }
       this.bodyPivot.remove(this.glbRoot);
       for (const m of this.glbMaterials) m.dispose();
       this.glbMaterials = [];
@@ -241,6 +253,8 @@ export class CreatureActor {
     this.glbBaseSpineFrames = prepared.medialSpine;
     this.glbTorsoBone = prepared.torsoBone || null;
     this.glbTorsoRestPos = prepared.torsoRestPos ? prepared.torsoRestPos.clone() : null;
+    this.glbBoundBones = prepared.boundBones || [];
+    this.glbScale = prepared.scale || 1.0;
     this.glbTorsoChain = null;
     if (this.glbTorsoBone && this.glbRoot) {
       const chain = [];
@@ -279,6 +293,7 @@ export class CreatureActor {
       this.hitMeshes.push(mesh);
     }
     this.bodyPivot.add(this.glbRoot);
+    this.glbRoot.add(this.constellation.group);
 
     const headBase = interpolateSpineFrame(this.glbBaseSpineFrames, 0.10, _scratchFrame);
     this.roarRingMesh.position.set(headBase.pos.x, headBase.pos.y, headBase.pos.z + 0.15);
@@ -379,41 +394,99 @@ export class CreatureActor {
           );
         }
       }
-      let boneDx = 0;
-      let boneDy = 0;
-      let boneDz = 0;
-      if (this.glbTorsoBone && this.glbTorsoRestPos && this.glbHasAnimation) {
-        if (this.glbTorsoChain && this.glbTorsoChain.length > 0) {
-          _tmpMatrix.identity();
-          for (let i = 0; i < this.glbTorsoChain.length; i++) {
-            const node = this.glbTorsoChain[i];
-            node.updateMatrix();
-            _tmpMatrix.multiply(node.matrix);
+      if (this.glbHasAnimation && this.glbBoundBones.length > 0) {
+        let hasWorldFallback = false;
+        for (let b = 0; b < this.glbBoundBones.length; b++) {
+          const entry = this.glbBoundBones[b];
+          if (entry.chain && entry.chain.length > 0) {
+            entry.curMatrix.identity();
+            for (let k = 0; k < entry.chain.length; k++) {
+              const node = entry.chain[k];
+              node.updateMatrix();
+              entry.curMatrix.multiply(node.matrix);
+            }
+          } else {
+            if (!hasWorldFallback) {
+              this.glbRoot.updateMatrixWorld(true);
+              _normInvMatrix.copy(this.glbRoot.matrixWorld).invert();
+              hasWorldFallback = true;
+            }
+            entry.curMatrix.multiplyMatrices(_normInvMatrix, entry.bone.matrixWorld);
           }
-          _tmpVec.setFromMatrixPosition(_tmpMatrix);
-        } else {
-          this.glbRoot.updateMatrixWorld(true);
-          this.glbTorsoBone.getWorldPosition(_tmpVec);
-          this.glbRoot.worldToLocal(_tmpVec);
         }
-        boneDx = Math.max(-0.35, Math.min(0.35, _tmpVec.x - this.glbTorsoRestPos.x));
-        boneDy = Math.max(-0.35, Math.min(0.35, _tmpVec.y - this.glbTorsoRestPos.y));
-        boneDz = Math.max(-0.35, Math.min(0.35, _tmpVec.z - this.glbTorsoRestPos.z));
-      }
-      const len = Math.max(0.5, this.profile.length);
-      for (let i = 0; i < this.glbBaseSpineFrames.length; i++) {
-        const base = this.glbBaseSpineFrames[i];
-        const curr = this.currentSpineFrames[i];
-        const spineFrac = Math.min(1, Math.max(0, 0.5 - base.pos.z / len));
-        const waveX =
-          effWaveAmp > 0.0005
-            ? Math.sin(elapsed * this.profile.gaitSpeed - spineFrac * 4.6) *
-              effWaveAmp *
-              (0.12 + 0.88 * spineFrac)
-            : 0;
-        const nodY = base.t < 0.28 ? -this.nodAmount * ((0.28 - base.t) / 0.28) * 0.22 : 0;
-        const breathY = effWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 : 0;
-        curr.pos.set(base.pos.x + waveX + boneDx, base.pos.y + nodY + breathY + boneDy, base.pos.z + boneDz);
+        for (let i = 0; i < this.glbBaseSpineFrames.length; i++) {
+          const base = this.glbBaseSpineFrames[i];
+          const curr = this.currentSpineFrames[i];
+          if (base.bindBones && base.bindBones.length > 0) {
+            _accPos.set(0, 0, 0);
+            _accNorm.set(0, 0, 0);
+            _accBinorm.set(0, 0, 0);
+            for (let j = 0; j < base.bindBones.length; j++) {
+              const bb = base.bindBones[j];
+              const m = this.glbBoundBones[bb.boneIdx].curMatrix;
+              _bPos.copy(bb.localPos).applyMatrix4(m).multiplyScalar(bb.weight);
+              _bNorm.copy(bb.localNormal).transformDirection(m).multiplyScalar(bb.weight);
+              _bBinorm.copy(bb.localBinormal).transformDirection(m).multiplyScalar(bb.weight);
+              _accPos.add(_bPos);
+              _accNorm.add(_bNorm);
+              _accBinorm.add(_bBinorm);
+            }
+            curr.pos.copy(_accPos);
+            if (_accNorm.lengthSq() > 1e-6) {
+              curr.normal.copy(_accNorm).normalize();
+            } else {
+              curr.normal.copy(base.normal);
+            }
+            if (_accBinorm.lengthSq() > 1e-6) {
+              curr.binormal.copy(_accBinorm).normalize();
+            } else {
+              curr.binormal.copy(base.binormal);
+            }
+          } else {
+            curr.pos.copy(base.pos);
+            curr.normal.copy(base.normal);
+            curr.binormal.copy(base.binormal);
+          }
+        }
+      } else {
+        let boneDx = 0;
+        let boneDy = 0;
+        let boneDz = 0;
+        if (this.glbTorsoBone && this.glbTorsoRestPos && this.glbHasAnimation) {
+          if (this.glbTorsoChain && this.glbTorsoChain.length > 0) {
+            _tmpMatrix.identity();
+            for (let i = 0; i < this.glbTorsoChain.length; i++) {
+              const node = this.glbTorsoChain[i];
+              node.updateMatrix();
+              _tmpMatrix.multiply(node.matrix);
+            }
+            _tmpVec.setFromMatrixPosition(_tmpMatrix);
+          } else {
+            this.glbRoot.updateMatrixWorld(true);
+            this.glbTorsoBone.getWorldPosition(_tmpVec);
+            this.glbRoot.worldToLocal(_tmpVec);
+          }
+          boneDx = Math.max(-0.35, Math.min(0.35, _tmpVec.x - this.glbTorsoRestPos.x));
+          boneDy = Math.max(-0.35, Math.min(0.35, _tmpVec.y - this.glbTorsoRestPos.y));
+          boneDz = Math.max(-0.35, Math.min(0.35, _tmpVec.z - this.glbTorsoRestPos.z));
+        }
+        const len = Math.max(0.5, this.profile.length);
+        const waveScale = Math.min(1.0, this.glbScale || 1.0);
+        for (let i = 0; i < this.glbBaseSpineFrames.length; i++) {
+          const base = this.glbBaseSpineFrames[i];
+          const curr = this.currentSpineFrames[i];
+          const spineFrac = Math.min(1, Math.max(0, 0.5 - base.pos.z / len));
+          const waveX =
+            effWaveAmp > 0.0005
+              ? Math.sin(elapsed * this.profile.gaitSpeed - spineFrac * 4.6) *
+                effWaveAmp *
+                (0.12 + 0.88 * spineFrac) *
+                waveScale
+              : 0;
+          const breathY =
+            effWaveAmp > 0.0005 ? Math.sin(elapsed * 1.6 + spineFrac * 2.0) * 0.018 * waveScale : 0;
+          curr.pos.set(base.pos.x + waveX + boneDx, base.pos.y + breathY + boneDy, base.pos.z + boneDz);
+        }
       }
       const headFrame = interpolateSpineFrame(this.currentSpineFrames, 0.10, _scratchFrame);
 

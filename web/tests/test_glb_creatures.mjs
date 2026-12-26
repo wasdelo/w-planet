@@ -395,3 +395,130 @@ test("pteranodon wing flapping is slowed down by 30% (0.7x) for GLB and fallback
   assert.equal(actor.glbMixer.timeScale, 0.7);
   actor.dispose();
 });
+
+test("stegosaurus disables combat clip and selectBestAnimationClip avoids attack/whip clips", async () => {
+  const { SPECIES_GLB_CONFIG, selectBestAnimationClip, prepareNormalizedGlbInstance, parseGlbBuffer } = await import(
+    "../src/creatures/glb_loader.js"
+  );
+  const { getSpeciesProfile } = await import("../src/creatures/species_profiles.js");
+
+  assert.equal(SPECIES_GLB_CONFIG.stegosaurus.disableClip, true);
+
+  const gltf = await parseGlbBuffer(buildTestGlbArrayBuffer());
+  const stegoPrepared = prepareNormalizedGlbInstance(gltf, getSpeciesProfile("stegosaurus"));
+  assert.equal(stegoPrepared.hasAnimation, false);
+  assert.equal(stegoPrepared.hasIdleClip, false);
+
+  const fakeClips = [
+    new THREE.AnimationClip("Tail_Whip_Attack", 2.0, []),
+    new THREE.AnimationClip("01_Bite", 1.5, []),
+    new THREE.AnimationClip("Walk_Calm", 3.0, []),
+  ];
+  const chosen = selectBestAnimationClip(fakeClips, "land");
+  assert.equal(chosen.name, "Walk_Calm");
+});
+
+test("constellation stars track animated skinned spine bone and stay inside deformed mesh", async () => {
+  const { CreatureActor } = await import("../src/creatures/creature_actor.js");
+
+  // Build a box [1.2 x 1.0 x 3.6] skinned to a single spine bone that rotates 40° in Y and translates +0.6 in X
+  const box = new THREE.BoxGeometry(1.2, 1.0, 3.6, 2, 2, 6);
+  const posAttr = box.attributes.position;
+  const vCount = posAttr.count;
+  const skinIndices = new Uint16Array(vCount * 4);
+  const skinWeights = new Float32Array(vCount * 4);
+  for (let i = 0; i < vCount; i++) {
+    skinIndices[i * 4] = 0;
+    skinWeights[i * 4] = 1.0;
+  }
+  box.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndices, 4));
+  box.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  const rootBone = new THREE.Bone();
+  rootBone.name = "Spine_Torso";
+  const skeleton = new THREE.Skeleton([rootBone]);
+  const skinned = new THREE.SkinnedMesh(box, new THREE.MeshStandardMaterial());
+  skinned.add(rootBone);
+  skinned.bind(skeleton);
+
+  const scene = new THREE.Group();
+  scene.add(skinned);
+
+  const q0 = new THREE.Quaternion();
+  const q1 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(40));
+  const clip = new THREE.AnimationClip("Walk_Spine", 1.0, [
+    new THREE.QuaternionKeyframeTrack(
+      "Spine_Torso.quaternion",
+      [0, 0.5, 1.0],
+      [q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w, q0.x, q0.y, q0.z, q0.w]
+    ),
+    new THREE.VectorKeyframeTrack("Spine_Torso.position", [0, 0.5, 1.0], [0, 0, 0, 0.6, 0.15, 0, 0, 0, 0]),
+  ]);
+
+  const actor = new CreatureActor({
+    id: "c-skinned-track",
+    title: "Skinned Dino",
+    realm: "land",
+    species: "ankylosaurus",
+    species_label: "Ankylosaurus",
+    is_carnivore: false,
+    bertin: {
+      position: { realm: "land", transversality: 0.4 },
+      size: { concept_count: 6, scale_factor: 1.0 },
+      shape: { species: "ankylosaurus" },
+      color: { domain: "Test", hex: "#38bdf8", rim_hex: "#bae6fd" },
+      value: { mastery_score: 0.7 },
+      grain: { internal_density: 0.5 },
+      orientation: { vitality: 0.7, flow_angle_deg: 45 },
+    },
+    stars: Array.from({ length: 6 }, (_, i) => ({
+      id: `sk-${i}`,
+      label: `Star ${i}`,
+      is_core_hub: i === 0,
+      spine_t: i === 0 ? 0.45 : 0.15 + (i / 6) * 0.7,
+      radial_r: i === 0 ? 0.0 : 0.55,
+      radial_angle: i * 1.4,
+      obsidian_url: "obsidian://open?vault=SB&file=Note",
+    })),
+    internal_links: [["sk-0", "sk-1"]],
+  });
+
+  actor.applyGlbTemplate({ scene, animations: [clip] });
+  assert.ok(actor.glbBoundBones.length >= 1, "Expected spine frames to bind to skeleton bones");
+
+  const worldPos = new THREE.Vector3();
+  const invRoot = new THREE.Matrix4();
+  const localInGlb = new THREE.Vector3();
+  const invBone = new THREE.Matrix4();
+  const localInBone = new THREE.Vector3();
+  const meshBox = new THREE.Box3().setFromBufferAttribute(posAttr);
+  // Expand slightly by half-star margin? No, stars must be strictly inside the deformed mesh box
+  const prevPositions = new Map();
+
+  for (const t of [0.0, 0.25, 0.5, 0.75]) {
+    actor.glbMixer.setTime(t);
+    actor.updateAnimation(0.0, t, 0.5);
+    actor.group.updateMatrixWorld(true);
+    invRoot.copy(actor.glbRoot.matrixWorld).invert();
+
+    const boneObj = actor.glbBoundBones[0].bone;
+    invBone.copy(boneObj.matrixWorld).invert();
+
+    for (const st of actor.data.stars) {
+      assert.ok(actor.constellation.getStarWorldPosition(st.id, worldPos));
+      localInBone.copy(worldPos).applyMatrix4(invBone);
+      assert.ok(
+        meshBox.containsPoint(localInBone),
+        `Star ${st.id} at t=${t} escaped deformed skinned mesh (${localInBone.x.toFixed(3)}, ${localInBone.y.toFixed(3)}, ${localInBone.z.toFixed(3)})`
+      );
+      localInGlb.copy(worldPos).applyMatrix4(invRoot);
+      if (t === 0.0) {
+        prevPositions.set(st.id, localInGlb.clone());
+      } else if (t === 0.5) {
+        const moved = localInGlb.distanceTo(prevPositions.get(st.id));
+        assert.ok(moved > 0.1, `Star ${st.id} failed to follow animated bone (moved=${moved.toFixed(4)})`);
+      }
+    }
+  }
+  actor.dispose();
+});

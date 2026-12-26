@@ -106,16 +106,16 @@ export class ConstellationRig {
       const minAxis = Math.min(segRx, segRy);
       if (st.is_core_hub) {
         rec.localPos.copy(seg.pos);
-        const maxCoreScale = Math.min(1.12, Math.max(0.45, (minAxis * 0.65) / this.coreRadius));
+        const maxCoreScale = Math.min(1.08, Math.max(0.32, (minAxis * 0.62) / (this.coreRadius * 1.25)));
         const pulse = Math.min(maxCoreScale, (0.95 + 0.12 * Math.sin(time * 2.6)) * (1.0 + 0.14 * glow));
         rec.mesh.scale.setScalar(pulse);
       } else {
-        const maxScale = Math.min(1.0, Math.max(0.45, (minAxis * 0.55) / this.normalRadius));
-        const desiredScale = highlightedStarId === st.id ? Math.min(1.45, maxScale * 1.35) : maxScale;
-        const actualStarR = this.normalRadius * desiredScale;
-        const availX = Math.max(0.0, segRx * 0.72 - actualStarR);
-        const availY = Math.max(0.0, segRy * 0.72 - actualStarR);
-        const radialFrac = Math.min(0.85, Math.max(0.0, st.radial_r ?? 0.4));
+        const maxScale = Math.min(0.95, Math.max(0.32, (minAxis * 0.56) / (this.normalRadius * 1.25)));
+        const desiredScale = highlightedStarId === st.id ? Math.min(1.30, maxScale * 1.25) : maxScale;
+        const actualStarR = this.normalRadius * 1.25 * desiredScale;
+        const availX = Math.max(0.0, segRx * 0.62 - actualStarR);
+        const availY = Math.max(0.0, segRy * 0.62 - actualStarR);
+        const radialFrac = Math.min(0.78, Math.max(0.0, st.radial_r ?? 0.4));
         const ang = (st.radial_angle ?? 0) + this.flowAngleRad + Math.sin(time * 0.65 + idx) * 0.06;
         const cos = Math.cos(ang);
         const sin = Math.sin(ang);

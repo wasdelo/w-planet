@@ -13,7 +13,7 @@ export const SPECIES_GLB_CONFIG = {
   velociraptor: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["jog", "walk", "sprint", "idle"] },
   brachiosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["walk", "move", "idle"] },
   triceratops: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["skin", "walk", "trot", "idle"] },
-  stegosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["take", "walk", "idle"] },
+  stegosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, disableClip: true },
   ankylosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "walk", "idle"] },
   parasaurolophus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "walk", "idle"] },
   mosasaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
@@ -42,7 +42,7 @@ export function selectBestAnimationClip(clips = [], realm = "land", preferClips 
         ? ["swim", "glide", "cruise", "walk", "locomotion", "idle"]
         : ["walk", "trot", "march", "move", "locomotion", "run", "loop", "idle"]
   );
-  const badRe = /(die|death|dead|hit|hurt|static|tpose|bind|sleep|corpse)/i;
+  const badRe = /(die|death|dead|hit|hurt|static|tpose|bind|sleep|corpse|attack|bite|strike|whip|roar|combat|charge|leap|tackle|knock)/i;
 
   let best = clips[0];
   let bestScore = -Infinity;
@@ -92,7 +92,7 @@ export function selectIdleAnimationClip(clips = [], moveClip = null) {
 export function stripRootHorizontalDrift(clip) {
   if (!clip) return null;
   const cloned = clip.clone();
-  const rootPosRe = /(root|hips|pelvis|armature|center|cog|body|master|main).*\.position$/i;
+  const rootPosRe = /(root|hips|pelvis|armature|center|cog|body|torso|master|main).*\.position$/i;
   let targetTrack = cloned.tracks.find((tr) => tr.name.endsWith(".position") && rootPosRe.test(tr.name));
   if (!targetTrack) {
     targetTrack = cloned.tracks.find((tr) => tr.name.endsWith(".position"));
@@ -341,13 +341,16 @@ export function extractGlbMedialSpine(normGroup, segs = 56, profile = {}) {
       curStart = -1;
     }
   }
-  const validRange =
-    bestStart >= 0 && bestEnd - bestStart >= 6
-      ? {
-          minT: clamp(frames[bestStart].t, 0.12, 0.45),
-          maxT: clamp(frames[bestEnd].t, 0.52, 0.84),
-        }
-      : { minT: 0.20, maxT: 0.74 };
+  let validRange = { minT: 0.20, maxT: 0.74 };
+  if (bestStart >= 0 && bestEnd - bestStart >= 6) {
+    let minT = clamp(frames[bestStart].t, 0.14, 0.45);
+    let maxT = clamp(frames[bestEnd].t, 0.52, 0.82);
+    if (maxT - minT > 0.24) {
+      minT += 0.03;
+      maxT -= 0.03;
+    }
+    validRange = { minT, maxT };
+  }
   frames.validRange = validRange;
 
   for (let i = 0; i < segs; i++) {
@@ -365,6 +368,174 @@ export function extractGlbMedialSpine(normGroup, segs = 56, profile = {}) {
   return frames;
 }
 
+function _bindSpineFramesToSkeleton(normGroup, medialSpine, meshes) {
+  normGroup.updateMatrixWorld(true);
+  const normInv = new THREE.Matrix4().copy(normGroup.matrixWorld).invert();
+  const skinnedMeshes = meshes.filter(
+    (m) =>
+      m.isSkinnedMesh &&
+      m.skeleton?.bones?.length &&
+      m.geometry?.attributes?.position &&
+      m.geometry?.attributes?.skinIndex &&
+      m.geometry?.attributes?.skinWeight
+  );
+  if (skinnedMeshes.length === 0) return [];
+
+  const boneMeta = new Map();
+  const _boneWorldPos = new THREE.Vector3();
+  const getBoneEntry = (bone) => {
+    let entry = boneMeta.get(bone);
+    if (!entry) {
+      const restMat = new THREE.Matrix4().multiplyMatrices(normInv, bone.matrixWorld);
+      const invRestMat = new THREE.Matrix4().copy(restMat).invert();
+      const restPos = new THREE.Vector3().setFromMatrixPosition(restMat);
+      entry = { bone, restMat, invRestMat, restPos };
+      boneMeta.set(bone, entry);
+    }
+    return entry;
+  };
+
+  let totalVerts = 0;
+  for (const m of skinnedMeshes) {
+    totalVerts += m.geometry.attributes.position.count;
+  }
+  const stride = Math.max(1, Math.floor(totalVerts / 6000));
+  const relMat = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const samples = [];
+
+  for (const mesh of skinnedMeshes) {
+    mesh.skeleton.update();
+    relMat.multiplyMatrices(normInv, mesh.matrixWorld);
+    const pos = mesh.geometry.attributes.position;
+    const skinIdx = mesh.geometry.attributes.skinIndex;
+    const skinWt = mesh.geometry.attributes.skinWeight;
+    const bones = mesh.skeleton.bones;
+    for (const b of bones) getBoneEntry(b);
+
+    for (let i = 0; i < pos.count; i += stride) {
+      v.fromBufferAttribute(pos, i);
+      mesh.applyBoneTransform(i, v);
+      v.applyMatrix4(relMat);
+      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) continue;
+      const influences = [];
+      const ix = skinIdx.getX(i);
+      const iy = skinIdx.getY(i);
+      const iz = skinIdx.getZ(i);
+      const iw = skinIdx.getW(i);
+      const wx = skinWt.getX(i);
+      const wy = skinWt.getY(i);
+      const wz = skinWt.getZ(i);
+      const ww = skinWt.getW(i);
+      if (wx > 0.001 && bones[ix]) influences.push({ bone: bones[ix], weight: wx });
+      if (wy > 0.001 && bones[iy]) influences.push({ bone: bones[iy], weight: wy });
+      if (wz > 0.001 && bones[iz]) influences.push({ bone: bones[iz], weight: wz });
+      if (ww > 0.001 && bones[iw]) influences.push({ bone: bones[iw], weight: ww });
+      if (influences.length > 0) {
+        samples.push({ x: v.x, y: v.y, z: v.z, influences });
+      }
+    }
+  }
+
+  const limbRe =
+    /(toe|finger|claw|thumb|index|middle|pinky|ring|eye|eyelid|tongue|jaw|wingtip|wing_tip|foot|ankle|shin|calf|thigh|knee|hand|wrist|forearm|humerus|leg|arm|fin|flipper)/i;
+  const boundBones = [];
+  const boundIndexByBone = new Map();
+
+  const registerBoundBone = (bone) => {
+    let idx = boundIndexByBone.get(bone);
+    if (idx !== undefined) return idx;
+    const chain = [];
+    let n = bone;
+    while (n && n !== normGroup) {
+      chain.push(n);
+      n = n.parent;
+    }
+    const entry = {
+      bone,
+      chain: n === normGroup && chain.length > 0 ? chain.reverse() : null,
+      curMatrix: new THREE.Matrix4(),
+    };
+    idx = boundBones.length;
+    boundBones.push(entry);
+    boundIndexByBone.set(bone, idx);
+    return idx;
+  };
+
+  for (const f of medialSpine) {
+    const zTol = Math.max(0.08, (f.halfLen || 1.5) / 16);
+    const rTol = Math.max(f.rx, f.ry) * 1.9 + 0.18;
+    const weightByBone = new Map();
+    let totalWeight = 0;
+
+    for (const s of samples) {
+      if (Math.abs(s.z - f.pos.z) > zTol) continue;
+      if (Math.hypot(s.x - f.pos.x, s.y - f.pos.y) > rTol) continue;
+      for (const inf of s.influences) {
+        weightByBone.set(inf.bone, (weightByBone.get(inf.bone) || 0) + inf.weight);
+        totalWeight += inf.weight;
+      }
+    }
+
+    let chosen = [];
+    if (totalWeight > 0) {
+      const nonLimb = [];
+      let nonLimbWeight = 0;
+      const allEntries = [];
+      for (const [bone, w] of weightByBone.entries()) {
+        allEntries.push([bone, w]);
+        if (!limbRe.test(String(bone.name || ""))) {
+          nonLimb.push([bone, w]);
+          nonLimbWeight += w;
+        }
+      }
+      const pool = nonLimbWeight >= 0.15 * totalWeight && nonLimb.length > 0 ? nonLimb : allEntries;
+      pool.sort((a, b) => b[1] - a[1]);
+      if (pool.length > 0) {
+        chosen.push(pool[0]);
+        if (pool.length > 1 && pool[1][1] >= 0.25 * pool[0][1]) {
+          chosen.push(pool[1]);
+        }
+      }
+    } else {
+      let bestNonLimb = null;
+      let bestNonLimbDist = Infinity;
+      let bestAny = null;
+      let bestAnyDist = Infinity;
+      for (const [bone, entry] of boneMeta.entries()) {
+        const d = entry.restPos.distanceToSquared(f.pos);
+        if (d < bestAnyDist) {
+          bestAnyDist = d;
+          bestAny = bone;
+        }
+        if (!limbRe.test(String(bone.name || "")) && d < bestNonLimbDist) {
+          bestNonLimbDist = d;
+          bestNonLimb = bone;
+        }
+      }
+      const fallbackBone = bestNonLimb || bestAny;
+      if (fallbackBone) chosen.push([fallbackBone, 1.0]);
+    }
+
+    const sumW = chosen.reduce((acc, item) => acc + item[1], 0);
+    if (sumW > 0) {
+      f.bindBones = chosen.map(([bone, w]) => {
+        const meta = getBoneEntry(bone);
+        const boneIdx = registerBoundBone(bone);
+        return {
+          boneIdx,
+          weight: w / sumW,
+          localPos: f.pos.clone().applyMatrix4(meta.invRestMat),
+          localNormal: f.normal.clone().transformDirection(meta.invRestMat),
+          localBinormal: f.binormal.clone().transformDirection(meta.invRestMat),
+        };
+      });
+    }
+  }
+
+  return boundBones;
+}
+
 export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
   const cfg = speciesCfg || SPECIES_GLB_CONFIG[profile?.id] || { yawOffset: "auto", pitchOffset: 0, rollOffset: 0 };
   const clonedScene = SkeletonUtils.clone(gltf.scene);
@@ -378,9 +549,11 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
   if (cfg.pitchOffset) alignGroup.rotation.x = cfg.pitchOffset;
   if (cfg.rollOffset) alignGroup.rotation.z = cfg.rollOffset;
 
-  const rawClip = selectBestAnimationClip(gltf.animations || [], profile?.realm || "land", cfg.preferClips);
-  const clip = stripRootHorizontalDrift(rawClip);
-  const rawIdleClip = selectIdleAnimationClip(gltf.animations || [], rawClip);
+  const rawClip = cfg.disableClip
+    ? null
+    : selectBestAnimationClip(gltf.animations || [], profile?.realm || "land", cfg.preferClips);
+  const clip = rawClip ? stripRootHorizontalDrift(rawClip) : null;
+  const rawIdleClip = cfg.disableClip ? null : selectIdleAnimationClip(gltf.animations || [], rawClip);
   const idleClip = rawIdleClip ? stripRootHorizontalDrift(rawIdleClip) : null;
   const mixer = new THREE.AnimationMixer(clonedScene);
   mixer.timeScale = typeof cfg.animTimeScale === "number" ? cfg.animTimeScale : 1.0;
@@ -453,6 +626,7 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
     torsoBone.getWorldPosition(torsoRestPos);
     normGroup.worldToLocal(torsoRestPos);
   }
+  const boundBones = clip ? _bindSpineFramesToSkeleton(normGroup, medialSpine, meshes) : [];
 
   return {
     normGroup,
@@ -468,6 +642,7 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
     scale,
     torsoBone,
     torsoRestPos,
+    boundBones,
   };
 }
 
