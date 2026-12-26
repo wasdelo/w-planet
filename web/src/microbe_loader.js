@@ -16,6 +16,21 @@ export const MICROBE_SPECIES_CONFIG = {
 
 const SPECIES_KEYS = Object.keys(MICROBE_SPECIES_CONFIG);
 
+const ORGANISM_PALETTE = [
+  "#ff9f43", // coral amber
+  "#38e8ff", // electric cyan
+  "#f472b6", // bioluminescent magenta
+  "#a3e635", // acid lime
+  "#c084fc", // violet orchid
+  "#fde047", // solar gold
+  "#2dd4bf", // turquoise mint
+  "#fb7185", // crimson coral
+  "#60a5fa", // sky periwinkle
+  "#fb923c", // peach tangerine
+  "#a78bfa", // lavender glow
+  "#4ade80", // spring emerald
+];
+
 function _hashStr(str, salt = 0) {
   const s = String(str || "");
   let h = (2166136261 ^ salt) >>> 0;
@@ -53,19 +68,19 @@ function _extractNormalizedParts(root, targetSize) {
   return parts;
 }
 
-function _buildTintedMicrobeMaterial(srcMat, tintColor) {
+function _buildTintedMicrobeMaterial(srcMat, tintColor, partIdx = 0) {
   const mat = srcMat
     ? srcMat.clone()
     : new THREE.MeshStandardMaterial({ color: tintColor.clone(), roughness: 0.45, metalness: 0.05 });
-  if (mat.color) {
-    mat.color.lerp(tintColor, 0.58);
-  } else {
-    mat.color = tintColor.clone();
+  const partColor = tintColor.clone();
+  if (partIdx > 0) {
+    partColor.offsetHSL((partIdx % 3) * 0.08, 0, 0);
   }
+  mat.color = partColor.clone();
   mat.roughness = Math.min(0.65, Math.max(0.25, typeof mat.roughness === "number" ? mat.roughness : 0.45));
   mat.metalness = 0.05;
-  mat.emissive = tintColor.clone().multiplyScalar(0.32);
-  mat.emissiveIntensity = 0.65;
+  mat.emissive = partColor.clone().multiplyScalar(0.44);
+  mat.emissiveIntensity = 0.78;
   mat.side = THREE.DoubleSide;
   mat.needsUpdate = true;
   return mat;
@@ -132,8 +147,9 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       }
       const g = new THREE.Group();
       g.name = `microbe-${ag.species}-${ag.id}`;
-      for (const p of parts) {
-        const mat = _buildTintedMicrobeMaterial(p.srcMat, ag.color);
+      for (let pi = 0; pi < parts.length; pi++) {
+        const p = parts[pi];
+        const mat = _buildTintedMicrobeMaterial(p.srcMat, ag.color, pi);
         instanceMaterials.push(mat);
         const mesh = new THREE.Mesh(p.geometry, mat);
         g.add(mesh);
@@ -162,24 +178,26 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
     currentFallbackMesh = fallbackMesh;
     agents.length = 0;
     const list = planktonList || [];
-    const defaultPalette = ["#86efac", "#67e8f9", "#bef264", "#fde68a", "#a7f3d0", "#93c5fd"];
-
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       const id = item?.id ?? `m-${i}`;
       const species = SPECIES_KEYS[i % SPECIES_KEYS.length];
       const scaleMul = 0.78 + _hashStr(id, 11) * 0.48;
 
-      const baseCol = new THREE.Color(item?.hex || defaultPalette[i % defaultPalette.length]);
+      const palIdx = (i * 5 + Math.floor(_hashStr(id, 17) * ORGANISM_PALETTE.length)) % ORGANISM_PALETTE.length;
+      const baseCol = new THREE.Color(ORGANISM_PALETTE[palIdx]);
+      if (item?.hex) {
+        baseCol.lerp(new THREE.Color(item.hex), 0.14);
+      }
       const hsl = { h: 0, s: 0, l: 0 };
       baseCol.getHSL(hsl);
-      const hJitter = (_hashStr(id, 23) - 0.5) * 0.10;
-      const sJitter = (_hashStr(id, 37) - 0.5) * 0.16;
-      const lJitter = (_hashStr(id, 53) - 0.5) * 0.14;
+      const hJitter = (_hashStr(id, 23) - 0.5) * 0.09;
+      const sJitter = (_hashStr(id, 37) - 0.5) * 0.14;
+      const lJitter = (_hashStr(id, 53) - 0.5) * 0.12;
       baseCol.setHSL(
         (hsl.h + hJitter + 1.0) % 1.0,
-        THREE.MathUtils.clamp(hsl.s + sJitter, 0.35, 0.95),
-        THREE.MathUtils.clamp(hsl.l + lJitter, 0.40, 0.78)
+        THREE.MathUtils.clamp(hsl.s + sJitter, 0.62, 0.96),
+        THREE.MathUtils.clamp(hsl.l + lJitter, 0.50, 0.76)
       );
 
       // Pick initial position well inside the crater lake (u < 0.56) away from edges
