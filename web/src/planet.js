@@ -209,6 +209,19 @@ function _sampleTerrainHeightXYZ(x, y, z) {
       h = Math.max(h, rimFloor * holdMask + h * (1.0 - holdMask));
     }
   }
+
+  // Gentle volcanic piedmont rise on Continent B rocky highland
+  if (h > 0.25) {
+    const vDot = THREE.MathUtils.clamp(
+      x * VOLCANO_CENTER.x + y * VOLCANO_CENTER.y + z * VOLCANO_CENTER.z,
+      -1.0,
+      1.0
+    );
+    const vAng = Math.acos(vDot);
+    if (vAng < 0.22) {
+      h += 0.14 * Math.exp(-Math.pow(vAng / 0.105, 2.0));
+    }
+  }
   return THREE.MathUtils.clamp(h, -1.0, 1.0);
 }
 

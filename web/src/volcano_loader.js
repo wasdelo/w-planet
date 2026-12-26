@@ -314,38 +314,169 @@ export function createVolcanoController(options = {}) {
         box.getCenter(center);
 
         const horizSpan = Math.max(0.001, size.x, size.z);
-        const targetSpan = VOLCANO_BASE_RADIUS * 2.0;
+        const targetSpan = VOLCANO_BASE_RADIUS * 2.25;
         const scale = targetSpan / horizSpan;
 
         model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
         model.scale.setScalar(scale);
         model.updateMatrixWorld(true);
 
-        const scaledHeight = THREE.MathUtils.clamp(size.y * scale, 1.35, 2.25);
+        const scaledHeight = THREE.MathUtils.clamp(size.y * scale, 1.45, 2.20);
         if (size.y * scale > 0.001 && Math.abs(scaledHeight - size.y * scale) > 0.05) {
           const yAdj = scaledHeight / (size.y * scale);
           model.scale.y *= yAdj;
           model.position.y = -box.min.y * model.scale.y;
         }
+        model.updateMatrixWorld(true);
+
+        // Tangent frame around VOLCANO_CENTER for exact spherical terrain conforming
+        const tU = new THREE.Vector3(0, 1, 0).cross(VOLCANO_CENTER);
+        if (tU.lengthSq() < 1e-5) tU.set(1, 0, 0);
+        tU.normalize();
+        const tV = new THREE.Vector3().crossVectors(VOLCANO_CENTER, tU).normalize();
+        const vLocal = new THREE.Vector3();
+        const vDir = new THREE.Vector3();
+        const invMat = new THREE.Matrix4();
+        const warmRockTint = new THREE.Color("#d9c3b0");
+        const baseLocalRadius = targetSpan * 0.5;
 
         model.traverse((obj) => {
-          if (obj.isMesh) {
-            glbResources.push(obj.geometry);
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const m of mats) {
-              if (m) glbResources.push(m);
+          if (!obj.isMesh || !obj.geometry) return;
+
+          // Conform vertices to local spherical terrain so base merges seamlessly into crust
+          if (sampleTerrainHeight) {
+            const geom = obj.geometry.clone();
+            obj.geometry = geom;
+            const posAttr = geom.attributes.position;
+            invMat.copy(obj.matrixWorld).invert();
+
+            for (let i = 0; i < posAttr.count; i++) {
+              vLocal.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+              const hNorm = THREE.MathUtils.clamp(vLocal.y / Math.max(0.01, scaledHeight), 0, 1);
+              const rNorm = THREE.MathUtils.clamp(
+                Math.hypot(vLocal.x, vLocal.z) / Math.max(0.01, baseLocalRadius),
+                0,
+                1.2
+              );
+
+              vDir
+                .copy(VOLCANO_CENTER)
+                .multiplyScalar(anchorRadius)
+                .addScaledVector(tU, vLocal.x)
+                .addScaledVector(tV, vLocal.z)
+                .normalize();
+              const exactR = planetRadius + Math.max(0.05, sampleTerrainHeight(vDir)) * terrainAmp;
+              const localGroundY = exactR - anchorRadius;
+
+              const skirtW =
+                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.45)) *
+                THREE.MathUtils.smoothstep(rNorm, 0.22, 0.88);
+              const baseFollow = localGroundY * (1.0 - hNorm * 0.72);
+              vLocal.y = THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.12, skirtW);
+
+              vLocal.applyMatrix4(invMat);
+              posAttr.setXYZ(i, vLocal.x, vLocal.y, vLocal.z);
             }
+            posAttr.needsUpdate = true;
+            geom.computeVertexNormals();
+          }
+
+          glbResources.push(obj.geometry);
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (!m) continue;
+            if (typeof m.roughness === "number") m.roughness = Math.max(m.roughness, 0.88);
+            if (typeof m.metalness === "number") m.metalness = Math.min(m.metalness, 0.06);
+            if (m.color) m.color.multiply(warmRockTint);
+            glbResources.push(m);
           }
         });
 
         glbRoot = model;
         group.add(model);
+        model.updateMatrixWorld(true);
         fallback.mesh.visible = false;
 
-        // Align crater FX height to loaded model summit
-        craterY = scaledHeight * 0.94;
-        magmaMesh.position.y = craterY - 0.05;
+        // Measure actual summit crater height & rim radius via downward raycasts
+        const raycaster = new THREE.Raycaster();
+        const rayOrigin = new THREE.Vector3();
+        const rayDown = new THREE.Vector3(0, -1, 0);
+        let maxTopY = scaledHeight * 0.85;
+        let centerHitY = maxTopY;
+
+        rayOrigin.set(0, scaledHeight + 2.0, 0);
+        raycaster.set(rayOrigin, rayDown);
+        const centerHits = raycaster.intersectObject(model, true);
+        if (centerHits.length > 0) {
+          centerHitY = centerHits[0].point.y;
+        }
+
+        // Sample ring around summit to find rim crest
+        let rimSamplesSum = 0;
+        let rimSamplesCount = 0;
+        for (let a = 0; a < 8; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          let bestR = 0.42;
+          let bestY = centerHitY;
+          for (let rTest = 0.25; rTest <= 0.85; rTest += 0.12) {
+            rayOrigin.set(Math.cos(ang) * rTest, scaledHeight + 2.0, Math.sin(ang) * rTest);
+            raycaster.set(rayOrigin, rayDown);
+            const hits = raycaster.intersectObject(model, true);
+            if (hits.length > 0 && hits[0].point.y > bestY) {
+              bestY = hits[0].point.y;
+              bestR = rTest;
+            }
+          }
+          if (bestY > maxTopY) maxTopY = bestY;
+          rimSamplesSum += bestR;
+          rimSamplesCount++;
+        }
+
+        craterY = THREE.MathUtils.clamp(
+          centerHits.length > 0 ? Math.max(centerHitY + 0.04, maxTopY * 0.94) : scaledHeight * 0.92,
+          1.1,
+          2.2
+        );
+        rimRadius = THREE.MathUtils.clamp(
+          rimSamplesCount > 0 ? rimSamplesSum / rimSamplesCount : 0.45,
+          0.32,
+          0.62
+        );
+
+        magmaMesh.position.y = craterY - 0.04;
+        const magmaScale = rimRadius / 0.48;
+        magmaMesh.scale.set(magmaScale, 1, magmaScale);
         craterGlowSprite.position.y = craterY + 0.18;
+
+        // Snap lava ribbon vertices onto the actual Sketchfab volcano flanks (+0.035)
+        for (const ch of lavaChannels) {
+          const posAttr = ch.geo.attributes.position;
+          const reach = 0.66;
+          for (let i = 0; i <= ch.segs; i++) {
+            const u = i / ch.segs;
+            const ang = ch.azimuth + ch.curve * 0.18 * Math.sin(u * Math.PI);
+            const r = THREE.MathUtils.lerp(rimRadius * 0.92, baseLocalRadius * 0.72, u * reach);
+            const halfW = THREE.MathUtils.lerp(0.055, 0.022, u);
+            const cx = Math.cos(ang) * r;
+            const cz = Math.sin(ang) * r;
+            const tx = -Math.sin(ang) * halfW;
+            const tz = Math.cos(ang) * halfW;
+
+            let ySurf = THREE.MathUtils.lerp(craterY - 0.03, craterY * 0.24, Math.pow(u, 0.92)) + 0.035;
+            rayOrigin.set(cx, scaledHeight + 2.0, cz);
+            raycaster.set(rayOrigin, rayDown);
+            const hits = raycaster.intersectObject(model, true);
+            if (hits.length > 0) {
+              ySurf = hits[0].point.y + 0.035;
+            }
+
+            const vBase = i * 6;
+            posAttr.setXYZ(i * 2, cx - tx, ySurf, cz - tz);
+            posAttr.setXYZ(i * 2 + 1, cx + tx, ySurf, cz + tz);
+          }
+          posAttr.needsUpdate = true;
+          ch.geo.computeVertexNormals();
+        }
       },
       undefined,
       () => {
