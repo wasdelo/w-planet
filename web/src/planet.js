@@ -29,7 +29,7 @@ export const ISLAND_C_CENTER = new THREE.Vector3(-0.10, -0.08, -0.99).normalize(
 // Natural circular volcanic/impact crater (~10% of Island C) filled with greenish water
 export const CRATER_CENTER = new THREE.Vector3(-0.145, -0.01, -0.989).normalize();
 export const CRATER_RADIUS_RAD = 0.212;
-export const CRATER_WATER_H = 0.44;
+export const CRATER_WATER_H = 0.53;
 const CRATER_T1 = new THREE.Vector3().crossVectors(UP_Y, CRATER_CENTER).normalize();
 const CRATER_T2 = new THREE.Vector3().crossVectors(CRATER_CENTER, CRATER_T1).normalize();
 
@@ -1598,7 +1598,7 @@ export function createPrimordialPlanet(planktonList = []) {
       lakeNorm[idx3 + 2] = tmpDir.z;
       const craterU = sampleCraterNormalizedDist(tmpDir);
       lakeDepths[lp] =
-        craterU > 1.02 ? 0.0 : THREE.MathUtils.clamp((CRATER_WATER_H - sampleTerrainHeight(tmpDir)) / 0.24, 0.0, 1.0);
+        craterU > 1.06 ? 0.0 : THREE.MathUtils.clamp((CRATER_WATER_H - sampleTerrainHeight(tmpDir)) / 0.28, 0.0, 1.0);
       lp++;
     }
   }
@@ -1670,12 +1670,12 @@ export function createPrimordialPlanet(planktonList = []) {
       for (let attempt = 0; attempt < 10; attempt++) {
         const seedBase = i * 37 + cycleIdx * 101 + attempt * 13;
         const ang = _hash01(seedBase + 1) * Math.PI * 2.0;
-        const rad = Math.sqrt(_hash01(seedBase + 2)) * CRATER_RADIUS_RAD * 0.72;
+        const rad = Math.sqrt(_hash01(seedBase + 2)) * CRATER_RADIUS_RAD * 0.80;
         const cand = CRATER_CENTER.clone()
           .addScaledVector(CRATER_T1, Math.cos(ang) * rad)
           .addScaledVector(CRATER_T2, Math.sin(ang) * rad)
           .normalize();
-        if (sampleCraterNormalizedDist(cand) < 0.78) {
+        if (sampleCraterNormalizedDist(cand) < 0.85) {
           _bDir.copy(cand);
           break;
         }

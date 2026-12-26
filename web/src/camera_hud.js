@@ -143,11 +143,12 @@ export class ContemplativeCameraController {
     const side = new THREE.Vector3().crossVectors(ref, outDir).normalize();
     const tangentUp = new THREE.Vector3().crossVectors(outDir, side).normalize();
     this._alignCameraUp(camera, controls, tangentUp, 1.0);
-    const dist = 13.5;
+    const aspect = camera?.aspect && camera.aspect > 0 ? camera.aspect : 1.0;
+    const dist = 23.5 / Math.min(1.0, aspect);
     const camGoal = craterCenterPos
       .clone()
-      .addScaledVector(outDir, dist * 0.90)
-      .addScaledVector(side, dist * 0.38);
+      .addScaledVector(outDir, dist * 0.94)
+      .addScaledVector(side, dist * 0.30);
     controls.target.copy(craterCenterPos);
     camera.position.copy(camGoal);
     camera.lookAt(craterCenterPos);
@@ -1848,7 +1849,7 @@ export function initHudController({
       if (planet?.craterLakeMesh) craterTargets.push(planet.craterLakeMesh);
       const cHits = craterTargets.length > 0 ? raycaster.intersectObjects(craterTargets, true) : [];
       const insideCrater = cHits.some(
-        (h) => h.object !== planet?.craterLakeMesh || sampleCraterNormalizedDist(h.point.clone().normalize()) < 1.02
+        (h) => h.object !== planet?.craterLakeMesh || sampleCraterNormalizedDist(h.point.clone().normalize()) < 1.06
       );
       if (insideCrater && tooltipEl) {
         const count = (currentPayload?.plankton || []).length;
@@ -1934,7 +1935,7 @@ export function initHudController({
     if (craterTargets.length > 0) {
       const cHits = raycaster.intersectObjects(craterTargets, true);
       const insideCrater = cHits.some(
-        (h) => h.object !== planet?.craterLakeMesh || sampleCraterNormalizedDist(h.point.clone().normalize()) < 1.02
+        (h) => h.object !== planet?.craterLakeMesh || sampleCraterNormalizedDist(h.point.clone().normalize()) < 1.06
       );
       if (insideCrater) {
         tooltipEl?.classList.add("hidden");
