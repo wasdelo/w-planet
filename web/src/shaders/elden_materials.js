@@ -1547,7 +1547,7 @@ export function createForestFireflyMaterial() {
         vec3 sunDir = eldenSafeNormalize(uSunDir);
         float nightMask = 1.0 - smoothstep(-0.20, 0.14, dot(nWorld, sunDir));
 
-        float blink = smoothstep(0.15, 0.95, 0.5 + 0.5 * sin(uTime * (0.9 + aSeed.y * 1.3) + aSeed.x * 6.2831));
+        float blink = smoothstep(0.32, 0.96, 0.5 + 0.5 * sin(uTime * (0.9 + aSeed.y * 1.3) + aSeed.x * 6.2831));
         vAlpha = nightMask * blink * 0.85;
         vTint = fract(aSeed.x * 3.7);
 

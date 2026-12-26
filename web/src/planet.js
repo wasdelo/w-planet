@@ -1810,44 +1810,6 @@ export function createPrimordialPlanet(planktonList = []) {
   }
   group.add(auroraGroup);
 
-  // 3d. Nocturnal forest fireflies drifting slowly over lush green zones
-  const fireflyPositions = [];
-  const fireflyNormals = [];
-  const fireflySeeds = [];
-  const ffCand = new THREE.Vector3();
-  const ffSamples = 1800;
-  for (let i = 0; i < ffSamples && fireflyPositions.length < 140 * 3; i++) {
-    const y = 1 - ((i + 0.5) / ffSamples) * 2;
-    const rp = Math.sqrt(Math.max(0, 1 - y * y));
-    const phi = i * 2.39996323 + 0.7;
-    ffCand.set(Math.cos(phi) * rp, y, Math.sin(phi) * rp).normalize();
-    const h = sampleTerrainHeight(ffCand);
-    if (h <= 0.14) continue;
-    if (sampleLushBiomeWeight(ffCand) <= 0.52) continue;
-    if (sampleCraterNormalizedDist(ffCand) <= 1.15) continue;
-    if (ffCand.dot(VOLCANO_CENTER) >= 0.94) continue;
-    const alt = PLANET_RADIUS + h * TERRAIN_AMP + 0.55 + _hash01(i * 19 + 3) * 1.15;
-    fireflyPositions.push(ffCand.x * alt, ffCand.y * alt, ffCand.z * alt);
-    fireflyNormals.push(ffCand.x, ffCand.y, ffCand.z);
-    fireflySeeds.push(
-      _hash01(i * 31 + 7),
-      _hash01(i * 43 + 11),
-      0.72 + _hash01(i * 59 + 13) * 0.56
-    );
-  }
-  const firefliesGeo = new THREE.BufferGeometry();
-  firefliesGeo.setAttribute("position", new THREE.Float32BufferAttribute(fireflyPositions, 3));
-  firefliesGeo.setAttribute("aNormal", new THREE.Float32BufferAttribute(fireflyNormals, 3));
-  firefliesGeo.setAttribute("aSeed", new THREE.Float32BufferAttribute(fireflySeeds, 3));
-  const firefliesMat = createForestFireflyMaterial();
-  if (typeof window !== "undefined" && firefliesMat.uniforms?.uPixelRatio) {
-    firefliesMat.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
-  }
-  const firefliesMesh = new THREE.Points(firefliesGeo, firefliesMat);
-  firefliesMesh.name = "forest-fireflies";
-  firefliesMesh.renderOrder = 5;
-  group.add(firefliesMesh);
-
   // 4. Radial miniature Spore trees & boulders + async 3D Sketchfab prehistoric flora (8 species)
   const flora = _buildMiniatureFloraGroup();
   const floraLoaderHandle = loadAndPopulatePrehistoricFlora(
@@ -1873,6 +1835,59 @@ export function createPrimordialPlanet(planktonList = []) {
     flora.placeholderTreeMeshes
   );
   group.add(flora.floraGroup);
+
+  // 4b. Nocturnal forest fireflies (30% fewer, clustered naturally around tree groves)
+  const MAX_FIREFLIES = 98;
+  const allTrees = flora.treeSpots || [];
+  const clusteredTrees = allTrees.filter((t) => {
+    let nbrs = 0;
+    for (let j = 0; j < allTrees.length; j++) {
+      if (allTrees[j] !== t && t.dir.dot(allTrees[j].dir) > 0.992) {
+        nbrs++;
+        if (nbrs >= 2) return true;
+      }
+    }
+    return false;
+  });
+  const hostTrees = clusteredTrees.length > 0 ? clusteredTrees : allTrees;
+  const fireflyPositions = [];
+  const fireflyNormals = [];
+  const fireflySeeds = [];
+  if (hostTrees.length > 0) {
+    const stride = 7;
+    for (let k = 0; k < hostTrees.length * 2 && fireflyPositions.length < MAX_FIREFLIES * 3; k++) {
+      const idx = (k * stride) % hostTrees.length;
+      const host = hostTrees[idx];
+      const seedBase = k * 37 + idx * 13;
+      const dist = 0.25 + _hash01(seedBase + 1) * 0.90;
+      const ang = _hash01(seedBase + 2) * Math.PI * 2.0;
+      const ffDir = _offsetTangentDir(host.dir, dist, ang);
+      const h = sampleTerrainHeight(ffDir);
+      if (h <= 0.11) continue;
+      if (sampleCraterNormalizedDist(ffDir) <= 1.15) continue;
+      if (ffDir.dot(VOLCANO_CENTER) >= 0.94) continue;
+      const alt = PLANET_RADIUS + h * TERRAIN_AMP + 0.48 + _hash01(seedBase + 3) * 0.95;
+      fireflyPositions.push(ffDir.x * alt, ffDir.y * alt, ffDir.z * alt);
+      fireflyNormals.push(ffDir.x, ffDir.y, ffDir.z);
+      fireflySeeds.push(
+        _hash01(seedBase + 5),
+        _hash01(seedBase + 7),
+        0.72 + _hash01(seedBase + 11) * 0.56
+      );
+    }
+  }
+  const firefliesGeo = new THREE.BufferGeometry();
+  firefliesGeo.setAttribute("position", new THREE.Float32BufferAttribute(fireflyPositions, 3));
+  firefliesGeo.setAttribute("aNormal", new THREE.Float32BufferAttribute(fireflyNormals, 3));
+  firefliesGeo.setAttribute("aSeed", new THREE.Float32BufferAttribute(fireflySeeds, 3));
+  const firefliesMat = createForestFireflyMaterial();
+  if (typeof window !== "undefined" && firefliesMat.uniforms?.uPixelRatio) {
+    firefliesMat.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
+  }
+  const firefliesMesh = new THREE.Points(firefliesGeo, firefliesMat);
+  firefliesMesh.name = "forest-fireflies";
+  firefliesMesh.renderOrder = 5;
+  group.add(firefliesMesh);
 
   // 5. 12 randomly scattered 3D Sketchfab clouds
   const clouds = _buildSporeCloudsGroup(cloudTex);

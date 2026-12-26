@@ -79,7 +79,8 @@ test("nocturnal volcano/broth lights, polar auroras, and forest fireflies respon
   assert.ok(planet.brothNightLight?.isPointLight, "Expected brothNightLight PointLight");
   assert.ok(planet.auroraGroup && planet.auroraGroup.children.length === 4, "Expected 4 polar aurora curtains");
   assert.ok(planet.firefliesMesh?.isPoints, "Expected firefliesMesh Points");
-  assert.ok(planet.firefliesMesh.geometry.attributes.position.count > 40, "Expected forest fireflies over lush zones");
+  const ffCount = planet.firefliesMesh.geometry.attributes.position.count;
+  assert.ok(ffCount > 40 && ffCount <= 98, `Expected clustered forest fireflies in (40, 98], got ${ffCount}`);
 
   // Ensure no RingGeometry or TorusGeometry in auroraGroup
   planet.auroraGroup.traverse((obj) => {
