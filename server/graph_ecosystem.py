@@ -568,22 +568,6 @@ def _obsidian_url(vault_name: str, rel_path: str) -> str:
     return f"obsidian://open?vault={quote(vault_name)}&file={quote(no_ext)}"
 
 
-EMBRYONIC_STATES = frozenset({"seme", "seed", "inbox", "idea", "germe"})
-DRAFT_STATES = frozenset({"bozza", "da-distillare"})
-
-
-def _is_broth_candidate(nr: NoteRecord, concept_degree: int, allow_draft: bool = False) -> bool:
-    if nr.category in ("areas", "courses"):
-        return False
-    stato = str(nr.meta.get("stato", "")).strip().lower()
-    return (
-        nr.category == "inbox"
-        or stato in EMBRYONIC_STATES
-        or concept_degree <= 1
-        or (allow_draft and stato in DRAFT_STATES)
-    )
-
-
 def build_planet_payload(
     snapshot: VaultSnapshot,
     include_noise: bool = False,
@@ -630,34 +614,26 @@ def build_planet_payload(
 
     dino_clusters, plankton_groups = calibrate_communities(concept_nodes, concept_edges)
 
-    # Approach 4: also nurture inbox, embryonic-state, and peripheral leaf concepts in the primordial broth
-    # while keeping each dinosaur's core (>= 3 stars) intact.
-    concept_deg: dict[str, int] = {p: 0 for p in concept_nodes}
-    for u, v in concept_edges:
-        concept_deg[u] = concept_deg.get(u, 0) + 1
-        concept_deg[v] = concept_deg.get(v, 0) + 1
-    for cl in dino_clusters:
-        if len(cl) <= 3:
-            continue
-        non_draft_count = sum(
-            1 for p in cl if str(note_by_path[p].meta.get("stato", "")).strip().lower() not in DRAFT_STATES
-        )
-        allow_draft = non_draft_count >= 3
-        candidates = [
-            p
-            for p in cl
-            if _is_broth_candidate(note_by_path[p], concept_deg.get(p, 0), allow_draft=allow_draft)
-        ]
-        if not candidates:
-            continue
-        candidates.sort(
-            key=lambda p: (0 if note_by_path[p].category == "inbox" else 1, concept_deg.get(p, 0), p)
-        )
-        peeled = candidates[: len(cl) - 3]
-        peeled_set = set(peeled)
-        cl[:] = [p for p in cl if p not in peeled_set]
-        for p in peeled:
-            plankton_groups.append([p])
+    # Guarantee any concept note linked to an existing dinosaur enters that dinosaur rather than staying in the broth
+    if dino_clusters and plankton_groups:
+        remaining_plankton: list[list[str]] = []
+        for grp in plankton_groups:
+            grp_nbrs: set[str] = set()
+            for p in grp:
+                grp_nbrs |= adj.get(p, set()) & concept_set
+            best_idx = -1
+            best_hits = 0
+            for idx, cl in enumerate(dino_clusters):
+                hits = len(grp_nbrs & set(cl))
+                if hits > best_hits:
+                    best_hits = hits
+                    best_idx = idx
+            if best_idx >= 0:
+                dino_clusters[best_idx].extend(grp)
+                dino_clusters[best_idx].sort()
+            else:
+                remaining_plankton.append(grp)
+        plankton_groups = sorted([sorted(g) for g in remaining_plankton], key=lambda g: g[0])
 
     # Re-attach structural hubs (areas/courses) to the dinosaur cluster with most shared edges
     structural_hubs = sorted(
@@ -891,7 +867,7 @@ def build_planet_payload(
             }
         )
 
-    # Plankton (isolated / pair / inbox / embryonic / peripheral leaf notes)
+    # Plankton (truly unlinked isolated / pair notes)
     plankton_groups.sort(key=lambda g: g[0])
     plankton: list[dict[str, Any]] = []
     for grp in plankton_groups:
