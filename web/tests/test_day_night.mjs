@@ -69,3 +69,43 @@ test("planet.update propagates sunDir to ocean, crater lake, atmosphere, and clo
 
   planet.dispose();
 });
+
+test("nocturnal volcano/broth lights, polar auroras, and forest fireflies respond to sunDir", async () => {
+  const { CRATER_CENTER, createPrimordialPlanet } = await import("../src/planet.js");
+  const planet = createPrimordialPlanet([]);
+  const volcDir = planet.volcanoCenter;
+
+  assert.ok(planet.volcanoNightLight?.isPointLight, "Expected volcanoNightLight PointLight");
+  assert.ok(planet.brothNightLight?.isPointLight, "Expected brothNightLight PointLight");
+  assert.ok(planet.auroraGroup && planet.auroraGroup.children.length === 4, "Expected 4 polar aurora curtains");
+  assert.ok(planet.firefliesMesh?.isPoints, "Expected firefliesMesh Points");
+  assert.ok(planet.firefliesMesh.geometry.attributes.position.count > 40, "Expected forest fireflies over lush zones");
+
+  // Ensure no RingGeometry or TorusGeometry in auroraGroup
+  planet.auroraGroup.traverse((obj) => {
+    if (obj.geometry) {
+      assert.notEqual(obj.geometry.type, "RingGeometry");
+      assert.notEqual(obj.geometry.type, "TorusGeometry");
+    }
+  });
+
+  // Full day on volcano vs full night on volcano
+  planet.update(1.5, [], volcDir.clone());
+  const volcDayI = planet.volcanoNightLight.intensity;
+  planet.update(1.5, [], volcDir.clone().negate());
+  const volcNightI = planet.volcanoNightLight.intensity;
+  assert.ok(volcNightI > volcDayI * 10.0, `Expected volcanoNightLight to brighten at night (${volcNightI} vs ${volcDayI})`);
+
+  // Full day on broth vs full night on broth
+  planet.update(1.5, [], CRATER_CENTER.clone());
+  const brothDayI = planet.brothNightLight.intensity;
+  planet.update(1.5, [], CRATER_CENTER.clone().negate());
+  const brothNightI = planet.brothNightLight.intensity;
+  assert.ok(brothNightI > 3.0 && brothDayI < 0.05, `Expected brothNightLight at night (${brothNightI}) and off in day (${brothDayI})`);
+
+  // Aurora and firefly uniforms updated
+  assert.ok(planet.auroraGroup.children[0].material.uniforms.uSunDir.value.distanceTo(CRATER_CENTER.clone().negate()) < 1e-5);
+  assert.ok(planet.firefliesMesh.material.uniforms.uTime.value === 1.5);
+
+  planet.dispose();
+});

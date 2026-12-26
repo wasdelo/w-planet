@@ -7,10 +7,12 @@ import { createPrimordialSoupController } from "./microbe_loader.js";
 import {
   createAtmosphereMaterial,
   createCraterLakeMaterial,
+  createForestFireflyMaterial,
   createGalacticNebulaMaterial,
   createGalacticStarMaterial,
   createOceanMaterial,
   createOpenOceanWaveMaterial,
+  createPolarAuroraMaterial,
   createSporeCloudMaterial,
   createTriplanarPlanetMaterial,
 } from "./shaders/elden_materials.js";
@@ -1736,6 +1738,116 @@ export function createPrimordialPlanet(planktonList = []) {
   atmosphereMesh.name = "spore-atmosphere";
   group.add(atmosphereMesh);
 
+  // 3b. Local nocturnal point lights for Volcano crater and Primordial Broth
+  const volcanoNightLight = new THREE.PointLight("#ff6824", 0, 16, 1.4);
+  volcanoNightLight.position
+    .copy(VOLCANO_CENTER)
+    .multiplyScalar(PLANET_RADIUS + sampleTerrainHeight(VOLCANO_CENTER) * TERRAIN_AMP + 2.85);
+  group.add(volcanoNightLight);
+
+  const brothNightLight = new THREE.PointLight("#22e6c2", 0, 18, 1.4);
+  brothNightLight.position
+    .copy(CRATER_CENTER)
+    .multiplyScalar(PLANET_RADIUS + CRATER_WATER_H * TERRAIN_AMP + 1.85);
+  group.add(brothNightLight);
+
+  // 3c. Nocturnal polar aurora curtains (custom BufferGeometry ribbons, never Ring/TorusGeometry)
+  const auroraMat = createPolarAuroraMaterial();
+  const auroraGroup = new THREE.Group();
+  auroraGroup.name = "polar-auroras";
+  const auroraGeos = [];
+  const auroraSpecs = [
+    { poleSign: 1, baseColat: 0.28, waveAmp: 0.045, waveFreq: 3, phase: 0.4, rMin: PLANET_RADIUS + 2.6, rMax: PLANET_RADIUS + 7.2 },
+    { poleSign: 1, baseColat: 0.39, waveAmp: 0.035, waveFreq: 4, phase: 1.9, rMin: PLANET_RADIUS + 3.0, rMax: PLANET_RADIUS + 7.4 },
+    { poleSign: -1, baseColat: 0.27, waveAmp: 0.045, waveFreq: 3, phase: 1.1, rMin: PLANET_RADIUS + 2.6, rMax: PLANET_RADIUS + 7.2 },
+    { poleSign: -1, baseColat: 0.38, waveAmp: 0.035, waveFreq: 4, phase: 2.6, rMin: PLANET_RADIUS + 3.0, rMax: PLANET_RADIUS + 7.4 },
+  ];
+  for (const spec of auroraSpecs) {
+    const segs = 72;
+    const vCount = (segs + 1) * 2;
+    const pos = new Float32Array(vCount * 3);
+    const norm = new Float32Array(vCount * 3);
+    const uvs = new Float32Array(vCount * 2);
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const theta = u * Math.PI * 2.0;
+      const colat = spec.baseColat + spec.waveAmp * Math.sin(theta * spec.waveFreq + spec.phase);
+      const sinC = Math.sin(colat);
+      const cosC = Math.cos(colat);
+      const dx = sinC * Math.cos(theta);
+      const dy = spec.poleSign * cosC;
+      const dz = sinC * Math.sin(theta);
+      for (let row = 0; row < 2; row++) {
+        const idx = i * 2 + row;
+        const rad = row === 0 ? spec.rMin : spec.rMax;
+        pos[idx * 3] = dx * rad;
+        pos[idx * 3 + 1] = dy * rad;
+        pos[idx * 3 + 2] = dz * rad;
+        norm[idx * 3] = dx;
+        norm[idx * 3 + 1] = dy;
+        norm[idx * 3 + 2] = dz;
+        uvs[idx * 2] = u;
+        uvs[idx * 2 + 1] = row;
+      }
+      if (i < segs) {
+        const b0 = i * 2;
+        const t0 = b0 + 1;
+        const b1 = b0 + 2;
+        const t1 = b0 + 3;
+        indices.push(b0, b1, t0, t0, b1, t1);
+      }
+    }
+    const aGeo = new THREE.BufferGeometry();
+    aGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    aGeo.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+    aGeo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    aGeo.setIndex(indices);
+    auroraGeos.push(aGeo);
+    const aMesh = new THREE.Mesh(aGeo, auroraMat);
+    aMesh.renderOrder = 6;
+    auroraGroup.add(aMesh);
+  }
+  group.add(auroraGroup);
+
+  // 3d. Nocturnal forest fireflies drifting slowly over lush green zones
+  const fireflyPositions = [];
+  const fireflyNormals = [];
+  const fireflySeeds = [];
+  const ffCand = new THREE.Vector3();
+  const ffSamples = 1800;
+  for (let i = 0; i < ffSamples && fireflyPositions.length < 140 * 3; i++) {
+    const y = 1 - ((i + 0.5) / ffSamples) * 2;
+    const rp = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = i * 2.39996323 + 0.7;
+    ffCand.set(Math.cos(phi) * rp, y, Math.sin(phi) * rp).normalize();
+    const h = sampleTerrainHeight(ffCand);
+    if (h <= 0.14) continue;
+    if (sampleLushBiomeWeight(ffCand) <= 0.52) continue;
+    if (sampleCraterNormalizedDist(ffCand) <= 1.15) continue;
+    if (ffCand.dot(VOLCANO_CENTER) >= 0.94) continue;
+    const alt = PLANET_RADIUS + h * TERRAIN_AMP + 0.55 + _hash01(i * 19 + 3) * 1.15;
+    fireflyPositions.push(ffCand.x * alt, ffCand.y * alt, ffCand.z * alt);
+    fireflyNormals.push(ffCand.x, ffCand.y, ffCand.z);
+    fireflySeeds.push(
+      _hash01(i * 31 + 7),
+      _hash01(i * 43 + 11),
+      0.72 + _hash01(i * 59 + 13) * 0.56
+    );
+  }
+  const firefliesGeo = new THREE.BufferGeometry();
+  firefliesGeo.setAttribute("position", new THREE.Float32BufferAttribute(fireflyPositions, 3));
+  firefliesGeo.setAttribute("aNormal", new THREE.Float32BufferAttribute(fireflyNormals, 3));
+  firefliesGeo.setAttribute("aSeed", new THREE.Float32BufferAttribute(fireflySeeds, 3));
+  const firefliesMat = createForestFireflyMaterial();
+  if (typeof window !== "undefined" && firefliesMat.uniforms?.uPixelRatio) {
+    firefliesMat.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
+  }
+  const firefliesMesh = new THREE.Points(firefliesGeo, firefliesMat);
+  firefliesMesh.name = "forest-fireflies";
+  firefliesMesh.renderOrder = 5;
+  group.add(firefliesMesh);
+
   // 4. Radial miniature Spore trees & boulders + async 3D Sketchfab prehistoric flora (8 species)
   const flora = _buildMiniatureFloraGroup();
   const floraLoaderHandle = loadAndPopulatePrehistoricFlora(
@@ -1818,6 +1930,7 @@ export function createPrimordialPlanet(planktonList = []) {
 
   rebuildPlankton(planktonList);
   let lastWeatherTime = null;
+  const _defaultSunDir = new THREE.Vector3(0.62, 0.52, 0.58).normalize();
 
   return {
     group,
@@ -1832,6 +1945,10 @@ export function createPrimordialPlanet(planktonList = []) {
     craterLakeMesh,
     craterBubblesMesh,
     atmosphereMesh,
+    volcanoNightLight,
+    brothNightLight,
+    auroraGroup,
+    firefliesMesh,
     floraGroup: flora.floraGroup,
     microbeGroup,
     craterWorldCenter: CRATER_CENTER.clone().multiplyScalar(PLANET_RADIUS + CRATER_WATER_H * TERRAIN_AMP),
@@ -1848,6 +1965,7 @@ export function createPrimordialPlanet(planktonList = []) {
     },
     rebuildPlankton,
     update(time, swimmers = [], sunDir = null) {
+      const effectiveSun = sunDir || _defaultSunDir;
       if (sunDir) {
         if (oceanMat.uniforms?.uSunDir) oceanMat.uniforms.uSunDir.value.copy(sunDir);
         if (openWaveMat.uniforms?.uSunDir) openWaveMat.uniforms.uSunDir.value.copy(sunDir);
@@ -1855,6 +1973,18 @@ export function createPrimordialPlanet(planktonList = []) {
         if (atmoMat.uniforms?.uSunDir) atmoMat.uniforms.uSunDir.value.copy(sunDir);
         if (clouds.cloudMat.uniforms?.uSunDir) clouds.cloudMat.uniforms.uSunDir.value.copy(sunDir);
       }
+      if (auroraMat.uniforms?.uSunDir) auroraMat.uniforms.uSunDir.value.copy(effectiveSun);
+      if (firefliesMat.uniforms?.uSunDir) firefliesMat.uniforms.uSunDir.value.copy(effectiveSun);
+      if (auroraMat.uniforms?.uTime) auroraMat.uniforms.uTime.value = time;
+      if (firefliesMat.uniforms?.uTime) firefliesMat.uniforms.uTime.value = time;
+
+      const volcNight = 1.0 - THREE.MathUtils.smoothstep(VOLCANO_CENTER.dot(effectiveSun), -0.25, 0.22);
+      const volcFlicker = 0.84 + 0.16 * Math.sin(time * 2.3) * Math.cos(time * 1.45 + 0.7);
+      volcanoNightLight.intensity = (0.12 + 7.2 * volcNight) * volcFlicker;
+
+      const brothNight = 1.0 - THREE.MathUtils.smoothstep(CRATER_CENTER.dot(effectiveSun), -0.25, 0.22);
+      const brothPulse = 0.86 + 0.14 * Math.sin(time * 1.15 + 0.4);
+      brothNightLight.intensity = 6.2 * brothNight * brothPulse;
       if (oceanMat.uniforms?.uTime) oceanMat.uniforms.uTime.value = time;
       if (openWaveMat.uniforms?.uTime) openWaveMat.uniforms.uTime.value = time;
       _updateOpenOceanWaves(time);
@@ -1922,6 +2052,10 @@ export function createPrimordialPlanet(planktonList = []) {
       craterBubblesMesh.dispose();
       atmoGeo.dispose();
       atmoMat.dispose();
+      for (const aGeo of auroraGeos) aGeo.dispose();
+      auroraMat.dispose();
+      firefliesGeo.dispose();
+      firefliesMat.dispose();
       floraLoaderHandle.dispose();
       flora.dispose();
       clouds.dispose();

@@ -1446,6 +1446,133 @@ export function createWaterVeilMaterial() {
   });
 }
 
+export function createPolarAuroraMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      ${SAFE_MATH_GLSL}
+      void main() {
+        vUv = uv;
+        float sway =
+          sin(uv.x * 18.8495 + uTime * 0.45) * 0.42 * uv.y +
+          cos(uv.x * 31.4159 - uTime * 0.35) * 0.24 * uv.y;
+        vec3 displaced = position + normal * sway;
+        vec4 wp = modelMatrix * vec4(displaced, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = eldenSafeNormalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      ${NOISE_GLSL}
+      ${SAFE_MATH_GLSL}
+      void main() {
+        vec3 nWorld = eldenSafeNormalize(vNormalWorld);
+        vec3 sunDir = eldenSafeNormalize(uSunDir);
+        float nightMask = 1.0 - smoothstep(-0.22, 0.16, dot(nWorld, sunDir));
+        if (nightMask <= 0.005) discard;
+
+        float curtain = smoothstep(0.0, 0.22, vUv.y) * eldenSafePow(1.0 - vUv.y, 1.85);
+        float rayNoise = fbm3D(vec3(vWorldPos.x * 0.24, vWorldPos.z * 0.24, uTime * 0.08));
+        float arcPatch = smoothstep(0.28, 0.74, fbm3D(vWorldPos * 0.11 + vec3(uTime * 0.03, -uTime * 0.02, 0.0)));
+        float rays = 0.52 + 0.48 * sin(vUv.x * 44.0 + rayNoise * 6.5 - uTime * 0.55);
+
+        vec3 viewDir = eldenSafeNormalize(cameraPosition - vWorldPos);
+        float edgeSoft = 0.28 + 0.72 * abs(dot(nWorld, viewDir));
+
+        vec3 lowEmerald = vec3(0.10, 0.88, 0.62);
+        vec3 midCyan = vec3(0.14, 0.72, 0.92);
+        vec3 highViolet = vec3(0.56, 0.24, 0.88);
+        vec3 col = mix(lowEmerald, midCyan, smoothstep(0.12, 0.55, vUv.y));
+        col = mix(col, highViolet, smoothstep(0.45, 0.92, vUv.y));
+
+        float alpha = curtain * arcPatch * (0.45 + 0.55 * rays) * edgeSoft * nightMask * 0.42;
+        if (alpha <= 0.004) discard;
+        gl_FragColor = vec4(col * (0.85 + 0.35 * rays), clamp(alpha, 0.0, 0.65));
+      }
+    `,
+  });
+}
+
+export function createForestFireflyMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
+      uPixelRatio: { value: 1.0 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform float uPixelRatio;
+      attribute vec3 aNormal;
+      attribute vec3 aSeed;
+      varying float vAlpha;
+      varying float vTint;
+      ${SAFE_MATH_GLSL}
+      void main() {
+        vec3 nDir = eldenSafeNormalize(aNormal);
+        vec3 refAxis = abs(nDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 t1 = eldenSafeNormalize(cross(refAxis, nDir));
+        vec3 t2 = eldenSafeNormalize(cross(nDir, t1));
+
+        float t = uTime * (0.35 + aSeed.y * 0.45) + aSeed.x * 6.2831;
+        vec3 hover =
+          t1 * (sin(t * 1.1) * 0.28) +
+          t2 * (cos(t * 0.85 + 1.3) * 0.28) +
+          nDir * (sin(t * 1.45 + 2.1) * 0.16);
+
+        vec3 displaced = position + hover;
+        vec4 wp = modelMatrix * vec4(displaced, 1.0);
+        vec3 nWorld = eldenSafeNormalize(mat3(modelMatrix) * nDir);
+        vec3 sunDir = eldenSafeNormalize(uSunDir);
+        float nightMask = 1.0 - smoothstep(-0.20, 0.14, dot(nWorld, sunDir));
+
+        float blink = smoothstep(0.15, 0.95, 0.5 + 0.5 * sin(uTime * (0.9 + aSeed.y * 1.3) + aSeed.x * 6.2831));
+        vAlpha = nightMask * blink * 0.85;
+        vTint = fract(aSeed.x * 3.7);
+
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
+        gl_PointSize = nightMask < 0.01
+          ? 0.0
+          : clamp((115.0 * aSeed.z * uPixelRatio) / max(8.0, -mvPosition.z), 1.5, 6.8);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vAlpha;
+      varying float vTint;
+      void main() {
+        if (vAlpha <= 0.01) discard;
+        float d = length(gl_PointCoord - vec2(0.5));
+        if (d > 0.5) discard;
+        float glow = exp(-d * d * 24.0) + exp(-d * d * 6.5) * 0.42;
+        vec3 col = mix(vec3(1.0, 0.86, 0.36), vec3(0.84, 1.0, 0.48), vTint);
+        gl_FragColor = vec4(col, clamp(glow * vAlpha, 0.0, 0.95));
+      }
+    `,
+  });
+}
+
 export function updateEldenMaterialUniforms(material, time, focusFade = undefined) {
   if (!material) return;
   if (Array.isArray(material)) {

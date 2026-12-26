@@ -103,6 +103,8 @@ test("all shaders guard against NaN pow/normalize and main.js sanitizes HDR befo
     mats.createOpenOceanWaveMaterial(),
     mats.createCraterLakeMaterial(),
     mats.createAtmosphereMaterial(),
+    mats.createPolarAuroraMaterial(),
+    mats.createForestFireflyMaterial(),
     mats.createSporeCloudMaterial(),
     mats.createGalacticNebulaMaterial(),
     mats.createGalacticStarMaterial(),
