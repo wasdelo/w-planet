@@ -20,6 +20,15 @@ import {
 export const PLANET_RADIUS = 28.0;
 export const TERRAIN_AMP = 2.8;
 
+export function sampleAuroraRarity(time) {
+  const period = 110.0;
+  const localT = ((time % period) + period) % period;
+  if (localT < 18.0 || localT > 42.0) return 0.0;
+  const fadeIn = THREE.MathUtils.smoothstep(localT, 18.0, 24.0);
+  const fadeOut = 1.0 - THREE.MathUtils.smoothstep(localT, 36.0, 42.0);
+  return fadeIn * fadeOut;
+}
+
 const UP_Y = new THREE.Vector3(0, 1, 0);
 
 // 3-continent layout: North/South America-style A & B connected by a curved isthmus (+Z), C as a large irregular island (-Z)
@@ -1757,10 +1766,10 @@ export function createPrimordialPlanet(planktonList = []) {
   auroraGroup.name = "polar-auroras";
   const auroraGeos = [];
   const auroraSpecs = [
-    { poleSign: 1, baseColat: 0.28, waveAmp: 0.045, waveFreq: 3, phase: 0.4, rMin: PLANET_RADIUS + 2.6, rMax: PLANET_RADIUS + 7.2 },
-    { poleSign: 1, baseColat: 0.39, waveAmp: 0.035, waveFreq: 4, phase: 1.9, rMin: PLANET_RADIUS + 3.0, rMax: PLANET_RADIUS + 7.4 },
-    { poleSign: -1, baseColat: 0.27, waveAmp: 0.045, waveFreq: 3, phase: 1.1, rMin: PLANET_RADIUS + 2.6, rMax: PLANET_RADIUS + 7.2 },
-    { poleSign: -1, baseColat: 0.38, waveAmp: 0.035, waveFreq: 4, phase: 2.6, rMin: PLANET_RADIUS + 3.0, rMax: PLANET_RADIUS + 7.4 },
+    { poleSign: 1, baseColat: 0.17, waveAmp: 0.028, waveFreq: 3, phase: 0.4, rMin: PLANET_RADIUS + 9.85, rMax: PLANET_RADIUS + 10.85 },
+    { poleSign: 1, baseColat: 0.24, waveAmp: 0.022, waveFreq: 4, phase: 1.9, rMin: PLANET_RADIUS + 9.95, rMax: PLANET_RADIUS + 10.95 },
+    { poleSign: -1, baseColat: 0.17, waveAmp: 0.028, waveFreq: 3, phase: 1.1, rMin: PLANET_RADIUS + 9.85, rMax: PLANET_RADIUS + 10.85 },
+    { poleSign: -1, baseColat: 0.24, waveAmp: 0.022, waveFreq: 4, phase: 2.6, rMin: PLANET_RADIUS + 9.95, rMax: PLANET_RADIUS + 10.95 },
   ];
   for (const spec of auroraSpecs) {
     const segs = 72;
@@ -2000,6 +2009,10 @@ export function createPrimordialPlanet(planktonList = []) {
       const brothNight = 1.0 - THREE.MathUtils.smoothstep(CRATER_CENTER.dot(effectiveSun), -0.25, 0.22);
       const brothPulse = 0.86 + 0.14 * Math.sin(time * 1.15 + 0.4);
       brothNightLight.intensity = 6.2 * brothNight * brothPulse;
+
+      const auroraRarity = sampleAuroraRarity(time);
+      if (auroraMat.uniforms?.uRarity) auroraMat.uniforms.uRarity.value = auroraRarity;
+      auroraGroup.visible = auroraRarity > 0.005;
       if (oceanMat.uniforms?.uTime) oceanMat.uniforms.uTime.value = time;
       if (openWaveMat.uniforms?.uTime) openWaveMat.uniforms.uTime.value = time;
       _updateOpenOceanWaves(time);

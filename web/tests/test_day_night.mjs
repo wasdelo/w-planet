@@ -71,7 +71,7 @@ test("planet.update propagates sunDir to ocean, crater lake, atmosphere, and clo
 });
 
 test("nocturnal volcano/broth lights, polar auroras, and forest fireflies respond to sunDir", async () => {
-  const { CRATER_CENTER, createPrimordialPlanet } = await import("../src/planet.js");
+  const { CRATER_CENTER, PLANET_RADIUS, createPrimordialPlanet, sampleAuroraRarity } = await import("../src/planet.js");
   const planet = createPrimordialPlanet([]);
   const volcDir = planet.volcanoCenter;
 
@@ -82,13 +82,26 @@ test("nocturnal volcano/broth lights, polar auroras, and forest fireflies respon
   const ffCount = planet.firefliesMesh.geometry.attributes.position.count;
   assert.ok(ffCount > 40 && ffCount <= 98, `Expected clustered forest fireflies in (40, 98], got ${ffCount}`);
 
-  // Ensure no RingGeometry or TorusGeometry in auroraGroup
+  // Ensure no RingGeometry or TorusGeometry in auroraGroup, and all vertices stay above clouds (>9.7) & inside atmosphere (<11.2)
   planet.auroraGroup.traverse((obj) => {
     if (obj.geometry) {
       assert.notEqual(obj.geometry.type, "RingGeometry");
       assert.notEqual(obj.geometry.type, "TorusGeometry");
+      const posAttr = obj.geometry.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const r = Math.hypot(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+        assert.ok(r > PLANET_RADIUS + 9.7 && r < PLANET_RADIUS + 11.2, `Aurora vertex radius ${r} out of (37.7, 39.2)`);
+      }
     }
   });
+
+  // Verify aurora rarity is rare/intermittent (>70% absent over 110s cycle) and peaks during active window
+  let zeroCount = 0;
+  for (let t = 0; t < 110; t += 1) {
+    if (sampleAuroraRarity(t) === 0) zeroCount++;
+  }
+  assert.ok(zeroCount / 110 > 0.70, `Expected auroras to be rare (>70% off), got ${zeroCount}/110`);
+  assert.ok(sampleAuroraRarity(30) > 0.95, "Expected aurora active peak at t=30s");
 
   // Full day on volcano vs full night on volcano
   planet.update(1.5, [], volcDir.clone());

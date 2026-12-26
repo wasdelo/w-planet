@@ -1455,6 +1455,7 @@ export function createPolarAuroraMaterial() {
     uniforms: {
       uTime: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(0.62, 0.52, 0.58).normalize() },
+      uRarity: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -1465,8 +1466,8 @@ export function createPolarAuroraMaterial() {
       void main() {
         vUv = uv;
         float sway =
-          sin(uv.x * 18.8495 + uTime * 0.45) * 0.42 * uv.y +
-          cos(uv.x * 31.4159 - uTime * 0.35) * 0.24 * uv.y;
+          sin(uv.x * 18.8495 + uTime * 0.45) * 0.16 * uv.y +
+          cos(uv.x * 31.4159 - uTime * 0.35) * 0.09 * uv.y;
         vec3 displaced = position + normal * sway;
         vec4 wp = modelMatrix * vec4(displaced, 1.0);
         vWorldPos = wp.xyz;
@@ -1477,6 +1478,7 @@ export function createPolarAuroraMaterial() {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uSunDir;
+      uniform float uRarity;
       varying vec2 vUv;
       varying vec3 vWorldPos;
       varying vec3 vNormalWorld;
@@ -1486,7 +1488,7 @@ export function createPolarAuroraMaterial() {
         vec3 nWorld = eldenSafeNormalize(vNormalWorld);
         vec3 sunDir = eldenSafeNormalize(uSunDir);
         float nightMask = 1.0 - smoothstep(-0.22, 0.16, dot(nWorld, sunDir));
-        if (nightMask <= 0.005) discard;
+        if (uRarity <= 0.005 || nightMask <= 0.005) discard;
 
         float curtain = smoothstep(0.0, 0.22, vUv.y) * eldenSafePow(1.0 - vUv.y, 1.85);
         float rayNoise = fbm3D(vec3(vWorldPos.x * 0.24, vWorldPos.z * 0.24, uTime * 0.08));
@@ -1502,7 +1504,7 @@ export function createPolarAuroraMaterial() {
         vec3 col = mix(lowEmerald, midCyan, smoothstep(0.12, 0.55, vUv.y));
         col = mix(col, highViolet, smoothstep(0.45, 0.92, vUv.y));
 
-        float alpha = curtain * arcPatch * (0.45 + 0.55 * rays) * edgeSoft * nightMask * 0.42;
+        float alpha = curtain * arcPatch * (0.45 + 0.55 * rays) * edgeSoft * nightMask * uRarity * 0.46;
         if (alpha <= 0.004) discard;
         gl_FragColor = vec4(col * (0.85 + 0.35 * rays), clamp(alpha, 0.0, 0.65));
       }
