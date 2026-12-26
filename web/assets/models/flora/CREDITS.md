@@ -143,32 +143,22 @@ All 4 prehistoric tree `.glb` models in `web/assets/models/flora/` were download
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/rock-17-e7778771c06d4705a80cccb23a471d5c
 
-29. **`stone_arch.glb`** — *Stone Arch*
-    - **Author**: KAI_DSGN (`@KAI_Dsgn`, https://sketchfab.com/KAI_Dsgn)
-    - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
-    - **Source**: https://sketchfab.com/3d-models/stone-arch-a54dc19752cf4908aaa32ebf46cee13d
-
-30. **`fallen_log.glb`** — *Fallen Log / Mossy Tree Log - Low Poly*
+29. **`fallen_log.glb`** — *Fallen Log / Mossy Tree Log - Low Poly*
     - **Author**: wallstreetgoat (`@wallstreetgoat`, https://sketchfab.com/wallstreetgoat)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/fallen-log-mossy-tree-log-low-poly-f8a3e230ad4a4b4fa98e5bd16e45e723
 
-31. **`glow_mushroom.glb`** — *Glowing Mushroom*
+30. **`glow_mushroom.glb`** — *Glowing Mushroom*
     - **Author**: Meleagors (`@Meleagors`, https://sketchfab.com/Meleagors)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/glowing-mushroom-3307733b41c2477e8ec5c854939fbbd6
 
-32. **`dino_fossil.glb`** — *Trike skull*
+31. **`dino_fossil.glb`** — *Trike skull*
     - **Author**: MikeBG (`@MikeBG`, https://sketchfab.com/MikeBG)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/trike-skull-a3ebe01959fb4023b50d58da6b41fa44
 
-33. **`crystal_cluster.glb`** — *Stylized Crystal Cluster*
-    - **Author**: Agustín Hönnun (`@Agustin_Honnun`, https://sketchfab.com/Agustin_Honnun)
-    - **License**: Sketchfab Standard License (Free)
-    - **Source**: https://sketchfab.com/3d-models/stylized-crystal-cluster-410d4621cb1b4f498628e3a8d402d5f7
-
-34. **`coral_reef.glb`** — *Coral*
+32. **`coral_reef.glb`** — *Coral*
     - **Author**: _dark_alice_ (`@dark_alice`, https://sketchfab.com/dark_alice)
     - **License**: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
     - **Source**: https://sketchfab.com/3d-models/coral-2a3de20eda2748719133d0f5133af07c
