@@ -1629,13 +1629,13 @@ export function createPrimordialPlanet(planktonList = []) {
   bubbleGeo.setAttribute("aBubbleAlpha", bubbleAlphaAttr);
 
   const bubbleMat = new THREE.MeshStandardMaterial({
-    color: "#a7f3b0",
-    emissive: "#2f6b36",
-    emissiveIntensity: 0.45,
+    color: "#7ae8d4",
+    emissive: "#165c58",
+    emissiveIntensity: 0.52,
     roughness: 0.12,
     metalness: 0.04,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.56,
     depthWrite: false,
   });
   bubbleMat.customProgramCacheKey = () => "primordial-bubble-alpha-v1";

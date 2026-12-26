@@ -901,28 +901,35 @@ export function createCraterLakeMaterial() {
         float spec = eldenSafePow(max(0.0, dot(waveNormal, halfVec)), 36.0) * 0.26 * sunLight;
 
         float shallow = 1.0 - smoothstep(0.05, 0.60, vLakeDepth);
-        vec3 deepGreen = vec3(0.03, 0.16, 0.07);
-        vec3 midJade = vec3(0.08, 0.30, 0.13);
-        vec3 shallowAlgae = vec3(0.18, 0.40, 0.16);
-        vec3 skySheen = vec3(0.10, 0.28, 0.16);
+        vec3 deepGreen = vec3(0.015, 0.095, 0.068);
+        vec3 midJade = vec3(0.045, 0.19, 0.12);
+        vec3 shallowAlgae = vec3(0.10, 0.25, 0.145);
+        vec3 skySheen = vec3(0.045, 0.17, 0.18);
 
+        float colorSwirl = fbm3D(vLocalPos * 0.42 + vec3(-uTime * 0.018, uTime * 0.015, -uTime * 0.02));
         vec3 baseGreen = mix(mix(deepGreen, midJade, 0.35 + 0.65 * sunLight), shallowAlgae, shallow * 0.72);
+        baseGreen = mix(baseGreen, vec3(0.06, 0.09, 0.24), (1.0 - shallow) * smoothstep(0.38, 0.78, colorSwirl) * 0.42);
         vec3 col = mix(baseGreen, skySheen, fresnel * 0.34 + smoothstep(0.45, 0.80, ripples) * 0.16);
-        col *= (0.68 + 0.38 * sunLight);
-        col += vec3(0.70, 0.92, 0.72) * spec;
+        col *= (0.58 + 0.36 * sunLight);
+        col += vec3(0.58, 0.90, 0.86) * spec;
 
         float edgeScum = smoothstep(0.16, 0.01, vLakeDepth) * smoothstep(0.42, 0.76, ripples) * 0.28;
-        col = mix(col, vec3(0.24, 0.44, 0.18), edgeScum);
+        col = mix(col, vec3(0.13, 0.27, 0.17), edgeScum);
         float wakeAmt = clamp(wakeTint * 0.18, 0.0, 0.16);
-        col = mix(col, vec3(0.32, 0.60, 0.34), wakeAmt);
+        col = mix(col, vec3(0.20, 0.62, 0.58), wakeAmt);
 
         float edgeFade = smoothstep(0.0, 0.06, vLakeDepth);
+        float bioFlow = fbm3D(vLocalPos * 0.85 + vec3(uTime * 0.025, -uTime * 0.02, uTime * 0.03));
+        float bioVeins = smoothstep(0.36, 0.78, bioFlow * 0.65 + ripples * 0.35);
         float nightMask = 1.0 - smoothstep(-0.28, 0.24, dot(nWorld, sunDir));
-        float biolumPulse = 0.78 + 0.22 * sin(uTime * 1.4 + vLakeDepth * 6.0);
-        float biolumMask = nightMask * (0.28 + 0.42 * shallow + 0.35 * smoothstep(0.42, 0.80, ripples) + wakeAmt * 2.2);
-        col += vec3(0.10, 0.68, 0.40) * biolumMask * biolumPulse * 0.55;
+        float bioActivity = mix(0.36, 1.0, nightMask);
+        float biolumPulse = 0.80 + 0.20 * sin(uTime * 1.25 + vLakeDepth * 5.5 + bioFlow * 4.0);
+        vec3 bioColor = mix(vec3(0.06, 0.66, 0.56), vec3(0.10, 0.62, 0.78), smoothstep(0.35, 0.72, bioFlow));
+        bioColor = mix(bioColor, vec3(0.28, 0.32, 0.78), (1.0 - shallow) * smoothstep(0.58, 0.86, colorSwirl) * 0.35);
+        float biolumMask = bioActivity * (0.16 + 0.34 * bioVeins + 0.26 * shallow * smoothstep(0.35, 0.75, ripples) + wakeAmt * 2.6);
+        col += bioColor * biolumMask * biolumPulse * 0.48;
 
-        float depthAlpha = mix(0.76, 0.44, shallow);
+        float depthAlpha = mix(0.84, 0.50, shallow);
         float alpha = clamp((depthAlpha + fresnel * 0.08 + wakeAmt * 0.03) * edgeFade, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
       }
