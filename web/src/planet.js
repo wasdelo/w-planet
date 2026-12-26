@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { generateRandomCloudSpots, loadAndPopulate3DClouds } from "./cloud_loader.js";
 import { CloudWeatherSystem } from "./cloud_weather.js";
 import { loadAndPopulatePrehistoricFlora } from "./flora_loader.js";
+import { VOLCANO_CENTER, createVolcanoController } from "./volcano_loader.js";
 import { createPrimordialSoupController } from "./microbe_loader.js";
 import {
   createAtmosphereMaterial,
@@ -611,6 +612,7 @@ function _buildMiniatureFloraGroup() {
   for (let i = 0; i < totalCandidates; i++) {
     const dir = _randomSphereDir(i + 1);
     if (sampleCraterNormalizedDist(dir) < 1.08) continue;
+    if (dir.dot(VOLCANO_CENTER) > 0.992) continue;
     const h = sampleTerrainHeight(dir);
     const beachW = sampleBeachWeight(dir);
     if (h > -0.02 && h < 0.68) {
@@ -1639,6 +1641,15 @@ export function createPrimordialPlanet(planktonList = []) {
   const clouds = _buildSporeCloudsGroup(cloudTex);
   group.add(clouds.cloudGroup);
 
+  // 5b. Small realistic volcano on Continent B rocky highland
+  const volcanoCtrl = createVolcanoController({
+    planetRadius: PLANET_RADIUS,
+    terrainAmp: TERRAIN_AMP,
+    sampleTerrainHeight,
+  });
+  group.add(volcanoCtrl.group);
+  flora.solidObstacles.push(volcanoCtrl.obstacle);
+
   // 6. Diagonal Milky Way galactic nebula & star clusters (NO rings)
   const galaxy = _buildGalacticBackdropGroup(galaxyTex);
   group.add(galaxy.galaxyGroup);
@@ -1702,6 +1713,8 @@ export function createPrimordialPlanet(planktonList = []) {
     solidObstacles: flora.solidObstacles,
     cloudGroup: clouds.cloudGroup,
     galaxyGroup: galaxy.galaxyGroup,
+    volcanoGroup: volcanoCtrl.group,
+    volcanoCenter: VOLCANO_CENTER,
     getWeatherState() {
       return clouds.weatherSystem.getWeatherState();
     },
@@ -1745,6 +1758,7 @@ export function createPrimordialPlanet(planktonList = []) {
       const weatherDt = lastWeatherTime === null ? 0.016 : Math.min(0.05, Math.max(0, time - lastWeatherTime));
       lastWeatherTime = time;
       clouds.weatherSystem.update(weatherDt, time);
+      volcanoCtrl.update(weatherDt, time);
 
       soupCtrl.update(time, planktonMesh);
       _updateCraterBubbles(time);
@@ -1786,6 +1800,7 @@ export function createPrimordialPlanet(planktonList = []) {
       floraLoaderHandle.dispose();
       flora.dispose();
       clouds.dispose();
+      volcanoCtrl.dispose();
       galaxy.dispose();
       soupCtrl.dispose();
       planktonGeo.dispose();
