@@ -5,6 +5,7 @@ import {
   CloudWeatherSystem,
   WEATHER_TYPES,
   computeLightningFlashEnvelope,
+  computeRainCoreAngularRadius,
   pickWeatherEventType,
 } from "../src/cloud_weather.js";
 
@@ -139,4 +140,54 @@ test("CloudWeatherSystem triggerNow supports rain, lightning, combined, and mate
   for (const arr of mats) {
     for (const m of arr) m.dispose();
   }
+});
+
+test("rain drops stay sparse and strictly within central core of active cloud", () => {
+  const cloudGroup = new THREE.Group();
+  const spots = [
+    {
+      dir: new THREE.Vector3(0, 1, 0),
+      radius: 36,
+      scale: 1.35,
+      scaleVec: [1.4, 0.9, 1.3],
+      formationType: "large",
+    },
+    {
+      dir: new THREE.Vector3(1, 0, 0),
+      radius: 35.5,
+      scale: 1.15,
+      formationType: "cluster",
+      subClouds: [{ scaleVec: [0.68, 0.58, 0.65] }],
+    },
+  ];
+  const sys = new CloudWeatherSystem({
+    cloudGroup,
+    cloudSpots: spots,
+    planetRadius: 28,
+    terrainAmp: 2.8,
+    sampleTerrainHeight: () => 0.15,
+  });
+
+  for (let idx = 0; idx < spots.length; idx++) {
+    const spot = spots[idx];
+    const maxAngle = computeRainCoreAngularRadius(spot);
+    assert.ok(maxAngle > 0.01 && maxAngle <= 0.052);
+    sys.triggerNow("rain", idx);
+
+    let peakActiveDrops = 0;
+    for (let step = 0; step < 30; step++) {
+      sys.update(0.05, step * 0.05);
+      let activeDrops = 0;
+      for (const d of sys._drops) {
+        if (!d.active) continue;
+        activeDrops++;
+        const ang = Math.acos(Math.max(-1, Math.min(1, d.dir.dot(spot.dir))));
+        assert.ok(ang <= maxAngle + 1e-4, `Drop angle ${ang} exceeded core radius ${maxAngle}`);
+      }
+      peakActiveDrops = Math.max(peakActiveDrops, activeDrops);
+    }
+    assert.ok(peakActiveDrops > 0 && peakActiveDrops <= 34, `Unexpected active drop count: ${peakActiveDrops}`);
+  }
+
+  sys.dispose();
 });

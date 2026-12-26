@@ -42,8 +42,27 @@ function _createRadialGlowTexture() {
   return tex;
 }
 
-const MAX_RAIN_DROPS = 90;
-const MAX_SPLASHES = 24;
+/**
+ * Computes a tight angular radius (in radians) around spot.dir so rain
+ * emerges strictly from the central core of the cloud, never from its outer edges.
+ */
+export function computeRainCoreAngularRadius(spot) {
+  if (!spot) return 0.025;
+  const radius = Math.max(10, spot.radius || 36);
+  let coreWorldRadius;
+  if (spot.formationType === "cluster") {
+    const subScale = spot.subClouds?.[0]?.scaleVec?.[0] ?? 0.65;
+    coreWorldRadius = 2.4 * subScale * 0.48;
+  } else {
+    const sx = spot.scaleVec?.[0] ?? spot.scale ?? 1.0;
+    const sz = spot.scaleVec?.[2] ?? spot.scale ?? 1.0;
+    coreWorldRadius = 2.4 * Math.min(sx, sz) * 0.42;
+  }
+  return Math.max(0.012, Math.min(0.052, coreWorldRadius / radius));
+}
+
+const MAX_RAIN_DROPS = 34;
+const MAX_SPLASHES = 14;
 const MAX_BOLT_SEGMENTS = 48;
 const STORM_TINT_COLOR = new THREE.Color("#7b93b0");
 const LIGHTNING_EMISSIVE_COLOR = new THREE.Color("#93c5fd");
@@ -78,7 +97,7 @@ export class CloudWeatherSystem {
     this._rainMat = new THREE.LineBasicMaterial({
       color: "#b8e1ff",
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.38,
       depthWrite: false,
     });
     this._rainLines = new THREE.LineSegments(this._rainGeo, this._rainMat);
@@ -100,7 +119,7 @@ export class CloudWeatherSystem {
     this._splashMat = new THREE.MeshBasicMaterial({
       color: "#bae6fd",
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.30,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -182,6 +201,7 @@ export class CloudWeatherSystem {
     this._boltDuration = 0.42;
     this._nextBoltDelay = 0;
     this._boltsRemaining = 0;
+    this._rainSpawnAccum = 0;
 
     // Reusable scratch objects (zero per-frame GC)
     this._worldPos = new THREE.Vector3();
@@ -243,11 +263,12 @@ export class CloudWeatherSystem {
     const spot = this.cloudSpots[this.cloudIndex];
     this._buildTangentFrame(spot.dir);
 
-    const jx = (Math.random() - 0.5) * 1.4;
-    const jz = (Math.random() - 0.5) * 1.4;
+    const coreWorldRadius = computeRainCoreAngularRadius(spot) * Math.max(10, spot.radius || 36) * 0.6;
+    const jx = (Math.random() - 0.5) * coreWorldRadius * 2;
+    const jz = (Math.random() - 0.5) * coreWorldRadius * 2;
     this._vStart
       .copy(spot.dir)
-      .multiplyScalar(spot.radius - 0.45)
+      .multiplyScalar(spot.radius - 0.55)
       .addScaledVector(this._vTangentU, jx)
       .addScaledVector(this._vTangentV, jz);
 
@@ -340,6 +361,8 @@ export class CloudWeatherSystem {
     this.rainIntensity = 0;
     this.flashIntensity = 0;
     this._boltTimer = 0;
+    this._rainSpawnAccum = 0;
+    for (const d of this._drops) d.active = false;
 
     if (chosenType === "rain") {
       this._eventDuration = 5.5 + Math.random() * 2.0;
@@ -390,24 +413,31 @@ export class CloudWeatherSystem {
     const hasRain = this.rainIntensity > 0.02 && (this.type === "rain" || this.type === "combined");
     if (hasRain && spot) {
       this._buildTangentFrame(spot.dir);
-      const spawnTarget = Math.max(1, Math.round(4 * this.rainIntensity));
+      this._rainSpawnAccum += dt * 16.0 * this.rainIntensity;
+      const spawnTarget = Math.floor(this._rainSpawnAccum);
+      this._rainSpawnAccum -= spawnTarget;
+
+      const coreAngularRadius = computeRainCoreAngularRadius(spot);
       let spawned = 0;
       for (let i = 0; i < MAX_RAIN_DROPS && spawned < spawnTarget; i++) {
         const d = this._drops[i];
         if (d.active) continue;
-        const spread = 0.068 * (spot.scale || 1.0);
+        const theta = Math.random() * Math.PI * 2;
+        const radial = coreAngularRadius * Math.pow(Math.random(), 0.65);
         d.dir
           .copy(spot.dir)
-          .addScaledVector(this._vTangentU, (Math.random() - 0.5) * spread * 2)
-          .addScaledVector(this._vTangentV, (Math.random() - 0.5) * spread * 2)
+          .addScaledVector(this._vTangentU, Math.cos(theta) * radial)
+          .addScaledVector(this._vTangentV, Math.sin(theta) * radial)
           .normalize();
-        d.radius = spot.radius - 0.45 - Math.random() * 0.5;
+        d.radius = spot.radius - 0.65 - Math.random() * 0.35;
         d.targetRadius = this._computeSurfaceRadius(d.dir);
-        d.speed = 6.8 + Math.random() * 2.8;
-        d.len = 0.52 + Math.random() * 0.36;
+        d.speed = 6.4 + Math.random() * 2.2;
+        d.len = 0.40 + Math.random() * 0.28;
         d.active = true;
         spawned++;
       }
+    } else {
+      this._rainSpawnAccum = 0;
     }
 
     let lineCount = 0;
@@ -417,7 +447,7 @@ export class CloudWeatherSystem {
       d.radius -= d.speed * dt;
       if (d.radius <= d.targetRadius) {
         d.active = false;
-        if (hasRain && Math.random() < 0.38) {
+        if (hasRain && Math.random() < 0.28) {
           for (let j = 0; j < MAX_SPLASHES; j++) {
             const sp = this._splashes[j];
             if (!sp.active) {
@@ -445,7 +475,7 @@ export class CloudWeatherSystem {
     }
 
     this._rainLines.visible = lineCount > 0;
-    this._rainMat.opacity = 0.46 * Math.max(0.25, this.rainIntensity);
+    this._rainMat.opacity = 0.38 * Math.max(0.25, this.rainIntensity);
     this._rainGeo.setDrawRange(0, lineCount * 2);
     if (lineCount > 0) this._rainPosAttr.needsUpdate = true;
 
