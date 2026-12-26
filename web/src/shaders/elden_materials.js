@@ -272,7 +272,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
     uSporeScale: { value: 0.055 },
   };
   mat.userData.sporeUniforms = sporeUniforms;
-  mat.customProgramCacheKey = () => "spore-triplanar-planet-v5";
+  mat.customProgramCacheKey = () => "spore-triplanar-planet-v6";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sporeUniforms);
@@ -360,8 +360,10 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
           smoothstep(0.50, 1.0, sporeTone)
         );
         vec3 sporeInlandCol = mix(sporeTriAlbedo, sporeLushCol, smoothstep(0.18, 0.82, vSporeLush));
-        vec3 eldenVolcanoBasalt = mix(vec3(0.14, 0.105, 0.088), vec3(0.28, 0.20, 0.155), sporeTone);
-        sporeInlandCol = mix(sporeInlandCol, eldenVolcanoBasalt, smoothstep(0.02, 0.94, vSporeVolcano) * 0.84);
+        vec3 eldenVolcanoAsh = mix(vec3(0.16, 0.115, 0.088), vec3(0.27, 0.195, 0.145), sporeTone);
+        sporeInlandCol = mix(sporeInlandCol, eldenVolcanoAsh, smoothstep(0.02, 0.58, vSporeVolcano) * 0.78);
+        vec3 eldenVolcanoBasalt = mix(vec3(0.055, 0.046, 0.042), vec3(0.125, 0.102, 0.090), sporeTone);
+        sporeInlandCol = mix(sporeInlandCol, eldenVolcanoBasalt, smoothstep(0.46, 0.92, vSporeVolcano) * 0.90);
 
         // Coastal beach shading: dry sunlit sand, wet tidal sand, and submerged sandy shoal
         float sporeSandGrain = 0.88 + 0.22 * sporeTone;
@@ -387,6 +389,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
           * (1.0 - smoothstep(0.012, 0.042, vSporeHeight))
           * smoothstep(0.10, 0.45, vSporeBeach);
         roughnessFactor = mix(roughnessFactor, 0.30, sporeWetRoughMask * 0.85);
+        roughnessFactor = mix(roughnessFactor, 0.94, smoothstep(0.25, 0.85, vSporeVolcano) * 0.65);
         `
       )
       .replace(

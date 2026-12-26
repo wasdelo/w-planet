@@ -156,7 +156,7 @@ export function createVolcanoController(options = {}) {
   group.name = "volcano-system";
 
   const surfaceH = sampleTerrainHeight ? sampleTerrainHeight(VOLCANO_CENTER) : 0.85;
-  const anchorRadius = planetRadius + Math.max(0.05, surfaceH) * terrainAmp - 0.30;
+  const anchorRadius = planetRadius + Math.max(0.05, surfaceH) * terrainAmp - 0.36;
   group.position.copy(VOLCANO_CENTER).multiplyScalar(anchorRadius);
   group.quaternion.setFromUnitVectors(UP_Y, VOLCANO_CENTER);
 
@@ -343,7 +343,7 @@ export function createVolcanoController(options = {}) {
         box.getCenter(center);
 
         const horizSpan = Math.max(0.001, size.x, size.z);
-        const targetSpan = VOLCANO_BASE_RADIUS * 2.45;
+        const targetSpan = VOLCANO_BASE_RADIUS * 2.38;
         const scale = targetSpan / horizSpan;
 
         model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
@@ -366,10 +366,7 @@ export function createVolcanoController(options = {}) {
         const vLocal = new THREE.Vector3();
         const vDir = new THREE.Vector3();
         const invMat = new THREE.Matrix4();
-        const warmRockTint = new THREE.Color("#ccb39e");
-        const skirtTerrainBlend = new THREE.Color("#8b684f");
-        const upperConeTint = new THREE.Color("#ffffff");
-        const tmpVCol = new THREE.Color();
+        const warmRockTint = new THREE.Color("#c8b09a");
         const baseLocalRadius = targetSpan * 0.5;
 
         model.traverse((obj) => {
@@ -379,7 +376,7 @@ export function createVolcanoController(options = {}) {
           const geom = obj.geometry.clone();
           obj.geometry = geom;
           const posAttr = geom.attributes.position;
-          const vColArr = new Float32Array(posAttr.count * 3);
+          const skirtArr = new Float32Array(posAttr.count);
           invMat.copy(obj.matrixWorld).invert();
 
           for (let i = 0; i < posAttr.count; i++) {
@@ -388,7 +385,7 @@ export function createVolcanoController(options = {}) {
             const rNorm = THREE.MathUtils.clamp(
               Math.hypot(vLocal.x, vLocal.z) / Math.max(0.01, baseLocalRadius),
               0,
-              1.2
+              1.4
             );
 
             if (sampleTerrainHeight) {
@@ -405,43 +402,89 @@ export function createVolcanoController(options = {}) {
               const rOrg =
                 rNorm * (1.0 + 0.14 * Math.sin(ang * 5.0) + 0.08 * Math.cos(ang * 9.0));
               const skirtW =
-                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.48)) *
-                THREE.MathUtils.smoothstep(rOrg, 0.18, 0.72);
+                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.42)) *
+                THREE.MathUtils.smoothstep(rOrg, 0.22, 0.68);
               const outerTuck =
-                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.38)) *
-                THREE.MathUtils.smoothstep(rOrg, 0.46, 0.78);
+                (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.40)) *
+                THREE.MathUtils.smoothstep(rOrg, 0.40, 0.72);
+              const edgeSink = (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.0, 0.08)) * 0.28;
               const baseFollow = localGroundY * (1.0 - hNorm * 0.78);
               vLocal.y =
-                THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.16, skirtW) -
-                outerTuck * 0.44;
+                THREE.MathUtils.lerp(vLocal.y + baseFollow, localGroundY - 0.22, skirtW) -
+                outerTuck * 0.65 -
+                edgeSink;
 
+              vLocal.applyMatrix4(invMat);
+              posAttr.setXYZ(i, vLocal.x, vLocal.y, vLocal.z);
+            } else {
               vLocal.applyMatrix4(invMat);
               posAttr.setXYZ(i, vLocal.x, vLocal.y, vLocal.z);
             }
 
-            // Smooth per-vertex color blend from warm terrain brown at skirt to natural basalt above
-            const skirtColMask = (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.04, 0.38)) *
-              THREE.MathUtils.smoothstep(rNorm, 0.22, 0.78);
-            tmpVCol.lerpColors(upperConeTint, skirtTerrainBlend, skirtColMask * 0.65);
-            vColArr[i * 3] = tmpVCol.r;
-            vColArr[i * 3 + 1] = tmpVCol.g;
-            vColArr[i * 3 + 2] = tmpVCol.b;
+            skirtArr[i] =
+              (1.0 - THREE.MathUtils.smoothstep(hNorm, 0.02, 0.38)) *
+              THREE.MathUtils.smoothstep(rNorm, 0.20, 0.72);
           }
-          if (sampleTerrainHeight) {
-            posAttr.needsUpdate = true;
-            geom.computeVertexNormals();
-          }
-          geom.setAttribute("color", new THREE.BufferAttribute(vColArr, 3));
+          posAttr.needsUpdate = true;
+          geom.computeVertexNormals();
+          geom.setAttribute("aVolcSkirt", new THREE.BufferAttribute(skirtArr, 1));
 
           glbResources.push(obj.geometry);
           const srcMats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const clonedMats = srcMats.map((m) => {
             if (!m) return m;
             const cm = m.clone();
-            if (typeof cm.roughness === "number") cm.roughness = Math.max(cm.roughness, 0.88);
-            if (typeof cm.metalness === "number") cm.metalness = Math.min(cm.metalness, 0.06);
+            cm.transparent = false;
+            cm.depthWrite = true;
+            cm.vertexColors = false;
+            if (typeof cm.roughness === "number") cm.roughness = Math.max(cm.roughness, 0.92);
+            if (typeof cm.metalness === "number") cm.metalness = Math.min(cm.metalness, 0.04);
             if (cm.color) cm.color.multiply(warmRockTint);
-            cm.vertexColors = true;
+            cm.customProgramCacheKey = () => "elden-volcano-skirt-v2";
+            cm.onBeforeCompile = (shader) => {
+              shader.vertexShader = shader.vertexShader
+                .replace(
+                  "#include <common>",
+                  /* glsl */ `
+                  #include <common>
+                  attribute float aVolcSkirt;
+                  varying float vEldenVolcSkirt;
+                  `
+                )
+                .replace(
+                  "#include <begin_vertex>",
+                  /* glsl */ `
+                  #include <begin_vertex>
+                  vEldenVolcSkirt = aVolcSkirt;
+                  `
+                );
+
+              shader.fragmentShader = shader.fragmentShader
+                .replace(
+                  "#include <common>",
+                  /* glsl */ `
+                  #include <common>
+                  varying float vEldenVolcSkirt;
+                  `
+                )
+                .replace(
+                  "#include <map_fragment>",
+                  /* glsl */ `
+                  #include <map_fragment>
+                  float eldenSkirt = clamp(vEldenVolcSkirt, 0.0, 1.0);
+                  float eldenLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                  vec3 eldenBasaltTarget = vec3(0.072, 0.058, 0.052) * (0.55 + 0.90 * smoothstep(0.02, 0.35, eldenLuma));
+                  diffuseColor.rgb = mix(diffuseColor.rgb, eldenBasaltTarget, eldenSkirt * 0.48);
+                  `
+                )
+                .replace(
+                  "#include <emissivemap_fragment>",
+                  /* glsl */ `
+                  #include <emissivemap_fragment>
+                  totalEmissiveRadiance *= (1.0 - clamp(vEldenVolcSkirt, 0.0, 1.0) * 0.90);
+                  `
+                );
+            };
             cm.needsUpdate = true;
             glbResources.push(cm);
             return cm;

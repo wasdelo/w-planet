@@ -210,7 +210,7 @@ function _sampleTerrainHeightXYZ(x, y, z) {
     }
   }
 
-  // Gentle volcanic piedmont rise on Continent B rocky highland
+  // Two-tier organically ridged volcanic piedmont dome on Continent B rocky highland
   if (h > 0.22) {
     const vDot = THREE.MathUtils.clamp(
       x * VOLCANO_CENTER.x + y * VOLCANO_CENTER.y + z * VOLCANO_CENTER.z,
@@ -218,11 +218,15 @@ function _sampleTerrainHeightXYZ(x, y, z) {
       1.0
     );
     const vAng = Math.acos(vDot);
-    if (vAng < 0.30) {
-      h += 0.24 * Math.exp(-Math.pow(vAng / 0.145, 2.0));
+    if (vAng < 0.28) {
+      const vRidge = 1.0 + 0.14 * Math.sin(x * 31.0 - y * 27.0) * Math.cos(z * 29.0 + x * 17.0);
+      const vScaled = vAng * vRidge;
+      h +=
+        0.18 * Math.exp(-Math.pow(vScaled / 0.17, 2.0)) +
+        0.24 * Math.exp(-Math.pow(vScaled / 0.085, 2.0));
     }
   }
-  return THREE.MathUtils.clamp(h, -1.0, 1.0);
+  return THREE.MathUtils.clamp(h, -1.0, 1.28);
 }
 
 export function sampleTerrainHeight(unitDir) {
@@ -833,19 +837,41 @@ function _buildMiniatureFloraGroup() {
     }
   }
 
-  // Organic volcanic basalt apron & scorched dead trees anchoring the volcano into the highland
-  for (let i = 0; i < 180 && (volcanoBasaltSpots.length < 14 || deadTreeSpots.length < 22); i++) {
+  // Two-ring volcanic talus collar + outer basalt & scorched dead trees anchoring the volcano
+  let innerBasaltCount = 0;
+  for (let i = 0; i < 120 && innerBasaltCount < 10; i++) {
+    const ang = _hash01(i * 113 + 5) * Math.PI * 2.0;
+    const dist = 1.75 + _hash01(i * 113 + 11) * 0.85;
+    const bDir = _offsetTangentDir(VOLCANO_CENTER, dist, ang);
+    const bDot = bDir.dot(VOLCANO_CENTER);
+    if (bDot <= 0.985 || bDot >= 0.9965) continue;
+    const bH = sampleTerrainHeight(bDir);
+    if (bH <= 0.16) continue;
+    if (_isFarEnough(volcanoBasaltSpots, bDir, minDotSat)) {
+      volcanoBasaltSpots.push({ dir: bDir, h: bH, seed: 4800 + i, scaleMul: 0.62 + _hash01(i * 127 + 3) * 0.50 });
+      innerBasaltCount++;
+    }
+  }
+  let outerBasaltCount = 0;
+  for (let i = 0; i < 180 && (outerBasaltCount < 8 || deadTreeSpots.length < 22); i++) {
     const ang = _hash01(i * 131 + 3) * Math.PI * 2.0;
-    const dist = 2.65 + _hash01(i * 131 + 7) * 2.15;
+    const dist = 2.65 + _hash01(i * 131 + 7) * 1.85;
     const bDir = _offsetTangentDir(VOLCANO_CENTER, dist, ang);
     const bDot = bDir.dot(VOLCANO_CENTER);
     if (bDot <= 0.976 || bDot >= 0.992) continue;
     const bH = sampleTerrainHeight(bDir);
     if (bH <= 0.16) continue;
-    if (volcanoBasaltSpots.length < 14 && _isFarEnough(volcanoBasaltSpots, bDir, minDotSat)) {
+    if (outerBasaltCount < 8 && _isFarEnough(volcanoBasaltSpots, bDir, minDotSat)) {
       volcanoBasaltSpots.push({ dir: bDir, h: bH, seed: 5000 + i, scaleMul: 0.72 + _hash01(i * 137 + 1) * 0.55 });
-    } else if (deadTreeSpots.length < 22 && bDot < 0.987 && _isFarEnough(deadTreeSpots, bDir, minDotTree)) {
-      deadTreeSpots.push({ dir: bDir, h: bH, seed: 6000 + i, scaleMul: 0.75 + _hash01(i * 139 + 1) * 0.35 });
+      outerBasaltCount++;
+    } else if (deadTreeSpots.length < 22) {
+      const tDist = 2.85 + _hash01(i * 131 + 13) * 1.95;
+      const tDir = _offsetTangentDir(VOLCANO_CENTER, tDist, ang);
+      const tDot = tDir.dot(VOLCANO_CENTER);
+      const tH = sampleTerrainHeight(tDir);
+      if (tDot < 0.987 && tH > 0.16 && _isFarEnough(deadTreeSpots, tDir, minDotTree)) {
+        deadTreeSpots.push({ dir: tDir, h: tH, seed: 6000 + i, scaleMul: 0.75 + _hash01(i * 139 + 1) * 0.35 });
+      }
     }
   }
 
@@ -1145,7 +1171,7 @@ export function createPrimordialPlanet(planktonList = []) {
   const cPlateauHigh = new THREE.Color("#ad7e40");
   const cVolcano = new THREE.Color("#a94e27");
   const cVolcanoGlow = new THREE.Color("#c86432");
-  const cVolcanoBasalt = new THREE.Color("#342723");
+  const cVolcanoBasalt = new THREE.Color("#221b18");
   const tmpColor = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -1157,7 +1183,7 @@ export function createPrimordialPlanet(planktonList = []) {
     const vDot = THREE.MathUtils.clamp(v.dot(VOLCANO_CENTER), -1.0, 1.0);
     const vAng = Math.acos(vDot);
     const nOrg = 1.0 + 0.18 * Math.sin(v.x * 23.0 + v.y * 19.0) * Math.cos(v.z * 21.0);
-    const rawVolcW = 1.0 - THREE.MathUtils.smoothstep(vAng * nOrg, 0.08, 0.27);
+    const rawVolcW = 1.0 - THREE.MathUtils.smoothstep(vAng * nOrg, 0.04, 0.28);
     const landMaskVolc = THREE.MathUtils.smoothstep(h, 0.08, 0.35) * (1.0 - THREE.MathUtils.clamp(beachWeights[i], 0, 1));
     volcanoWeights[i] = rawVolcW * landMaskVolc;
     const radius = PLANET_RADIUS + h * TERRAIN_AMP;
