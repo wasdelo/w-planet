@@ -23,6 +23,33 @@ const _camAway = new THREE.Vector3();
 const _alignUpScratch = new THREE.Vector3();
 const _tourStartDir = new THREE.Vector3();
 const _tourGoalDir = new THREE.Vector3();
+
+export function computeContextualOrbitPosition(camera, controls, defaultOrbitPos) {
+  const orbitDist = defaultOrbitPos.length();
+  let dir = null;
+  if (controls?.target && controls.target.lengthSq() > 1e-4) {
+    dir = controls.target.clone().normalize();
+  } else if (camera?.position && camera.position.lengthSq() > 1e-4) {
+    dir = camera.position.clone().normalize();
+  } else {
+    dir = defaultOrbitPos.clone().normalize();
+  }
+  // Avoid exact OrbitControls pole gimbal lock
+  if (Math.abs(dir.y) > 0.92) {
+    const horizLen = Math.hypot(dir.x, dir.z);
+    const scaleH = Math.sqrt(1.0 - 0.92 * 0.92);
+    if (horizLen > 1e-4) {
+      dir.x = (dir.x / horizLen) * scaleH;
+      dir.z = (dir.z / horizLen) * scaleH;
+    } else {
+      dir.x = 0;
+      dir.z = scaleH;
+    }
+    dir.y = Math.sign(dir.y) * 0.92;
+    dir.normalize();
+  }
+  return dir.multiplyScalar(orbitDist);
+}
 const _tourCurrDir = new THREE.Vector3();
 const _tourAxis = new THREE.Vector3();
 const _tourQuat = new THREE.Quaternion();

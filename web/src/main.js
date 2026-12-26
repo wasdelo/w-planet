@@ -7,7 +7,12 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { BirthController } from "./birth_controller.js";
 import { BootLoaderController } from "./boot_loader.js";
-import { ContemplativeCameraController, PlanetTourController, initHudController } from "./camera_hud.js";
+import {
+  ContemplativeCameraController,
+  PlanetTourController,
+  computeContextualOrbitPosition,
+  initHudController,
+} from "./camera_hud.js";
 import { DayNightController } from "./day_night.js";
 import { EcosystemSimulator } from "./creatures/ecosystem_sim.js";
 import { GlbModelRegistry } from "./creatures/glb_loader.js";
@@ -91,8 +96,12 @@ let activeBertinKey = null;
 let currentShellFade = 1.0;
 
 function resetOrbitView() {
-  camera.position.copy(DEFAULT_ORBIT_POS);
+  const nextPos = computeContextualOrbitPosition(camera, controls, DEFAULT_ORBIT_POS);
+  camera.position.copy(nextPos);
+  camera.up.set(0, 1, 0);
   controls.target.set(0, 0, 0);
+  camera.lookAt(0, 0, 0);
+  controls.update();
 }
 
 let hud = null;

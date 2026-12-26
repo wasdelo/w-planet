@@ -581,3 +581,35 @@ test("searchPlanetEntities returns quick explore items and ranks matches accurat
   const multi = searchPlanetEntities(payload, "pteranodon fisica");
   assert.ok(multi.some((r) => r.type === "creature" && r.creatureId === "c2"));
 });
+
+test("computeContextualOrbitPosition pulls back directly above crater, dinosaur, or zoomed orbit", async () => {
+  const THREE = await import("three");
+  const { computeContextualOrbitPosition } = await import("../src/camera_hud.js");
+  const defaultOrbitPos = new THREE.Vector3(0, 42, 108);
+  const expectedDist = defaultOrbitPos.length();
+
+  // 1. From crater anchor on Island C (-Z)
+  const craterDir = new THREE.Vector3(-0.145, -0.01, -0.989).normalize();
+  const craterPos = craterDir.clone().multiplyScalar(30.4);
+  const cam1 = { position: craterDir.clone().multiplyScalar(54) };
+  const ctrl1 = { target: craterPos };
+  const res1 = computeContextualOrbitPosition(cam1, ctrl1, defaultOrbitPos);
+  assert.ok(Math.abs(res1.length() - expectedDist) < 1e-4, "Must pull back to full orbital distance");
+  assert.ok(res1.clone().normalize().dot(craterDir) > 0.99, "Must orbit directly above crater");
+
+  // 2. From dinosaur anchor on Continent B
+  const dinoDir = new THREE.Vector3(0.26, -0.34, 0.90).normalize();
+  const cam2 = { position: dinoDir.clone().multiplyScalar(48) };
+  const ctrl2 = { target: dinoDir.clone().multiplyScalar(32) };
+  const res2 = computeContextualOrbitPosition(cam2, ctrl2, defaultOrbitPos);
+  assert.ok(Math.abs(res2.length() - expectedDist) < 1e-4);
+  assert.ok(res2.clone().normalize().dot(dinoDir) > 0.99, "Must orbit directly above dinosaur");
+
+  // 3. From zoomed-in orbit (target at planet center)
+  const zoomDir = new THREE.Vector3(-0.6, 0.3, 0.7).normalize();
+  const cam3 = { position: zoomDir.clone().multiplyScalar(55) };
+  const ctrl3 = { target: new THREE.Vector3(0, 0, 0) };
+  const res3 = computeContextualOrbitPosition(cam3, ctrl3, defaultOrbitPos);
+  assert.ok(Math.abs(res3.length() - expectedDist) < 1e-4);
+  assert.ok(res3.clone().normalize().dot(zoomDir) > 0.99, "Must pull back along current orbital direction");
+});
