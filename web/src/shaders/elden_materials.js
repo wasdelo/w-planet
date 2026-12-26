@@ -272,7 +272,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
     uSporeScale: { value: 0.055 },
   };
   mat.userData.sporeUniforms = sporeUniforms;
-  mat.customProgramCacheKey = () => "spore-triplanar-planet-v4";
+  mat.customProgramCacheKey = () => "spore-triplanar-planet-v5";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sporeUniforms);
@@ -285,11 +285,13 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         attribute float aLush;
         attribute float aHeight;
         attribute float aBeach;
+        attribute float aVolcano;
         varying vec3 vSporeLocalPos;
         varying vec3 vSporeLocalNormal;
         varying float vSporeLush;
         varying float vSporeHeight;
         varying float vSporeBeach;
+        varying float vSporeVolcano;
         `
       )
       .replace(
@@ -301,6 +303,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         vSporeLush = aLush;
         vSporeHeight = aHeight;
         vSporeBeach = aBeach;
+        vSporeVolcano = aVolcano;
         `
       );
 
@@ -318,6 +321,7 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
         varying float vSporeLush;
         varying float vSporeHeight;
         varying float vSporeBeach;
+        varying float vSporeVolcano;
         ${SAFE_MATH_GLSL}
         `
       )
@@ -356,6 +360,8 @@ export function createTriplanarPlanetMaterial(albedoTex = null, normalTex = null
           smoothstep(0.50, 1.0, sporeTone)
         );
         vec3 sporeInlandCol = mix(sporeTriAlbedo, sporeLushCol, smoothstep(0.18, 0.82, vSporeLush));
+        vec3 eldenVolcanoBasalt = mix(vec3(0.11, 0.085, 0.075), vec3(0.24, 0.175, 0.145), sporeTone);
+        sporeInlandCol = mix(sporeInlandCol, eldenVolcanoBasalt, smoothstep(0.02, 0.92, vSporeVolcano) * 0.88);
 
         // Coastal beach shading: dry sunlit sand, wet tidal sand, and submerged sandy shoal
         float sporeSandGrain = 0.88 + 0.22 * sporeTone;

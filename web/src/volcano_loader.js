@@ -3,10 +3,10 @@ import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
-// Dead-center of the brown rocky highland on Continent B
-export const VOLCANO_CENTER = new THREE.Vector3(0.441, -0.561, 0.903).normalize();
-export const VOLCANO_BASE_RADIUS = 2.2;
-export const VOLCANO_HEIGHT = 1.85;
+// Dead-center of the brown rocky highland on Continent B, shifted slightly toward the lower-right coast
+export const VOLCANO_CENTER = new THREE.Vector3(0.541, -0.621, 0.903).normalize();
+export const VOLCANO_BASE_RADIUS = 2.64;
+export const VOLCANO_HEIGHT = 2.66;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 
@@ -200,12 +200,12 @@ export function createVolcanoController(options = {}) {
   });
   const craterGlowSprite = new THREE.Sprite(craterGlowMat);
   craterGlowSprite.position.set(0, craterY + 0.18, 0);
-  craterGlowSprite.scale.set(1.8, 1.4, 1);
+  craterGlowSprite.scale.set(2.1, 1.6, 1);
   fxGroup.add(craterGlowSprite);
 
   // 8 magma bubbles inside the crater
   const BUBBLE_COUNT = 8;
-  const bubbleGeo = new THREE.SphereGeometry(0.055, 8, 6);
+  const bubbleGeo = new THREE.SphereGeometry(0.062, 8, 6);
   const bubbleMat = new THREE.MeshBasicMaterial({
     color: "#fde047",
     transparent: true,
@@ -321,7 +321,7 @@ export function createVolcanoController(options = {}) {
         model.scale.setScalar(scale);
         model.updateMatrixWorld(true);
 
-        const scaledHeight = THREE.MathUtils.clamp(size.y * scale, 1.45, 2.20);
+        const scaledHeight = THREE.MathUtils.clamp(size.y * scale * 1.2, 2.08, 3.16);
         if (size.y * scale > 0.001 && Math.abs(scaledHeight - size.y * scale) > 0.05) {
           const yAdj = scaledHeight / (size.y * scale);
           model.scale.y *= yAdj;
@@ -337,7 +337,7 @@ export function createVolcanoController(options = {}) {
         const vLocal = new THREE.Vector3();
         const vDir = new THREE.Vector3();
         const invMat = new THREE.Matrix4();
-        const warmRockTint = new THREE.Color("#d9c3b0");
+        const warmRockTint = new THREE.Color("#ccb39e");
         const baseLocalRadius = targetSpan * 0.5;
 
         model.traverse((obj) => {
@@ -442,13 +442,13 @@ export function createVolcanoController(options = {}) {
 
         craterY = THREE.MathUtils.clamp(
           centerHits.length > 0 ? Math.max(centerHitY + 0.04, maxTopY * 0.94) : scaledHeight * 0.92,
-          1.1,
-          2.2
+          1.6,
+          3.2
         );
         rimRadius = THREE.MathUtils.clamp(
-          rimSamplesCount > 0 ? rimSamplesSum / rimSamplesCount : 0.45,
-          0.32,
-          0.62
+          rimSamplesCount > 0 ? rimSamplesSum / rimSamplesCount : 0.54,
+          0.38,
+          0.76
         );
 
         magmaMesh.position.y = craterY - 0.04;
@@ -636,7 +636,7 @@ export function createVolcanoController(options = {}) {
     center: VOLCANO_CENTER,
     obstacle: {
       dir: VOLCANO_CENTER.clone(),
-      radius: 2.35,
+      radius: 2.82,
       kind: "volcano",
     },
     update,

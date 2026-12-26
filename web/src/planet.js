@@ -218,8 +218,8 @@ function _sampleTerrainHeightXYZ(x, y, z) {
       1.0
     );
     const vAng = Math.acos(vDot);
-    if (vAng < 0.22) {
-      h += 0.14 * Math.exp(-Math.pow(vAng / 0.105, 2.0));
+    if (vAng < 0.26) {
+      h += 0.15 * Math.exp(-Math.pow(vAng / 0.12, 2.0));
     }
   }
   return THREE.MathUtils.clamp(h, -1.0, 1.0);
@@ -625,7 +625,7 @@ function _buildMiniatureFloraGroup() {
   for (let i = 0; i < totalCandidates; i++) {
     const dir = _randomSphereDir(i + 1);
     if (sampleCraterNormalizedDist(dir) < 1.08) continue;
-    if (dir.dot(VOLCANO_CENTER) > 0.992) continue;
+    if (dir.dot(VOLCANO_CENTER) > 0.988) continue;
     const h = sampleTerrainHeight(dir);
     const beachW = sampleBeachWeight(dir);
     if (h > -0.02 && h < 0.68) {
@@ -1061,6 +1061,7 @@ export function createPrimordialPlanet(planktonList = []) {
   const lushWeights = new Float32Array(posAttr.count);
   const heights = new Float32Array(posAttr.count);
   const beachWeights = new Float32Array(posAttr.count);
+  const volcanoWeights = new Float32Array(posAttr.count);
   const v = new THREE.Vector3();
 
   const cSeabedDeep = new THREE.Color("#0f3d7a");
@@ -1076,6 +1077,7 @@ export function createPrimordialPlanet(planktonList = []) {
   const cPlateauHigh = new THREE.Color("#ad7e40");
   const cVolcano = new THREE.Color("#a94e27");
   const cVolcanoGlow = new THREE.Color("#c86432");
+  const cVolcanoBasalt = new THREE.Color("#342723");
   const tmpColor = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -1084,6 +1086,12 @@ export function createPrimordialPlanet(planktonList = []) {
     heights[i] = h;
     beachWeights[i] = sampleBeachWeight(v);
     lushWeights[i] = sampleLushBiomeWeight(v);
+    const vDot = THREE.MathUtils.clamp(v.dot(VOLCANO_CENTER), -1.0, 1.0);
+    const vAng = Math.acos(vDot);
+    const nOrg = 1.0 + 0.14 * Math.sin(v.x * 23.0 + v.y * 19.0) * Math.cos(v.z * 21.0);
+    const rawVolcW = 1.0 - THREE.MathUtils.smoothstep(vAng * nOrg, 0.085, 0.25);
+    const landMaskVolc = THREE.MathUtils.smoothstep(h, 0.08, 0.35) * (1.0 - THREE.MathUtils.clamp(beachWeights[i], 0, 1));
+    volcanoWeights[i] = rawVolcW * landMaskVolc;
     const radius = PLANET_RADIUS + h * TERRAIN_AMP;
     posAttr.setXYZ(i, v.x * radius, v.y * radius, v.z * radius);
 
@@ -1116,6 +1124,9 @@ export function createPrimordialPlanet(planktonList = []) {
     if (beachWeights[i] > 0.05) {
       tmpColor.lerp(cSandLight, beachWeights[i] * 0.8);
     }
+    if (volcanoWeights[i] > 0.01) {
+      tmpColor.lerp(cVolcanoBasalt, volcanoWeights[i] * 0.85);
+    }
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
     colors[i * 3 + 2] = tmpColor.b;
@@ -1124,6 +1135,7 @@ export function createPrimordialPlanet(planktonList = []) {
   terrainGeo.setAttribute("aLush", new THREE.BufferAttribute(lushWeights, 1));
   terrainGeo.setAttribute("aHeight", new THREE.BufferAttribute(heights, 1));
   terrainGeo.setAttribute("aBeach", new THREE.BufferAttribute(beachWeights, 1));
+  terrainGeo.setAttribute("aVolcano", new THREE.BufferAttribute(volcanoWeights, 1));
 
   // Smooth analytical surface normals across every vertex (eliminates flat-triangle faceting)
   const epsN = 0.012;
