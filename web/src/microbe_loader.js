@@ -71,16 +71,24 @@ function _extractNormalizedParts(root, targetSize) {
 function _buildTintedMicrobeMaterial(srcMat, tintColor, partIdx = 0) {
   const mat = srcMat
     ? srcMat.clone()
-    : new THREE.MeshStandardMaterial({ color: tintColor.clone(), roughness: 0.45, metalness: 0.05 });
+    : new THREE.MeshStandardMaterial({ color: tintColor.clone(), roughness: 0.30, metalness: 0.08 });
   const partColor = tintColor.clone();
   if (partIdx > 0) {
     partColor.offsetHSL((partIdx % 3) * 0.08, 0, 0);
   }
-  mat.color = partColor.clone();
-  mat.roughness = Math.min(0.65, Math.max(0.25, typeof mat.roughness === "number" ? mat.roughness : 0.45));
-  mat.metalness = 0.05;
-  mat.emissive = partColor.clone().multiplyScalar(0.44);
-  mat.emissiveIntensity = 0.78;
+  mat.color = partColor.clone().multiplyScalar(0.42);
+  mat.roughness = 0.30;
+  mat.metalness = 0.08;
+  const glowColor = partColor.clone();
+  const gHsl = { h: 0, s: 0, l: 0 };
+  glowColor.getHSL(gHsl);
+  glowColor.setHSL(
+    gHsl.h,
+    Math.min(1.0, gHsl.s + 0.10),
+    Math.min(0.68, Math.max(0.54, gHsl.l + 0.26))
+  );
+  mat.emissive = glowColor;
+  mat.emissiveIntensity = 0.92;
   mat.side = THREE.DoubleSide;
   mat.needsUpdate = true;
   return mat;
@@ -140,6 +148,7 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
     _clearMeshes();
     let mountedAny = false;
     for (const ag of agents) {
+      ag.materials = [];
       const parts = templates.get(ag.species);
       if (!parts || parts.length === 0) {
         ag.meshGroup = null;
@@ -151,6 +160,7 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         const p = parts[pi];
         const mat = _buildTintedMicrobeMaterial(p.srcMat, ag.color, pi);
         instanceMaterials.push(mat);
+        ag.materials.push(mat);
         const mesh = new THREE.Mesh(p.geometry, mat);
         g.add(mesh);
       }
@@ -196,8 +206,8 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       const lJitter = (_hashStr(id, 53) - 0.5) * 0.12;
       baseCol.setHSL(
         (hsl.h + hJitter + 1.0) % 1.0,
-        THREE.MathUtils.clamp(hsl.s + sJitter, 0.62, 0.96),
-        THREE.MathUtils.clamp(hsl.l + lJitter, 0.50, 0.76)
+        THREE.MathUtils.clamp(hsl.s + sJitter, 0.72, 0.98),
+        THREE.MathUtils.clamp(hsl.l + lJitter, 0.26, 0.44)
       );
 
       // Pick initial position well inside the crater lake (u < 0.56) away from edges
@@ -229,6 +239,7 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         paceFreq: 0.35 + _hashStr(id, 173) * 0.55,
         phase: _hashStr(id, 151) * Math.PI * 2.0,
         meshGroup: null,
+        materials: [],
       };
       agents.push(ag);
       if (item && typeof item === "object") {
@@ -311,6 +322,12 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       if (ag.meshGroup) {
         ag.meshGroup.position.copy(ag.dir).multiplyScalar(r);
         ag.meshGroup.quaternion.copy(_qAlign).multiply(_qFwd).multiply(_qWiggle);
+      }
+      if (ag.materials && ag.materials.length > 0) {
+        const bioIntensity = 0.76 + 0.28 * (0.5 + 0.5 * Math.sin(time * 1.55 + ag.phase));
+        for (let mi = 0; mi < ag.materials.length; mi++) {
+          ag.materials[mi].emissiveIntensity = bioIntensity;
+        }
       }
 
       if (currentFallbackMesh && i < currentFallbackMesh.count) {
