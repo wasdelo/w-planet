@@ -225,7 +225,8 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         color: baseCol,
         dir,
         fwd,
-        speed: 0.008 + _hashStr(id, 131) * 0.009, // calm primordial swim inside crater
+        speed: 0.0018 + Math.pow(_hashStr(id, 131), 1.35) * 0.0152, // wide [0.0018..0.017] range, keeping 0.017 max
+        paceFreq: 0.35 + _hashStr(id, 173) * 0.55,
         phase: _hashStr(id, 151) * Math.PI * 2.0,
         meshGroup: null,
       };
@@ -276,7 +277,9 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir));
         if (ag.fwd.lengthSq() > 1e-6) ag.fwd.normalize();
 
-        const cand = ag.dir.clone().addScaledVector(ag.fwd, ag.speed * dt).normalize();
+        const paceMod = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(time * (ag.paceFreq || 0.5) + ag.phase));
+        const curSpeed = ag.speed * paceMod;
+        const cand = ag.dir.clone().addScaledVector(ag.fwd, curSpeed * dt).normalize();
         if (sampleCraterNormalizedDist(cand) < 0.64) {
           ag.dir.copy(cand);
         } else {
@@ -287,7 +290,9 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
         ag.fwd.addScaledVector(ag.dir, -ag.fwd.dot(ag.dir)).normalize();
       }
 
-      const bob = Math.sin(time * 1.4 + ag.phase) * 0.035;
+      const speedRatio = Math.min(1, ag.speed / 0.017);
+      const wiggleRate = 0.55 + 0.45 * speedRatio;
+      const bob = Math.sin(time * 1.4 * wiggleRate + ag.phase) * 0.035;
       const r = waterRadius + 0.14 + bob;
 
       _qAlign.setFromUnitVectors(UP_Y, ag.dir);
@@ -297,9 +302,9 @@ export function createPrimordialSoupController(soupGroup, craterSpec) {
       _qFwd.setFromUnitVectors(_localFwd, localZ);
       _qWiggle.setFromEuler(
         new THREE.Euler(
-          Math.sin(time * 1.4 + ag.phase) * 0.05,
-          Math.sin(time * 1.8 + ag.phase) * 0.10,
-          Math.cos(time * 1.3 + ag.phase) * 0.05
+          Math.sin(time * 1.4 * wiggleRate + ag.phase) * 0.05,
+          Math.sin(time * 1.8 * wiggleRate + ag.phase) * 0.10,
+          Math.cos(time * 1.3 * wiggleRate + ag.phase) * 0.05
         )
       );
 
