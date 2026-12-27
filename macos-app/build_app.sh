@@ -38,9 +38,10 @@ else
   "$MAKE_ICON_BIN" "$ICONSET_DIR"
 fi
 
-PYTHON_BIN="$HOME/.local/bin/python3"
-[[ -x "$PYTHON_BIN" ]] || PYTHON_BIN="$(command -v python3)"
-"$PYTHON_BIN" - "$ICONSET_DIR" "$RES_DIR/AppIcon.icns" <<'PYEOF'
+if ! (command -v iconutil >/dev/null 2>&1 && iconutil -c icns "$ICONSET_DIR" -o "$RES_DIR/AppIcon.icns" 2>/dev/null); then
+  PYTHON_BIN="$HOME/.local/bin/python3"
+  [[ -x "$PYTHON_BIN" ]] || PYTHON_BIN="$(command -v python3)"
+  "$PYTHON_BIN" - "$ICONSET_DIR" "$RES_DIR/AppIcon.icns" <<'PYEOF'
 import pathlib, struct, sys
 
 iconset_dir = pathlib.Path(sys.argv[1])
@@ -65,6 +66,7 @@ for ostype, filename in mapping:
     chunks.extend(data)
 out_icns.write_bytes(b"icns" + struct.pack(">I", 8 + len(chunks)) + bytes(chunks))
 PYEOF
+fi
 
 echo "2/5 Copia risorse Python e frontend Three.js offline..."
 cp -R "$ROOT_DIR/server" "$APP_RES_DIR/server"
@@ -93,5 +95,7 @@ if [[ "$INSTALL_DESKTOP" == "true" ]]; then
   rm -rf "$DEST_APP"
   cp -R "$APP_BUNDLE" "$DEST_APP"
   codesign --force --deep --sign - "$DEST_APP"
+  touch "$DEST_APP" "$DEST_APP/Contents/Info.plist"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST_APP" >/dev/null 2>&1 || true
   echo "Installata sulla Scrivania: $DEST_APP"
 fi
