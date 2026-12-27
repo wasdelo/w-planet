@@ -700,7 +700,7 @@ export class BirthController {
     return Math.max(minFloor, this._computeTerrainFloorRadius(unitDir, forwardDir, actor.scaleFactor || 1.0));
   }
 
-  _deflectLandObstacles(unitDir, scaleFactor, u) {
+  _deflectLandObstacles(unitDir, scaleFactor, u, forwardDir = null) {
     if (u >= 0.96) return;
     const obstacles = this.planet?.solidObstacles;
     if (!obstacles || obstacles.length === 0) return;
@@ -709,7 +709,7 @@ export class BirthController {
     for (let oi = 0; oi < obstacles.length; oi++) {
       const obs = obstacles[oi];
       const minClearance = obs.radius + dinoR;
-      const threshChord = minClearance * invR;
+      const threshChord = (minClearance + 0.6) * invR;
       const distSq = unitDir.distanceToSquared(obs.dir);
       if (distSq < threshChord * threshChord) {
         const worldDist = Math.sqrt(distSq) * PLANET_RADIUS;
@@ -720,9 +720,21 @@ export class BirthController {
           _bObsAway.crossVectors(ref, unitDir);
         }
         _bObsAway.normalize();
-        const pushAng = (minClearance - worldDist + 0.05) * invR;
-        _bObsPush.copy(unitDir).addScaledVector(_bObsAway, pushAng).normalize();
-        unitDir.copy(_bObsPush);
+        if (worldDist < minClearance) {
+          const pushAng = (minClearance - worldDist + 0.05) * invR;
+          _bObsPush.copy(unitDir).addScaledVector(_bObsAway, pushAng).normalize();
+          unitDir.copy(_bObsPush);
+        }
+        if (forwardDir) {
+          _bRight.crossVectors(unitDir, _bObsAway);
+          if (_bRight.lengthSq() > 1e-6) {
+            _bRight.normalize();
+            if (_bRight.dot(forwardDir) < 0) _bRight.negate();
+            const blend = worldDist < minClearance ? 0.55 : 0.25;
+            forwardDir.lerp(_bRight, blend);
+            forwardDir.addScaledVector(unitDir, -forwardDir.dot(unitDir)).normalize();
+          }
+        }
       }
     }
   }
@@ -953,9 +965,9 @@ export class BirthController {
           }
         } else if (actor.data.realm === "land") {
           if (h > 0.06) {
-            this._deflectLandObstacles(_bUp, actor.scaleFactor || 1.0, u);
-            h = sampleTerrainHeight(_bUp);
             tangentTowards(_bUp, b.targetUnitDir, _bFwd);
+            this._deflectLandObstacles(_bUp, actor.scaleFactor || 1.0, u, _bFwd);
+            h = sampleTerrainHeight(_bUp);
           }
           const targetSwim = h < 0.06 ? smoothstep01((0.06 - h) / 0.12) : 0.0;
           b.swimBlend = THREE.MathUtils.lerp(b.swimBlend, targetSwim, 1 - Math.exp(-6.5 * safeDt));

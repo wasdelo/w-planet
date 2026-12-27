@@ -977,3 +977,66 @@ test("dinosaur locomotion stays smooth without abrupt heading snaps or frame lag
   sim.dispose();
   planet.dispose();
 });
+
+test("solidObstacles maintain walkable corridors and anti-stuck recovery frees trapped land dinosaurs", async () => {
+  const { PLANET_RADIUS, createPrimordialPlanet } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+
+  const planet = createPrimordialPlanet([]);
+  // Verify corridor spacing between non-volcano solidObstacles
+  const floraObs = planet.solidObstacles.filter((o) => o.kind !== "volcano");
+  assert.ok(floraObs.length > 15, `Expected >15 landmark obstacles, got ${floraObs.length}`);
+  for (let i = 0; i < floraObs.length; i++) {
+    for (let j = i + 1; j < floraObs.length; j++) {
+      const d = floraObs[i].dir.distanceTo(floraObs[j].dir) * PLANET_RADIUS;
+      assert.ok(
+        d >= floraObs[i].radius + floraObs[j].radius + 2.35,
+        `Obstacles ${i}(${floraObs[i].kind}) and ${j}(${floraObs[j].kind}) too close: ${d.toFixed(2)}`
+      );
+    }
+  }
+
+  const sim = new EcosystemSimulator(planet);
+  sim.syncPayload({
+    creatures: [makeCreature("trap-dino", "land", "trex", true)],
+    inter_creature_bridges: [],
+    pair_affinities: [],
+  });
+
+  const st = sim.getState("trap-dino");
+  st.isResting = false;
+  st.restBlend = 0;
+  st.phaseTimer = 999;
+
+  // Build an artificial U-shaped obstacle pocket around the dinosaur's current forward direction
+  const up = st.unitDir.clone().normalize();
+  const fwd = st.forwardDir.clone().addScaledVector(up, -st.forwardDir.dot(up)).normalize();
+  const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
+  const angDist = 1.9 / PLANET_RADIUS;
+  const frontObs = up.clone().addScaledVector(fwd, angDist).normalize();
+  const leftObs = up.clone().addScaledVector(fwd, angDist * 0.5).addScaledVector(right, angDist * 0.85).normalize();
+  const rightObs = up.clone().addScaledVector(fwd, angDist * 0.5).addScaledVector(right, -angDist * 0.85).normalize();
+  planet.solidObstacles.push(
+    { dir: frontObs, radius: 0.75, kind: "trap_front" },
+    { dir: leftObs, radius: 0.75, kind: "trap_left" },
+    { dir: rightObs, radius: 0.75, kind: "trap_right" }
+  );
+
+  const startDir = st.unitDir.clone();
+  let sawEscape = false;
+  const dt = 0.05;
+  for (let step = 0; step < 120; step++) {
+    sim.step(dt, step * dt);
+    if (st.escapeTimer > 0) sawEscape = true;
+  }
+
+  const traveled = st.unitDir.distanceTo(startDir) * st.radius;
+  assert.ok(
+    sawEscape || traveled > 1.8,
+    `Expected dinosaur to steer around or escape U-pocket (sawEscape=${sawEscape}, traveled=${traveled.toFixed(2)})`
+  );
+  assert.ok(traveled > 1.2, `Dinosaur remained stuck in pocket (traveled=${traveled.toFixed(2)})`);
+
+  sim.dispose();
+  planet.dispose();
+});

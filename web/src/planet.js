@@ -959,17 +959,28 @@ function _buildMiniatureFloraGroup() {
     floraGroup.add(m);
   }
 
-  const solidObstacles = [
-    ...treeSpots.filter((_, idx) => idx % 5 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.65, kind: "tree" })),
-    ...coastalPalmSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.75, kind: "coastal_palm" })),
-    ...mossRockSpots.filter((_, idx) => idx % 3 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "moss_rock" })),
-    ...rockSpots.filter((_, idx) => idx % 4 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "rock" })),
+  const rawSolidObstacles = [
+    ...dinoFossilSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.95, kind: "dino_fossil" })),
     ...heroRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.95, kind: "rock_outcrop" })),
     ...coastalRockSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.70, kind: "coastal_rock" })),
-    ...driftwoodSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.60, kind: "driftwood" })),
-    ...deadTreeSpots.filter((_, idx) => idx % 2 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.55, kind: "dead_tree" })),
-    ...dinoFossilSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.95, kind: "dino_fossil" })),
+    ...coastalPalmSpots.map((s) => ({ dir: s.dir.clone(), radius: 0.75, kind: "coastal_palm" })),
+    ...treeSpots.filter((_, idx) => idx % 5 === 0).map((s) => ({ dir: s.dir.clone(), radius: 0.65, kind: "tree" })),
   ];
+  // Guarantee walkable corridors between solid obstacles so large dinosaurs never get pinched
+  const solidObstacles = [];
+  for (let i = 0; i < rawSolidObstacles.length; i++) {
+    const cand = rawSolidObstacles[i];
+    let tooClose = false;
+    for (let j = 0; j < solidObstacles.length; j++) {
+      const kept = solidObstacles[j];
+      const minCenterDist = cand.radius + kept.radius + 2.4;
+      if (cand.dir.distanceTo(kept.dir) * PLANET_RADIUS < minCenterDist) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (!tooClose) solidObstacles.push(cand);
+  }
 
   return {
     floraGroup,

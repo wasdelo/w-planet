@@ -38,6 +38,8 @@ const _vNextUnit = new THREE.Vector3();
 const _vTurnDir = new THREE.Vector3();
 const _vPushed = new THREE.Vector3();
 const _vDeflect = new THREE.Vector3();
+const _vObsTang = new THREE.Vector3();
+const _vProbeDir = new THREE.Vector3();
 const _vGrad = new THREE.Vector3();
 const _vSurfUp = new THREE.Vector3();
 const _vAlignedUp = new THREE.Vector3();
@@ -421,6 +423,10 @@ export class EcosystemSimulator {
         hasDisplayQuat: prevState?.hasDisplayQuat ?? false,
         smoothedTurnRate: prevState?.smoothedTurnRate ?? 0,
         prevFwd: prevState?.prevFwd ? prevState.prevFwd.clone() : forwardDir.clone(),
+        stuckAnchorDir: prevState?.stuckAnchorDir ? prevState.stuckAnchorDir.clone() : unitDir.clone(),
+        stuckTimer: prevState?.stuckTimer ?? 0,
+        escapeTimer: prevState?.escapeTimer ?? 0,
+        escapeDir: prevState?.escapeDir ? prevState.escapeDir.clone() : new THREE.Vector3(),
         interactionType: prevState?.interactionType ?? null,
         interactionPartnerId: prevState?.interactionPartnerId ?? null,
         interactionTimer: prevState?.interactionTimer ?? 0,
@@ -469,6 +475,10 @@ export class EcosystemSimulator {
       hasDisplayQuat: false,
       smoothedTurnRate: 0,
       prevFwd: forwardDir.clone(),
+      stuckAnchorDir: unitDir.clone(),
+      stuckTimer: 0,
+      escapeTimer: 0,
+      escapeDir: new THREE.Vector3(),
       isTemporary: true,
       birthLocked: true,
       interactionType: null,
@@ -755,10 +765,18 @@ export class EcosystemSimulator {
       actor.nodAmount = st.encounterTimer > 0 ? Math.sin((3.2 - st.encounterTimer) * 4.0) * 0.5 + 0.5 : 0;
 
       const force = this._steerForces.get(actor.id);
-      // Gentle meandering wander
+      // Gentle meandering wander (suppressed during anti-stuck escape maneuver)
       _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
-      const wander = Math.sin(elapsed * 0.55 + idx * 2.1) * 0.45;
-      force.addScaledVector(_vRight, wander);
+      if (st.escapeTimer > 0) {
+        st.escapeTimer = Math.max(0, st.escapeTimer - dt);
+        _vDesiredFwd.copy(st.escapeDir).addScaledVector(st.unitDir, -st.escapeDir.dot(st.unitDir));
+        if (_vDesiredFwd.lengthSq() > 1e-6) {
+          force.addScaledVector(_vDesiredFwd.normalize(), 6.5);
+        }
+      } else {
+        const wander = Math.sin(elapsed * 0.55 + idx * 2.1) * 0.45;
+        force.addScaledVector(_vRight, wander);
+      }
 
       // Micro-interaction choreography steering (applied before biome/obstacle guards)
       let intSpeedMul = 1.0;
@@ -831,19 +849,43 @@ export class EcosystemSimulator {
             force.addScaledVector(_vAway.normalize(), 16.0);
           }
         }
-        // Soft repulsion from solid terrestrial/coastal props (trees, palms, rocks, driftwood)
+        // Soft repulsion + tangential slide & forward lookahead from solid terrestrial obstacles
         const invR = 1 / Math.max(1, st.radius);
+        const lookAng = 2.4 * invR;
+        _vProbeDir.copy(st.unitDir).addScaledVector(st.forwardDir, lookAng).normalize();
         for (let oi = 0; oi < obstacles.length; oi++) {
           const obs = obstacles[oi];
           const minClearance = obs.radius + dinoR;
-          const threshChord = (minClearance + 2.2) * invR;
+          const threshChord = (minClearance + 2.4) * invR;
           const distSq = st.unitDir.distanceToSquared(obs.dir);
-          if (distSq < threshChord * threshChord) {
+          const probeDistSq = _vProbeDir.distanceToSquared(obs.dir);
+          const probeThreshChord = (minClearance + 1.35) * invR;
+          if (distSq < threshChord * threshChord || probeDistSq < probeThreshChord * probeThreshChord) {
             const worldDist = Math.sqrt(distSq) * st.radius;
+            const probeWorldDist = Math.sqrt(probeDistSq) * st.radius;
             _vAway.copy(st.unitDir).sub(obs.dir);
             _vAway.addScaledVector(st.unitDir, -_vAway.dot(st.unitDir));
+            if (_vAway.lengthSq() < 1e-6) {
+              _vAway.copy(_vRight);
+            }
             if (_vAway.lengthSq() > 1e-6) {
-              force.addScaledVector(_vAway.normalize(), (minClearance + 2.2 - worldDist) * 4.5);
+              _vAway.normalize();
+              _vObsTang.crossVectors(st.unitDir, _vAway);
+              if (_vObsTang.lengthSq() > 1e-6) {
+                _vObsTang.normalize();
+                if (_vObsTang.dot(st.forwardDir) < 0) _vObsTang.negate();
+              } else {
+                _vObsTang.copy(_vRight);
+              }
+              if (worldDist < minClearance + 2.4) {
+                const prox = minClearance + 2.4 - worldDist;
+                force.addScaledVector(_vAway, prox * 3.8);
+                force.addScaledVector(_vObsTang, prox * 3.4);
+              }
+              if (probeWorldDist < minClearance + 1.35) {
+                const aheadProx = minClearance + 1.35 - probeWorldDist;
+                force.addScaledVector(_vObsTang, aheadProx * 3.0);
+              }
             }
           }
         }
@@ -919,7 +961,14 @@ export class EcosystemSimulator {
               st.unitDir.copy(_vPushed);
             }
             // Deflect forwardDir tangentially around the obstacle
-            _vDeflect.copy(st.forwardDir).addScaledVector(_vAway, 0.85);
+            _vObsTang.crossVectors(st.unitDir, _vAway);
+            if (_vObsTang.lengthSq() > 1e-6) {
+              _vObsTang.normalize();
+              if (_vObsTang.dot(st.forwardDir) < 0) _vObsTang.negate();
+            } else {
+              _vObsTang.copy(_vAway);
+            }
+            _vDeflect.copy(st.forwardDir).addScaledVector(_vObsTang, 0.95).addScaledVector(_vAway, 0.45);
             _vDeflect.addScaledVector(st.unitDir, -_vDeflect.dot(st.unitDir));
             if (_vDeflect.lengthSq() > 1e-6) {
               const defAlpha = dt > 0 ? 1 - Math.exp(-10.0 * dt) : 1;
@@ -927,6 +976,56 @@ export class EcosystemSimulator {
             }
           }
         }
+      }
+
+      // Anti-stuck recovery: if a walking land dinosaur makes minimal progress for ~1.6s, steer toward clearest open tangent
+      if (actor.data.realm === "land" && dt > 0 && moveFactor > 0.65 && st.encounterTimer <= 0 && st.interactionTimer <= 0) {
+        const progressed = st.unitDir.distanceTo(st.stuckAnchorDir) * st.radius;
+        if (progressed >= 0.45) {
+          st.stuckAnchorDir.copy(st.unitDir);
+          st.stuckTimer = 0;
+        } else {
+          st.stuckTimer += dt;
+          if (st.stuckTimer >= 1.6) {
+            _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
+            const probeStep = 2.6 / Math.max(1, st.radius);
+            let bestScore = -Infinity;
+            let bestFound = false;
+            const angles = [1.3, -1.3, 2.0, -2.0, 2.6, -2.6];
+            for (let ai = 0; ai < angles.length; ai++) {
+              const ang = angles[ai];
+              const c = Math.cos(ang);
+              const s = Math.sin(ang);
+              _vCand.copy(st.forwardDir).multiplyScalar(c).addScaledVector(_vRight, s).normalize();
+              _vProbeDir.copy(st.unitDir).addScaledVector(_vCand, probeStep).normalize();
+              const hProbe = sampleTerrainHeight(_vProbeDir);
+              const craterProbe = sampleCraterNormalizedDist(_vProbeDir);
+              if (hProbe <= minLandH || craterProbe < 1.15) continue;
+              if (actor.data.species === "spinosaurus" && hProbe > 0.28) continue;
+              let minObsClr = 8.0;
+              for (let oi = 0; oi < obstacles.length; oi++) {
+                const obs = obstacles[oi];
+                const clr = _vProbeDir.distanceTo(obs.dir) * st.radius - (obs.radius + dinoR);
+                if (clr < minObsClr) minObsClr = clr;
+              }
+              if (minObsClr > bestScore) {
+                bestScore = minObsClr;
+                st.escapeDir.copy(_vCand);
+                bestFound = true;
+              }
+            }
+            if (!bestFound) {
+              st.escapeDir.copy(_vRight).multiplyScalar((idx & 1) ? 1 : -1);
+            }
+            st.escapeTimer = 1.6;
+            st.stuckTimer = 0;
+            st.stuckAnchorDir.copy(st.unitDir);
+            st.forwardDir.lerp(st.escapeDir, 0.45).normalize();
+          }
+        }
+      } else {
+        st.stuckAnchorDir.copy(st.unitDir);
+        st.stuckTimer = 0;
       }
 
       // Smooth signed turn banking
