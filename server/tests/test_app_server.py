@@ -237,6 +237,58 @@ class AppServerTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_get_and_post_vault_config_persists(self) -> None:
+        from unittest import mock
+        from urllib.request import Request, urlopen
+        from server import app as app_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            vault_a = tmp_path / "VaultA"
+            vault_a.mkdir()
+            (vault_a / "note1.md").write_text("# Note 1\nBody [[note2]]\n", encoding="utf-8")
+            vault_b = tmp_path / "VaultB"
+            vault_b.mkdir()
+            (vault_b / "alpha.md").write_text("# Alpha\nHello world\n", encoding="utf-8")
+            cfg_file = tmp_path / "config.json"
+
+            web_dir = Path(__file__).resolve().parent.parent.parent / "web"
+            with mock.patch.object(app_mod, "_config_file_path", return_value=cfg_file):
+                server, store = create_http_server(
+                    host="127.0.0.1",
+                    port=0,
+                    vault_path=vault_a,
+                    web_dir=web_dir,
+                    watch_interval=10.0,
+                )
+                port = server.server_address[1]
+                t = threading.Thread(target=server.serve_forever, daemon=True)
+                t.start()
+                try:
+                    with urlopen(f"http://127.0.0.1:{port}/api/config/vault", timeout=3) as resp:
+                        self.assertEqual(resp.status, 200)
+                        cfg = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(cfg["vault_path"], str(vault_a))
+                    self.assertEqual(cfg["vault_status"], "ok")
+                    self.assertEqual(cfg["vault_name"], "VaultA")
+
+                    req = Request(
+                        f"http://127.0.0.1:{port}/api/config/vault",
+                        data=json.dumps({"vault_path": str(vault_b)}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urlopen(req, timeout=3) as resp:
+                        self.assertEqual(resp.status, 200)
+                        res_data = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(res_data["ok"])
+                    self.assertEqual(res_data["vault_status"], "ok")
+                    self.assertEqual(app_mod._load_saved_vault_path(), str(vault_b))
+                finally:
+                    store.stop()
+                    server.shutdown()
+                    server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

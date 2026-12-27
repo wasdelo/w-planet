@@ -948,6 +948,15 @@ export function initHudController({
   const labelsEl = document.getElementById("hud-star-labels");
   const btnBrandMenu = document.getElementById("btn-brand-menu");
   const brandMenuEl = document.getElementById("hud-brand-menu");
+  const btnConnectVault = document.getElementById("btn-connect-vault");
+  const vaultOverlayEl = document.getElementById("hud-vault-overlay");
+  const vaultFormEl = document.getElementById("hud-vault-form");
+  const vaultInputEl = document.getElementById("hud-vault-input");
+  const btnVaultClose = document.getElementById("btn-vault-close");
+  const btnVaultCancel = document.getElementById("btn-vault-cancel");
+  const vaultStatusBadgeEl = document.getElementById("vault-status-badge");
+  const vaultCurrentPathEl = document.getElementById("vault-current-path");
+  const vaultFeedbackEl = document.getElementById("hud-vault-feedback");
   const btnBertin = document.getElementById("btn-bertin");
   const btnCloseBertin = document.getElementById("btn-close-bertin");
   const btnBroth = document.getElementById("btn-broth");
@@ -979,6 +988,7 @@ export function initHudController({
   let hoveredStarId = null;
   let hoverFromCanvas = false;
   let isSearchOpen = false;
+  let isVaultModalOpen = false;
   let searchResults = [];
   let searchActiveIndex = 0;
   let focusedMicrobeId = null;
@@ -1368,6 +1378,92 @@ export function initHudController({
     });
   }
 
+  function openVaultConnector() {
+    closeBrandMenu();
+    if (window.webkit?.messageHandlers?.wPlanetChooseVault) {
+      window.webkit.messageHandlers.wPlanetChooseVault.postMessage({});
+      return;
+    }
+    if (!vaultOverlayEl) return;
+    isVaultModalOpen = true;
+    vaultOverlayEl.classList.remove("hidden");
+    const status = currentPayload?.vault_status || "demo";
+    if (vaultStatusBadgeEl) {
+      const isOk = status === "ok";
+      vaultStatusBadgeEl.textContent = isOk ? "Connesso" : "Modalità Demo";
+      vaultStatusBadgeEl.classList.toggle("is-ok", isOk);
+    }
+    if (vaultCurrentPathEl) {
+      vaultCurrentPathEl.textContent = currentPayload?.vault_path || "";
+    }
+    if (vaultInputEl) {
+      vaultInputEl.value = currentPayload?.vault_path || "";
+      vaultInputEl.focus();
+      vaultInputEl.select();
+    }
+    vaultFeedbackEl?.classList.add("hidden");
+  }
+
+  function closeVaultModal() {
+    if (!vaultOverlayEl) return;
+    isVaultModalOpen = false;
+    vaultOverlayEl.classList.add("hidden");
+    vaultInputEl?.blur();
+  }
+
+  btnConnectVault?.addEventListener("click", () => {
+    openVaultConnector();
+  });
+  btnVaultClose?.addEventListener("click", () => closeVaultModal());
+  btnVaultCancel?.addEventListener("click", () => closeVaultModal());
+  vaultOverlayEl?.addEventListener("mousedown", (ev) => {
+    if (ev.target === vaultOverlayEl) closeVaultModal();
+  });
+  vaultFormEl?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const vp = vaultInputEl?.value?.trim() || "";
+    if (!vp) {
+      if (vaultFeedbackEl) {
+        vaultFeedbackEl.textContent = "Inserisci il percorso di una cartella Obsidian valida.";
+        vaultFeedbackEl.classList.remove("hidden", "is-ok");
+      }
+      return;
+    }
+    try {
+      const res = await fetch("/api/config/vault", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vault_path: vp }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.vault_status !== "ok") {
+        const reason =
+          data.vault_status === "permission_denied"
+            ? "Permessi insufficienti per leggere questa cartella."
+            : "Cartella non trovata. Verifica il percorso e riprova.";
+        if (vaultFeedbackEl) {
+          vaultFeedbackEl.textContent = reason;
+          vaultFeedbackEl.classList.remove("hidden", "is-ok");
+        }
+        return;
+      }
+      if (vaultFeedbackEl) {
+        vaultFeedbackEl.textContent = "Vault collegato! Aggiornamento pianeta…";
+        vaultFeedbackEl.classList.remove("hidden");
+        vaultFeedbackEl.classList.add("is-ok");
+      }
+      setTimeout(() => {
+        closeVaultModal();
+        window.location.reload();
+      }, 350);
+    } catch {
+      if (vaultFeedbackEl) {
+        vaultFeedbackEl.textContent = "Errore di connessione al server locale.";
+        vaultFeedbackEl.classList.remove("hidden", "is-ok");
+      }
+    }
+  });
+
   function openSearch() {
     if (!searchOverlayEl || !searchInputEl) return;
     isSearchOpen = true;
@@ -1441,14 +1537,19 @@ export function initHudController({
       statsEl.textContent = `Cielo ${st.sky_count ?? 0} · Terra ${st.land_count ?? 0} · Oceano ${st.ocean_count ?? 0} · Organismi ${st.plankton_count ?? 0}`;
     }
     if (bannerEl) {
+      let msg = "";
       if (payload.vault_status === "permission_denied") {
-        bannerEl.textContent = "Modalità Demo — Consenti l'accesso al Second Brain o scegli la cartella dal menu dell'app.";
-        bannerEl.classList.remove("hidden");
+        msg = "Modalità Demo — Consenti l'accesso al vault o scegli la cartella.";
       } else if (payload.vault_status === "not_found") {
-        bannerEl.textContent = "Modalità Demo — Cartella Second Brain non trovata; usa il menu per selezionarla.";
-        bannerEl.classList.remove("hidden");
+        msg = "Modalità Demo — Cartella vault non trovata.";
       } else if (payload.vault_status === "demo") {
-        bannerEl.textContent = "Ecosistema Dimostrativo — Collega un vault Markdown per popolare il pianeta.";
+        msg = "Ecosistema Dimostrativo — Collega un vault Obsidian per popolare il pianeta.";
+      }
+      if (msg) {
+        bannerEl.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="banner-action-btn">Collega Vault</button>`;
+        bannerEl.querySelector(".banner-action-btn")?.addEventListener("click", () => {
+          openVaultConnector();
+        });
         bannerEl.classList.remove("hidden");
       } else {
         bannerEl.classList.add("hidden");
@@ -2173,13 +2274,18 @@ export function initHudController({
         return;
       }
     }
-    if (ev.key === "/" && !isSearchOpen && !isTyping) {
+    if (ev.key === "/" && !isSearchOpen && !isVaultModalOpen && !isTyping) {
       ev.preventDefault();
       if (isContemplative) setContemplativeMode(false);
       openSearch();
       return;
     }
     if (ev.key === "Escape") {
+      if (isVaultModalOpen) {
+        ev.preventDefault();
+        closeVaultModal();
+        return;
+      }
       if (brandMenuEl && !brandMenuEl.classList.contains("hidden")) {
         ev.preventDefault();
         closeBrandMenu();

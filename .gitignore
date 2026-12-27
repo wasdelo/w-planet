@@ -10,3 +10,7 @@ web/assets/models/*.glb
 web/assets/models/flora/*.glb
 web/assets/models/planet/*.glb
 web/assets/models/clouds/*.glb
+web/assets/models/egg/*.glb
+web/assets/models/microbes/*.glb
+web/assets/models/volcano/*.glb
+web/assets/audio/planet_bgm.mp3

@@ -25,7 +25,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
            ([host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"]);
 }
 
-@interface AppDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate>
+@interface AppDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler>
 @property (nonatomic, strong) NSWindow *mainWindow;
 @property (nonatomic, strong) WKWebView *webView;
 @property (nonatomic, strong) NSTask * _Nullable serverTask;
@@ -398,7 +398,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     panel.canChooseFiles = NO;
     panel.canChooseDirectories = YES;
     panel.allowsMultipleSelection = NO;
-    panel.message = @"Seleziona la cartella del tuo Second Brain (sola lettura)";
+    panel.message = @"Seleziona la cartella del tuo vault Obsidian (sola lettura)";
     panel.prompt = @"Collega Vault";
     [panel beginSheetModalForWindow:self.mainWindow completionHandler:^(NSModalResponse result) {
         if (result == NSModalResponseOK && panel.URL) {
@@ -428,10 +428,10 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
     NSMenu *appMenu = [[NSMenu alloc] init];
     appItem.submenu = appMenu;
 
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Scegli cartella Second Brain…"
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Collega Vault Obsidian…"
                                                 action:@selector(chooseVaultFolder:)
                                          keyEquivalent:@"o"]];
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Usa cartella predefinita (Desktop/Second Brain)"
+    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Ripristina cartella predefinita"
                                                 action:@selector(resetDefaultVaultFolder:)
                                          keyEquivalent:@""]];
     [appMenu addItem:[NSMenuItem separatorItem]];
@@ -483,6 +483,7 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    [cfg.userContentController addScriptMessageHandler:self name:@"wPlanetChooseVault"];
     WKWebView *wv = [[WKWebView alloc] initWithFrame:rect configuration:cfg];
     [wv setValue:@NO forKey:@"drawsBackground"];
     wv.navigationDelegate = self;
@@ -503,6 +504,13 @@ static BOOL IsLocalServerURL(NSURL * _Nullable url) {
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
     [self stopOwnedSidecar];
+}
+
+- (void)userContentController:(WKUserContentController *)userContentController
+      didReceiveScriptMessage:(WKScriptMessage *)message {
+    if ([message.name isEqualToString:@"wPlanetChooseVault"]) {
+        [self chooseVaultFolder:nil];
+    }
 }
 
 - (void)webView:(WKWebView *)webView

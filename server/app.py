@@ -19,6 +19,34 @@ from urllib.parse import parse_qs, urlparse
 from server.graph_ecosystem import build_planet_payload
 from server.vault_parser import VaultSnapshot, build_demo_snapshot, scan_vault
 
+
+def _config_file_path() -> Path:
+    return Path.home() / ".config" / "w-planet" / "config.json"
+
+
+def _load_saved_vault_path() -> str | None:
+    cfg_path = _config_file_path()
+    try:
+        if not cfg_path.is_file():
+            return None
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        vp = str(data.get("vault_path") or "").strip()
+        return vp or None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _save_vault_path(vault_path: Path) -> None:
+    cfg_path = _config_file_path()
+    try:
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(
+            json.dumps({"vault_path": str(vault_path.expanduser())}, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
 MIME_OVERRIDES = {
     ".js": "application/javascript; charset=utf-8",
     ".mjs": "application/javascript; charset=utf-8",
@@ -308,6 +336,16 @@ def _make_handler(
                 )
                 return
 
+            if path == "/api/config/vault":
+                self._send_json(
+                    {
+                        "vault_path": str(store.vault_path),
+                        "vault_status": store.vault_status,
+                        "vault_name": store.vault_path.name,
+                    }
+                )
+                return
+
             if path == "/api/planet":
                 qs = parse_qs(parsed.query)
                 inc = qs.get("include_noise", ["0"])[0] in ("1", "true", "yes")
@@ -395,6 +433,8 @@ def _make_handler(
                 self._send_json({"error": "Missing vault_path"}, status=400)
                 return
             payload = store.set_vault_path(Path(vp))
+            if payload.get("vault_status") == "ok":
+                _save_vault_path(Path(vp))
             self._send_json({"ok": True, "vault_path": payload["vault_path"], "vault_status": payload["vault_status"], "revision": payload["revision"]})
 
     return PrimordialHandler
@@ -424,9 +464,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="w planet local sidecar server")
     parser.add_argument("--host", default=os.environ.get("PRIMORDIAL_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PRIMORDIAL_PORT", "4325")))
+    default_vault = (
+        os.environ.get("W_PLANET_VAULT")
+        or os.environ.get("WASDELO_VAULT_PATH")
+        or _load_saved_vault_path()
+        or str(Path.home() / "Desktop/Second Brain")
+    )
     parser.add_argument(
         "--vault",
-        default=os.environ.get("WASDELO_VAULT_PATH", str(Path.home() / "Desktop/Second Brain")),
+        default=default_vault,
     )
     parser.add_argument(
         "--web-dir",

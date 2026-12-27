@@ -46,6 +46,7 @@
         </svg>
       </button>
       <div id="hud-brand-menu" class="brand-menu glass-panel hidden" role="menu" aria-label="Menu w planet">
+        <button id="btn-connect-vault" class="brand-menu-item" type="button" role="menuitem">Collega Vault Obsidian…</button>
         <button id="btn-bertin" class="brand-menu-item" type="button" role="menuitem">7 Variabili di Bertin</button>
         <label class="brand-menu-item brand-menu-toggle" title="Includi note Mail e Sistema">
           <input id="toggle-noise" type="checkbox" />
@@ -129,6 +130,28 @@
         <span id="hud-search-count"></span>
         <span class="search-footer-keys">↑↓ naviga · ↵ vai · Esc chiudi</span>
       </div>
+    </div>
+  </div>
+
+  <div id="hud-vault-overlay" class="search-overlay hidden" role="dialog" aria-modal="true" aria-label="Collega Vault Obsidian">
+    <div class="vault-modal">
+      <div class="drawer-head">
+        <h2>Collega Vault Obsidian</h2>
+        <button id="btn-vault-close" class="icon-btn" type="button" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="vault-status-row">
+        <span id="vault-status-badge" class="vault-status-badge">Modalità Demo</span>
+        <span id="vault-current-path" class="vault-current-path"></span>
+      </div>
+      <p class="vault-hint">Incolla il percorso completo della cartella del tuo vault Obsidian (es. <code>/Users/nome/Documents/MioVault</code>). L'accesso è sempre in <strong>sola lettura</strong>.</p>
+      <form id="hud-vault-form" class="vault-form">
+        <input id="hud-vault-input" class="vault-input" type="text" autocomplete="off" spellcheck="false" placeholder="/percorso/del/tuo/vault-obsidian" />
+        <div class="vault-actions">
+          <button id="btn-vault-submit" class="hud-pill" type="submit">Collega Vault</button>
+          <button id="btn-vault-cancel" class="hud-pill hud-pill-ghost" type="button">Chiudi</button>
+        </div>
+      </form>
+      <div id="hud-vault-feedback" class="vault-feedback hidden" role="status"></div>
     </div>
   </div>
 
