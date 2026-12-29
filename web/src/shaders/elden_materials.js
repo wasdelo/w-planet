@@ -1217,9 +1217,14 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
     uSwimWaveAmp: { value: Number.isFinite(opts.swimWaveAmp) ? opts.swimWaveAmp : 0.0 },
     uBodyLen: { value: Number.isFinite(opts.bodyLen) ? opts.bodyLen : 4.0 },
     uGaitSpeed: { value: Number.isFinite(opts.gaitSpeed) ? opts.gaitSpeed : 2.2 },
+    uWalkGaitAmp: { value: Number.isFinite(opts.walkGaitAmp) ? opts.walkGaitAmp : 0.0 },
+    uWalkGaitSpeed: { value: Number.isFinite(opts.walkGaitSpeed) ? opts.walkGaitSpeed : 2.3 },
+    uBodyHeight: { value: Number.isFinite(opts.bodyHeight) ? opts.bodyHeight : 3.0 },
+    uMeshToNormMat: { value: opts.meshToNormMat ? opts.meshToNormMat.clone() : new THREE.Matrix4() },
+    uNormToMeshMat: { value: opts.normToMeshMat ? opts.normToMeshMat.clone() : new THREE.Matrix4() },
   };
   mat.userData.eldenUniforms = eldenUniforms;
-  mat.customProgramCacheKey = () => "elden-photoreal-glb-v3";
+  mat.customProgramCacheKey = () => "elden-photoreal-glb-v4";
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, eldenUniforms);
@@ -1233,6 +1238,11 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
         uniform float uSwimWaveAmp;
         uniform float uBodyLen;
         uniform float uGaitSpeed;
+        uniform float uWalkGaitAmp;
+        uniform float uWalkGaitSpeed;
+        uniform float uBodyHeight;
+        uniform mat4 uMeshToNormMat;
+        uniform mat4 uNormToMeshMat;
         varying vec3 vEldenLocalPos;
         varying vec3 vEldenWorldPos;
         `
@@ -1247,6 +1257,21 @@ export function createPhotorealEldenGlbMaterial(sourceMat = null, bertin = {}, o
       .replace(
         "#include <project_vertex>",
         /* glsl */ `
+        if (uWalkGaitAmp > 0.0005) {
+          vec3 eldenNormPos = (uMeshToNormMat * vec4(transformed, 1.0)).xyz;
+          float eldenNormY = clamp(eldenNormPos.y / max(0.5, uBodyHeight), 0.0, 1.0);
+          float eldenLegMask = 1.0 - smoothstep(0.06, 0.44, eldenNormY);
+          float eldenSideSign = eldenNormPos.x >= 0.0 ? 1.0 : -1.0;
+          float eldenFrontSign = eldenNormPos.z >= 0.0 ? 1.0 : -1.0;
+          float eldenPairSign = eldenSideSign * eldenFrontSign;
+          float eldenWalkPhase = uTime * uWalkGaitSpeed + (eldenPairSign > 0.0 ? 0.0 : 3.14159265);
+          float eldenStrideZ = sin(eldenWalkPhase) * uWalkGaitAmp * eldenLegMask;
+          float eldenLiftY = max(0.0, cos(eldenWalkPhase)) * uWalkGaitAmp * 0.42 * eldenLegMask;
+          float eldenBodyBob = sin(uTime * uWalkGaitSpeed * 2.0) * uWalkGaitAmp * 0.14 * (1.0 - eldenLegMask);
+          vec3 eldenDispNorm = vec3(0.0, eldenLiftY + eldenBodyBob, eldenStrideZ);
+          vec3 eldenDispLocal = (uNormToMeshMat * vec4(eldenDispNorm, 0.0)).xyz;
+          transformed += eldenDispLocal;
+        }
         if (uSwimWaveAmp > 0.0005) {
           float eldenSpineFrac = clamp(0.5 - transformed.z / max(0.5, uBodyLen), 0.0, 1.0);
           float eldenSway = sin(uTime * uGaitSpeed - eldenSpineFrac * 4.6) * uSwimWaveAmp * (0.12 + 0.88 * eldenSpineFrac);

@@ -36,6 +36,66 @@ function _hashId(id) {
   }
   return (h >>> 0) / 4294967295;
 }
+
+function _jawHash(seed) {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function _quintic01(u) {
+  const c = u < 0 ? 0 : u > 1 ? 1 : u;
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
+/**
+ * Compute natural, occasional mouth-opening angle (radians): stays closed
+ * most of the time, opens slowly, holds briefly, and closes smoothly.
+ */
+export function computeNaturalJawOpen(jawState, dt, maxOpenRad = 0.22) {
+  if (!jawState) return 0;
+  const safeDt = Math.max(0, Number(dt) || 0);
+
+  if (!jawState.active) {
+    jawState.timer -= safeDt;
+    if (jawState.timer > 0) return 0;
+    jawState.active = true;
+    jawState.cycle += 1;
+    const r1 = _jawHash(jawState.seed + jawState.cycle * 13.7);
+    const r2 = _jawHash(jawState.seed + jawState.cycle * 29.3);
+    jawState.duration = 2.6 + r1 * 1.6;
+    jawState.peakRad = maxOpenRad * (0.55 + r2 * 0.45);
+    jawState.timer = 0;
+  }
+
+  jawState.timer += safeDt;
+  const p = jawState.timer / Math.max(0.1, jawState.duration);
+  if (p >= 1.0) {
+    jawState.active = false;
+    const r3 = _jawHash(jawState.seed + jawState.cycle * 47.1);
+    jawState.timer = 7.5 + r3 * 11.5;
+    return 0;
+  }
+
+  let envelope = 0;
+  if (p < 0.42) {
+    envelope = _quintic01(p / 0.42);
+  } else if (p < 0.56) {
+    envelope = 1.0 - 0.03 * Math.sin(((p - 0.42) / 0.14) * Math.PI);
+  } else {
+    envelope = 1.0 - _quintic01((p - 0.56) / 0.44);
+  }
+  return envelope * jawState.peakRad;
+}
+
+/**
+ * Advance continuous fin-stroke phase monotonically with zero phase jump when
+ * transitioning between swimming (restSmooth=0) and resting (restSmooth=1).
+ */
+export function advanceFinPhase(currentPhase, dt, swimSpeed, restSmooth, restSpeedScale = 0.38) {
+  const safeDt = Math.max(0, Number(dt) || 0);
+  const rate = swimSpeed * (1.0 - restSmooth * (1.0 - restSpeedScale));
+  return currentPhase + safeDt * rate;
+}
 const _negBinormal = new THREE.Vector3();
 const _negTangent = new THREE.Vector3();
 const _scratchFrame = {
@@ -198,12 +258,16 @@ export class CreatureActor {
     this.glbSwimWaveAmp = 0;
     this.glbTorsoBone = null;
     this.glbTorsoChain = null;
+    this.glbJawRig = null;
+    this._jawState = null;
     this.glbTorsoRestPos = null;
     this.glbBoundBones = [];
     this.glbScale = 1.0;
     this.restBlend = 0;
     this.turnBank = 0;
     this._idlePhase = _hashId(creatureData.id) * Math.PI * 2;
+    this.glbFinRig = null;
+    this._finPhase = this._idlePhase;
     this.interactionType = null;
     this.interactionProgress = 0;
     this.interactionStrength = 0;
@@ -249,7 +313,25 @@ export class CreatureActor {
     this.glbIdleAction = prepared.idleAction || null;
     this.glbHasAnimation = prepared.hasAnimation;
     this.glbHasIdleClip = Boolean(prepared.hasIdleClip);
-    this.glbSwimWaveAmp = prepared.hasAnimation ? 0.0 : Math.min(0.11, (this.profile.swayAmp || 0.07) * 0.9);
+    this.glbWalkRig = prepared.proceduralWalkRig || null;
+    this.glbJawRig = prepared.proceduralJawRig || null;
+    this.glbFinRig = prepared.proceduralFinRig || null;
+    this._finPhase = this._idlePhase;
+    this._jawState = this.glbJawRig
+      ? {
+          active: false,
+          timer: 3.5 + ((this._idlePhase * 1.73) % 10.5),
+          duration: 0,
+          peakRad: 0,
+          cycle: 0,
+          seed: this._idlePhase * 17.3 + 1.0,
+        }
+      : null;
+    this.glbWalkGaitAmp = prepared.shaderWalkCfg ? prepared.shaderWalkCfg.amp : 0.0;
+    this.glbSwimWaveAmp =
+      prepared.hasAnimation || this.glbWalkRig || this.glbWalkGaitAmp > 0
+        ? 0.0
+        : Math.min(0.11, (this.profile.swayAmp || 0.07) * 0.9);
     this.glbBaseSpineFrames = prepared.medialSpine;
     this.glbTorsoBone = prepared.torsoBone || null;
     this.glbTorsoRestPos = prepared.torsoRestPos ? prepared.torsoRestPos.clone() : null;
@@ -281,10 +363,16 @@ export class CreatureActor {
     this.glbMaterials = [];
     for (const mesh of prepared.meshes) {
       const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const meshXf = prepared.shaderWalkCfg?.meshTransforms?.get(mesh);
       const eldenMat = createPhotorealEldenGlbMaterial(srcMat, this.data.bertin, {
         swimWaveAmp: this.glbSwimWaveAmp,
         bodyLen: this.profile.length,
         gaitSpeed: this.profile.gaitSpeed,
+        walkGaitAmp: this.glbWalkGaitAmp,
+        walkGaitSpeed: prepared.shaderWalkCfg?.gaitSpeed,
+        bodyHeight: prepared.shaderWalkCfg?.bodyHeight,
+        meshToNormMat: meshXf?.meshToNormMat,
+        normToMeshMat: meshXf?.normToMeshMat,
       });
       mesh.material = eldenMat;
       mesh.userData.creatureId = this.id;
@@ -305,6 +393,27 @@ export class CreatureActor {
     this.roarRingMesh.visible = true;
     this.roarRingMesh.scale.setScalar(1.0);
     this.roarMat.opacity = 0.85;
+  }
+
+  /**
+   * Ensure locomotion state and primary movement animation clip are active
+   * (e.g. immediately after birth settles on the planet).
+   */
+  ensureLocomotionActive() {
+    this.restBlend = 0;
+    this.turnBank = 0;
+    this.interactionType = null;
+    this.interactionProgress = 0;
+    this.interactionStrength = 0;
+    if (this.glbMoveAction) {
+      this.glbMoveAction.paused = false;
+      this.glbMoveAction.enabled = true;
+      this.glbMoveAction.setEffectiveWeight(1.0);
+      this.glbMoveAction.play();
+    }
+    if (this.glbIdleAction) {
+      this.glbIdleAction.setEffectiveWeight(0.0);
+    }
   }
 
   updateAnimation(dt, elapsed, focusFade = 1.0, highlightedStarId = null) {
@@ -356,6 +465,73 @@ export class CreatureActor {
         } else {
           const restTimeScale = 1.0 - restSmooth * 0.94;
           this.glbMixer.update(dt * nodSlow * restTimeScale);
+        }
+      }
+      if (this.glbWalkRig && this.glbWalkRig.bones.length > 0) {
+        const walkAmp = 1.0 - restSmooth;
+        const phaseBase = elapsed * this.glbWalkRig.gaitSpeed + this._idlePhase;
+        for (let bi = 0; bi < this.glbWalkRig.bones.length; bi++) {
+          const entry = this.glbWalkRig.bones[bi];
+          if (!entry.hasClipTrack) {
+            entry.bone.quaternion.copy(entry.restQuat);
+          }
+          if (walkAmp > 0.001) {
+            const phase = phaseBase + entry.phaseOffset;
+            const angle =
+              entry.role === "upper"
+                ? Math.sin(phase) * this.glbWalkRig.strideAmp * walkAmp
+                : -Math.max(0, Math.cos(phase)) * this.glbWalkRig.kneeAmp * walkAmp;
+            _tmpQuat.setFromAxisAngle(entry.localPitchAxis, angle);
+            entry.bone.quaternion.multiply(_tmpQuat);
+          }
+        }
+      }
+      if (this.glbWalkGaitAmp > 0.0005) {
+        const effWalkAmp = this.glbWalkGaitAmp * (1.0 - restSmooth);
+        for (const mat of this.glbMaterials) {
+          if (mat.userData?.eldenUniforms?.uWalkGaitAmp) {
+            mat.userData.eldenUniforms.uWalkGaitAmp.value = effWalkAmp;
+          }
+        }
+      }
+      if (this.glbJawRig && this.glbJawRig.bones.length > 0 && this._jawState) {
+        let openRad = computeNaturalJawOpen(this._jawState, Math.max(0, dt), this.glbJawRig.maxOpenRad);
+        if (this._roarTimer >= 0) {
+          const roarP = Math.min(1.0, this._roarTimer / this._roarDuration);
+          openRad = Math.min(this.glbJawRig.maxOpenRad + 0.16, openRad + Math.sin(roarP * Math.PI) * 0.16);
+        }
+        for (let ji = 0; ji < this.glbJawRig.bones.length; ji++) {
+          const entry = this.glbJawRig.bones[ji];
+          if (!entry.hasClipTrack) {
+            entry.bone.quaternion.copy(entry.restQuat);
+          }
+          if (openRad > 1e-4) {
+            _tmpQuat.setFromAxisAngle(entry.localOpenAxis, openRad);
+            entry.bone.quaternion.multiply(_tmpQuat);
+          }
+        }
+      }
+      if (this.glbFinRig && this.glbFinRig.bones.length > 0) {
+        this._finPhase = advanceFinPhase(
+          this._finPhase,
+          dt,
+          this.glbFinRig.swimSpeed,
+          restSmooth,
+          this.glbFinRig.restSpeedScale
+        );
+        const ampFactor = 1.0 - restSmooth * (1.0 - this.glbFinRig.restAmpScale);
+        for (let fi = 0; fi < this.glbFinRig.bones.length; fi++) {
+          const entry = this.glbFinRig.bones[fi];
+          if (!entry.hasClipTrack) {
+            entry.bone.quaternion.copy(entry.restQuat);
+          }
+          const ph = this._finPhase + entry.phaseOffset;
+          const flapAng = entry.side * Math.sin(ph) * this.glbFinRig.flapAmp * entry.segScale * ampFactor;
+          const featherAng = Math.cos(ph) * this.glbFinRig.featherAmp * entry.segScale * ampFactor;
+          _tmpQuat.setFromAxisAngle(entry.localRollAxis, flapAng);
+          entry.bone.quaternion.multiply(_tmpQuat);
+          _tmpQuat.setFromAxisAngle(entry.localPitchAxis, featherAng);
+          entry.bone.quaternion.multiply(_tmpQuat);
         }
       }
       let effWaveAmp = this.glbSwimWaveAmp;

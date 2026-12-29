@@ -92,8 +92,17 @@ echo "Build completata: $APP_BUNDLE"
 
 if [[ "$INSTALL_DESKTOP" == "true" ]]; then
   DEST_APP="$HOME/Desktop/w planet.app"
+  PRESERVED_ICON=""
+  if [[ -f "$DEST_APP/Contents/Resources/AppIcon.icns" ]]; then
+    PRESERVED_ICON="$(mktemp -t wplanet_appicon.XXXXXX)"
+    cp "$DEST_APP/Contents/Resources/AppIcon.icns" "$PRESERVED_ICON"
+  fi
   rm -rf "$DEST_APP"
   cp -R "$APP_BUNDLE" "$DEST_APP"
+  if [[ -n "$PRESERVED_ICON" && -f "$PRESERVED_ICON" ]]; then
+    cp "$PRESERVED_ICON" "$DEST_APP/Contents/Resources/AppIcon.icns"
+    rm -f "$PRESERVED_ICON"
+  fi
   codesign --force --deep --sign - "$DEST_APP"
   touch "$DEST_APP" "$DEST_APP/Contents/Info.plist"
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST_APP" >/dev/null 2>&1 || true

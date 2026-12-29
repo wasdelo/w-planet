@@ -1021,6 +1021,17 @@ export class BirthController {
           alignSlope: actor.data.realm === "land" ? 1 : 0,
           dt: safeDt,
         });
+        st.isResting = false;
+        st.restBlend = 0;
+        st.phaseTimer = actor.data.realm === "land" || actor.data.realm === "ocean" ? 10.0 : Infinity;
+        st.stuckAnchorDir.copy(st.unitDir);
+        st.stuckTimer = 0;
+        if (st.roamAnchorDir) st.roamAnchorDir.copy(st.unitDir);
+        st.roamTimer = 0;
+        st.escapeTimer = 0;
+        st.prevFwd.copy(st.forwardDir);
+        st.smoothedTurnRate = 0;
+        actor.ensureLocomotionActive?.();
         st.birthLocked = false;
         this.activeBirths.splice(i, 1);
 

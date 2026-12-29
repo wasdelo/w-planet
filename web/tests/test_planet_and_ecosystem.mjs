@@ -983,14 +983,21 @@ test("solidObstacles maintain walkable corridors and anti-stuck recovery frees t
   const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
 
   const planet = createPrimordialPlanet([]);
-  // Verify corridor spacing between non-volcano solidObstacles
+  // Verify corridor spacing between non-volcano solidObstacles and around volcano
   const floraObs = planet.solidObstacles.filter((o) => o.kind !== "volcano");
+  const volcObs = planet.solidObstacles.find((o) => o.kind === "volcano");
   assert.ok(floraObs.length > 15, `Expected >15 landmark obstacles, got ${floraObs.length}`);
+  assert.ok(volcObs, "Expected volcano obstacle in solidObstacles");
   for (let i = 0; i < floraObs.length; i++) {
+    const volcGap = floraObs[i].dir.distanceTo(volcObs.dir) * PLANET_RADIUS - floraObs[i].radius - volcObs.radius;
+    assert.ok(
+      volcGap >= 2.95,
+      `Obstacle ${i}(${floraObs[i].kind}) too close to volcano: gap=${volcGap.toFixed(2)}`
+    );
     for (let j = i + 1; j < floraObs.length; j++) {
       const d = floraObs[i].dir.distanceTo(floraObs[j].dir) * PLANET_RADIUS;
       assert.ok(
-        d >= floraObs[i].radius + floraObs[j].radius + 2.35,
+        d >= floraObs[i].radius + floraObs[j].radius + 2.95,
         `Obstacles ${i}(${floraObs[i].kind}) and ${j}(${floraObs[j].kind}) too close: ${d.toFixed(2)}`
       );
     }
@@ -1036,6 +1043,71 @@ test("solidObstacles maintain walkable corridors and anti-stuck recovery frees t
     `Expected dinosaur to steer around or escape U-pocket (sawEscape=${sawEscape}, traveled=${traveled.toFixed(2)})`
   );
   assert.ok(traveled > 1.2, `Dinosaur remained stuck in pocket (traveled=${traveled.toFixed(2)})`);
+
+  sim.dispose();
+  planet.dispose();
+});
+
+test("all 8 terrestrial dinosaur species walk without stalling or ping-ponging over 120s", async () => {
+  const { createPrimordialPlanet } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet);
+  const landSpecies = [
+    "trex",
+    "spinosaurus",
+    "triceratops",
+    "stegosaurus",
+    "velociraptor",
+    "brachiosaurus",
+    "ankylosaurus",
+    "parasaurolophus",
+  ];
+  const creatures = landSpecies.map((sp, i) => ({
+    ...makeCreature(`walk-${sp}`, "land", sp, sp === "trex" || sp === "spinosaurus" || sp === "velociraptor"),
+    size_score: 0.75 + (i % 3) * 0.12,
+  }));
+  sim.syncPayload({ creatures, inter_creature_bridges: [], pair_affinities: [] });
+
+  const dt = 0.05;
+  const winSteps = 80; // 4s rolling window
+  const history = new Map(creatures.map((c) => [c.id, []]));
+  const maxStuckRun = new Map(creatures.map((c) => [c.id, 0]));
+  const curStuckRun = new Map(creatures.map((c) => [c.id, 0]));
+
+  for (let step = 0; step < 2400; step++) {
+    sim.step(dt, step * dt);
+    for (const c of creatures) {
+      const st = sim.getState(c.id);
+      const h = history.get(c.id);
+      if (st.restBlend < 0.1 && st.interactionTimer <= 0 && st.encounterTimer <= 0) {
+        h.push(st.unitDir.clone());
+        if (h.length > winSteps) h.shift();
+        if (h.length === winSteps) {
+          const net = h[h.length - 1].distanceTo(h[0]) * st.radius;
+          if (net < 1.0) {
+            const nextRun = curStuckRun.get(c.id) + 1;
+            curStuckRun.set(c.id, nextRun);
+            if (nextRun > maxStuckRun.get(c.id)) maxStuckRun.set(c.id, nextRun);
+          } else {
+            curStuckRun.set(c.id, 0);
+          }
+        }
+      } else {
+        h.length = 0;
+        curStuckRun.set(c.id, 0);
+      }
+    }
+  }
+
+  for (const c of creatures) {
+    const stuckSec = maxStuckRun.get(c.id) * dt;
+    assert.ok(
+      stuckSec < 2.5,
+      `${c.id} remained stuck/oscillating for ${stuckSec.toFixed(2)}s (expected < 2.5s)`
+    );
+  }
 
   sim.dispose();
   planet.dispose();

@@ -522,3 +522,341 @@ test("constellation stars track animated skinned spine bone and stay inside defo
   }
   actor.dispose();
 });
+
+test("All 15 bundled GLB species are ready to walk, fly, or swim and procedural walk rig animates legs", async () => {
+  if (typeof globalThis.self === "undefined") {
+    globalThis.self = globalThis;
+  }
+  const { parseGlbBuffer, prepareNormalizedGlbInstance } = await import("../src/creatures/glb_loader.js");
+  const { getSpeciesProfile } = await import("../src/creatures/species_profiles.js");
+  const { CreatureActor } = await import("../src/creatures/creature_actor.js");
+  const { READY_SIM_SPECIES } = await import("../src/birth_controller.js");
+
+  const modelsDir = path.join(ROOT, "web", "assets", "models");
+  const proceduralRigSpecies = new Set(["stegosaurus", "spinosaurus", "ankylosaurus", "parasaurolophus", "triceratops"]);
+
+  for (const entry of READY_SIM_SPECIES) {
+    const glbPath = path.join(modelsDir, `${entry.species}.glb`);
+    const fileBuf = fs.readFileSync(glbPath);
+    const arrayBuf = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
+    const gltf = await parseGlbBuffer(arrayBuf);
+    const profile = getSpeciesProfile(entry.species);
+    const prepared = prepareNormalizedGlbInstance(gltf, profile);
+
+    if (entry.realm === "land") {
+      if (entry.species === "trex" || entry.species === "velociraptor") {
+        assert.equal(prepared.hasAnimation, true, `${entry.species} should have an active walk clip`);
+      } else if (entry.species === "brachiosaurus") {
+        assert.ok(prepared.shaderWalkCfg && prepared.shaderWalkCfg.amp > 0, "brachiosaurus should have shaderWalkCfg.amp > 0");
+      } else if (proceduralRigSpecies.has(entry.species)) {
+        assert.ok(
+          prepared.proceduralWalkRig && prepared.proceduralWalkRig.bones.length > 0,
+          `${entry.species} should match leg bones in proceduralWalkRig`
+        );
+        assert.ok(
+          prepared.proceduralWalkRig.bones.some((b) => b.role === "upper"),
+          `${entry.species} should match upper limb bones in proceduralWalkRig`
+        );
+      }
+    } else if (entry.realm === "sky") {
+      assert.equal(prepared.hasAnimation, true, `${entry.species} (sky) should have an active flight clip`);
+    } else if (entry.realm === "ocean") {
+      const actor = new CreatureActor({
+        id: `test_${entry.species}`,
+        title: entry.label,
+        species: entry.species,
+        species_label: entry.label,
+        realm: "ocean",
+        is_carnivore: true,
+        bertin: {
+          position: { transversality: 0.5 },
+          size: { concept_count: 4 },
+          shape: { hub_dominance: 0.5 },
+          color: { domain: "Test", hex: "#06b6d4", rim_hex: "#a5f3fc" },
+          value: { mastery_score: 0.8 },
+          grain: { internal_density: 0.6 },
+          orientation: { vitality: 0.8, flow_angle_deg: 45 },
+        },
+        stars: [{ id: `s_${entry.species}`, label: "S", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+        internal_links: [],
+      });
+      actor.applyGlbTemplate(gltf);
+      assert.ok(
+        actor.glbHasAnimation || actor.glbSwimWaveAmp > 0,
+        `${entry.species} (ocean) should have clip animation or swimWaveAmp > 0`
+      );
+      actor.dispose();
+    }
+
+    if (entry.species === "stegosaurus" || entry.species === "spinosaurus") {
+      const actor = new CreatureActor({
+        id: `walk_${entry.species}`,
+        title: entry.label,
+        species: entry.species,
+        species_label: entry.label,
+        realm: "land",
+        is_carnivore: entry.species === "spinosaurus",
+        bertin: {
+          position: { transversality: 0.5 },
+          size: { concept_count: 5 },
+          shape: { hub_dominance: 0.5 },
+          color: { domain: "Test", hex: "#14b8a6", rim_hex: "#99f6e4" },
+          value: { mastery_score: 0.8 },
+          grain: { internal_density: 0.6 },
+          orientation: { vitality: 0.8, flow_angle_deg: 45 },
+        },
+        stars: [{ id: `w_${entry.species}`, label: "S", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+        internal_links: [],
+      });
+      actor.applyGlbTemplate(gltf);
+      assert.ok(actor.glbWalkRig && actor.glbWalkRig.bones.length > 0);
+
+      const bone0 = actor.glbWalkRig.bones[0];
+      const restQ = bone0.restQuat.clone();
+
+      actor.restBlend = 0;
+      let maxDelta = 0;
+      for (let step = 0; step < 8; step++) {
+        actor.updateAnimation(0.05, step * 0.25, 1.0);
+        maxDelta = Math.max(maxDelta, bone0.bone.quaternion.angleTo(restQ));
+      }
+      assert.ok(maxDelta > 0.05, `${entry.species} leg bone should rotate when walking (maxDelta=${maxDelta})`);
+
+      actor.restBlend = 1.0;
+      actor.updateAnimation(0.05, 2.0, 1.0);
+      const restDelta = bone0.bone.quaternion.angleTo(restQ);
+      assert.ok(restDelta < 0.01, `${entry.species} leg bone should return to rest pose when restBlend=1 (restDelta=${restDelta})`);
+
+      actor.dispose();
+    }
+  }
+});
+
+test("buildProceduralJawRig detects jaw-rigged static-mouth GLBs and skips native/unrigged species", async () => {
+  if (typeof globalThis.self === "undefined") {
+    globalThis.self = globalThis;
+  }
+  const { parseGlbBuffer, prepareNormalizedGlbInstance } = await import("../src/creatures/glb_loader.js");
+  const { getSpeciesProfile } = await import("../src/creatures/species_profiles.js");
+  const { READY_SIM_SPECIES } = await import("../src/birth_controller.js");
+
+  const expectedJawRig = new Set([
+    "trex",
+    "velociraptor",
+    "triceratops",
+    "dimorphodon",
+    "pteranodon",
+    "quetzalcoatlus",
+    "mosasaurus",
+    "ichthyosaurus",
+    "dunkleosteus",
+  ]);
+  const expectedNoJaw = new Set([
+    "spinosaurus",
+    "ankylosaurus",
+    "brachiosaurus",
+    "parasaurolophus",
+    "plesiosaurus",
+    "stegosaurus",
+  ]);
+
+  const modelsDir = path.join(ROOT, "web", "assets", "models");
+  for (const entry of READY_SIM_SPECIES) {
+    const glbPath = path.join(modelsDir, `${entry.species}.glb`);
+    const fileBuf = fs.readFileSync(glbPath);
+    const arrayBuf = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
+    const gltf = await parseGlbBuffer(arrayBuf);
+    const prepared = prepareNormalizedGlbInstance(gltf, getSpeciesProfile(entry.species));
+
+    if (expectedJawRig.has(entry.species)) {
+      assert.ok(
+        prepared.proceduralJawRig && prepared.proceduralJawRig.bones.length === 1,
+        `${entry.species} should have proceduralJawRig with 1 lower-jaw bone`
+      );
+    } else if (expectedNoJaw.has(entry.species)) {
+      assert.equal(
+        prepared.proceduralJawRig,
+        null,
+        `${entry.species} should NOT have proceduralJawRig`
+      );
+    } else {
+      assert.fail(`Unexpected species ${entry.species}`);
+    }
+  }
+});
+
+test("computeNaturalJawOpen stays closed most of the time and opens/closes smoothly", async () => {
+  const { computeNaturalJawOpen } = await import("../src/creatures/creature_actor.js");
+  const state = { active: false, timer: 4.0, duration: 0, peakRad: 0, cycle: 0, seed: 12.3 };
+  const maxOpen = 0.26;
+  let closedCount = 0;
+  let maxSeen = 0;
+  const totalSteps = 600; // 60 seconds at dt=0.1
+  for (let i = 0; i < totalSteps; i++) {
+    const ang = computeNaturalJawOpen(state, 0.1, maxOpen);
+    assert.ok(ang >= 0 && ang <= maxOpen + 1e-6, `Jaw angle out of range: ${ang}`);
+    if (ang === 0) closedCount++;
+    if (ang > maxSeen) maxSeen = ang;
+  }
+  assert.ok(closedCount / totalSteps > 0.6, `Expected mouth closed >60% of the time (got ${closedCount}/${totalSteps})`);
+  assert.ok(maxSeen > 0.08, `Expected mouth to open naturally at least once (maxSeen=${maxSeen})`);
+});
+
+test("CreatureActor applies occasional jaw opening and returns cleanly to closed rest pose", async () => {
+  if (typeof globalThis.self === "undefined") {
+    globalThis.self = globalThis;
+  }
+  const { parseGlbBuffer } = await import("../src/creatures/glb_loader.js");
+  const { CreatureActor } = await import("../src/creatures/creature_actor.js");
+
+  const glbPath = path.join(ROOT, "web", "assets", "models", "mosasaurus.glb");
+  const fileBuf = fs.readFileSync(glbPath);
+  const arrayBuf = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
+  const gltf = await parseGlbBuffer(arrayBuf);
+
+  const actor = new CreatureActor({
+    id: "jaw-test-mosa",
+    title: "Mosasaurus",
+    species: "mosasaurus",
+    species_label: "Mosasaurus",
+    realm: "ocean",
+    is_carnivore: true,
+    bertin: {
+      position: { transversality: 0.5 },
+      size: { concept_count: 5 },
+      shape: { hub_dominance: 0.5 },
+      color: { domain: "Test", hex: "#06b6d4", rim_hex: "#a5f3fc" },
+      value: { mastery_score: 0.8 },
+      grain: { internal_density: 0.6 },
+      orientation: { vitality: 0.8, flow_angle_deg: 45 },
+    },
+    stars: [{ id: "m1", label: "S", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+    internal_links: [],
+  });
+  actor.applyGlbTemplate(gltf);
+  assert.ok(actor.glbJawRig && actor._jawState);
+
+  const jawBone = actor.glbJawRig.bones[0].bone;
+  const restQ = actor.glbJawRig.bones[0].restQuat.clone();
+
+  // While closed, jaw stays at rest
+  actor._jawState.active = false;
+  actor._jawState.timer = 5.0;
+  actor.updateAnimation(0.05, 0.5, 1.0);
+  assert.ok(jawBone.quaternion.angleTo(restQ) < 1e-4, "Jaw should remain closed at rest");
+
+  // Trigger an opening cycle and verify it opens then returns to rest
+  actor._jawState.timer = 0.01;
+  let maxJawDelta = 0;
+  for (let i = 0; i < 100; i++) {
+    actor.updateAnimation(0.05, 1.0 + i * 0.05, 1.0);
+    maxJawDelta = Math.max(maxJawDelta, jawBone.quaternion.angleTo(restQ));
+  }
+  assert.ok(maxJawDelta > 0.08, `Expected jaw to open smoothly (maxJawDelta=${maxJawDelta})`);
+  assert.ok(jawBone.quaternion.angleTo(restQ) < 1e-4, "Jaw should return cleanly to closed rest pose");
+
+  actor.dispose();
+});
+
+test("buildProceduralFinRig detects bilateral fin bones on all 4 ocean GLBs and skips non-ocean species", async () => {
+  if (typeof globalThis.self === "undefined") {
+    globalThis.self = globalThis;
+  }
+  const { parseGlbBuffer, prepareNormalizedGlbInstance } = await import("../src/creatures/glb_loader.js");
+  const { getSpeciesProfile } = await import("../src/creatures/species_profiles.js");
+
+  const oceanSpecies = ["mosasaurus", "plesiosaurus", "ichthyosaurus", "dunkleosteus"];
+  for (const sp of oceanSpecies) {
+    const glbPath = path.join(ROOT, "web", "assets", "models", `${sp}.glb`);
+    const fileBuf = fs.readFileSync(glbPath);
+    const arrayBuf = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
+    const gltf = await parseGlbBuffer(arrayBuf);
+    const prepared = prepareNormalizedGlbInstance(gltf, getSpeciesProfile(sp));
+
+    assert.ok(prepared.proceduralFinRig && prepared.proceduralFinRig.bones.length >= 4, `${sp} should have >=4 fin bones`);
+    const sides = new Set(prepared.proceduralFinRig.bones.map((b) => b.side));
+    assert.ok(sides.has(1) && sides.has(-1), `${sp} should have bilateral left and right fin bones`);
+    for (const b of prepared.proceduralFinRig.bones) {
+      assert.ok(!/(tailfin|topfin)/i.test(b.bone.name), `${sp} should exclude dorsal/caudal fin bone ${b.bone.name}`);
+    }
+  }
+
+  for (const sp of ["trex", "pteranodon"]) {
+    const glbPath = path.join(ROOT, "web", "assets", "models", `${sp}.glb`);
+    const fileBuf = fs.readFileSync(glbPath);
+    const arrayBuf = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
+    const gltf = await parseGlbBuffer(arrayBuf);
+    const prepared = prepareNormalizedGlbInstance(gltf, getSpeciesProfile(sp));
+    assert.equal(prepared.proceduralFinRig, null, `${sp} (non-ocean) should not have proceduralFinRig`);
+  }
+});
+
+test("Ocean GLB fins move slowly while swimming and even slower with softer amplitude when stopped", async () => {
+  if (typeof globalThis.self === "undefined") {
+    globalThis.self = globalThis;
+  }
+  const { parseGlbBuffer } = await import("../src/creatures/glb_loader.js");
+  const { CreatureActor, advanceFinPhase } = await import("../src/creatures/creature_actor.js");
+
+  const pSwim = advanceFinPhase(0, 1.0, 1.45, 0.0, 0.38);
+  const pRest = advanceFinPhase(0, 1.0, 1.45, 1.0, 0.38);
+  assert.ok(pRest > 0 && pRest < pSwim * 0.5, `Rest phase rate (${pRest}) should be <50% of swim rate (${pSwim})`);
+
+  for (const sp of ["mosasaurus", "plesiosaurus"]) {
+    const glbPath = path.join(ROOT, "web", "assets", "models", `${sp}.glb`);
+    const fileBuf = fs.readFileSync(glbPath);
+    const arrayBuf = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
+    const gltf = await parseGlbBuffer(arrayBuf);
+
+    const actor = new CreatureActor({
+      id: `fin-test-${sp}`,
+      title: sp,
+      species: sp,
+      species_label: sp,
+      realm: "ocean",
+      is_carnivore: sp === "mosasaurus",
+      bertin: {
+        position: { transversality: 0.5 },
+        size: { concept_count: 5 },
+        shape: { hub_dominance: 0.5 },
+        color: { domain: "Test", hex: "#06b6d4", rim_hex: "#a5f3fc" },
+        value: { mastery_score: 0.8 },
+        grain: { internal_density: 0.6 },
+        orientation: { vitality: 0.8, flow_angle_deg: 45 },
+      },
+      stars: [{ id: `fs-${sp}`, label: "S", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+      internal_links: [],
+    });
+    actor.applyGlbTemplate(gltf);
+    assert.ok(actor.glbFinRig && actor.glbFinRig.bones.length >= 4);
+
+    const rootFin = actor.glbFinRig.bones.find((b) => b.chainDepth === 0) || actor.glbFinRig.bones[0];
+    const restQ = rootFin.restQuat.clone();
+
+    // Swimming (restBlend = 0)
+    actor.restBlend = 0;
+    const swimPhase0 = actor._finPhase;
+    let swimMaxAng = 0;
+    for (let i = 0; i < 60; i++) {
+      actor.updateAnimation(0.05, i * 0.05, 1.0);
+      swimMaxAng = Math.max(swimMaxAng, rootFin.bone.quaternion.angleTo(restQ));
+    }
+    const swimPhaseDelta = actor._finPhase - swimPhase0;
+
+    // Stopped / resting (restBlend = 1)
+    actor.restBlend = 1.0;
+    const restPhase0 = actor._finPhase;
+    let restMaxAng = 0;
+    for (let i = 0; i < 60; i++) {
+      actor.updateAnimation(0.05, 3.0 + i * 0.05, 1.0);
+      restMaxAng = Math.max(restMaxAng, rootFin.bone.quaternion.angleTo(restQ));
+    }
+    const restPhaseDelta = actor._finPhase - restPhase0;
+
+    assert.ok(swimMaxAng > 0.05, `${sp} fin should move gently while swimming (swimMaxAng=${swimMaxAng})`);
+    assert.ok(restMaxAng > 0.01 && restMaxAng < swimMaxAng * 0.75, `${sp} fin should move with smaller amplitude when stopped (restMaxAng=${restMaxAng}, swimMaxAng=${swimMaxAng})`);
+    assert.ok(restPhaseDelta > 0 && restPhaseDelta < swimPhaseDelta * 0.5, `${sp} fin phase should advance slower when stopped`);
+
+    actor.dispose();
+  }
+});

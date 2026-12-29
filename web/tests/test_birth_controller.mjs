@@ -327,3 +327,71 @@ test("Hatched dinosaurs maintain terrain/seabed clearance and align to terrain s
   sim.dispose();
   planet.dispose();
 });
+
+test("Settled births (simulated and real) reset locomotion state for land, ocean, and sky creatures", async () => {
+  const { createPrimordialPlanet } = await import("../src/planet.js");
+  const { EcosystemSimulator } = await import("../src/creatures/ecosystem_sim.js");
+  const { BirthController, SIM_BIRTH_CREATURE_ID } = await import("../src/birth_controller.js");
+
+  const planet = createPrimordialPlanet([]);
+  const sim = new EcosystemSimulator(planet, null);
+  const birthCtrl = new BirthController({ planet, simulator: sim });
+
+  const makeCreature = (id, species, realm) => ({
+    id,
+    title: id,
+    species,
+    species_label: species,
+    realm,
+    is_carnivore: realm === "ocean",
+    bertin: {
+      position: { transversality: 0.5 },
+      size: { concept_count: 3 },
+      shape: { hub_dominance: 0.5 },
+      color: { domain: "Test", hex: "#38bdf8", rim_hex: "#bae6fd" },
+      value: { mastery_score: 0.7 },
+      grain: { internal_density: 0.5 },
+      orientation: { flow_angle_deg: 50, vitality: 0.7 },
+    },
+    stars: [{ id: `${id}_s1`, label: "S1", is_core_hub: true, spine_t: 0.5, radial_r: 0, radial_angle: 0 }],
+    internal_links: [],
+  });
+
+  sim.addTemporaryActor(makeCreature("real_land", "stegosaurus", "land"));
+  sim.addTemporaryActor(makeCreature("real_ocean", "mosasaurus", "ocean"));
+  sim.addTemporaryActor(makeCreature("real_sky", "pteranodon", "sky"));
+
+  birthCtrl._startBirthSequence("real_land", { isSimulated: false });
+  birthCtrl._startBirthSequence("real_ocean", { isSimulated: false });
+  birthCtrl._startBirthSequence("real_sky", { isSimulated: false });
+  birthCtrl.startSimulation();
+
+  // Force stale resting/stuck state before birth completes
+  for (const id of ["real_land", "real_ocean", "real_sky", SIM_BIRTH_CREATURE_ID]) {
+    const st = sim.getState(id);
+    const act = sim.getActor(id);
+    st.isResting = true;
+    st.restBlend = 1.0;
+    st.stuckTimer = 1.4;
+    act.restBlend = 1.0;
+  }
+
+  for (let i = 0; i < 260; i++) {
+    birthCtrl.update(0.05, i * 0.05);
+  }
+
+  for (const id of ["real_land", "real_ocean", "real_sky", SIM_BIRTH_CREATURE_ID]) {
+    const st = sim.getState(id);
+    const act = sim.getActor(id);
+    assert.equal(st.birthLocked, false, `${id} should be unlocked after birth settles`);
+    assert.equal(st.isResting, false, `${id} should not be resting after birth settles`);
+    assert.equal(st.restBlend, 0, `${id} state.restBlend should be 0`);
+    assert.equal(act.restBlend, 0, `${id} actor.restBlend should be 0`);
+    assert.ok(st.phaseTimer >= 8, `${id} phaseTimer should be >= 8 (got ${st.phaseTimer})`);
+    assert.equal(st.stuckTimer, 0, `${id} stuckTimer should be 0`);
+  }
+
+  birthCtrl.dispose();
+  sim.dispose();
+  planet.dispose();
+});

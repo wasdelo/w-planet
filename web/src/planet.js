@@ -973,7 +973,7 @@ function _buildMiniatureFloraGroup() {
     let tooClose = false;
     for (let j = 0; j < solidObstacles.length; j++) {
       const kept = solidObstacles[j];
-      const minCenterDist = cand.radius + kept.radius + 2.4;
+      const minCenterDist = cand.radius + kept.radius + 3.0;
       if (cand.dir.distanceTo(kept.dir) * PLANET_RADIUS < minCenterDist) {
         tooClose = true;
         break;
@@ -1920,7 +1920,14 @@ export function createPrimordialPlanet(planktonList = []) {
     sampleTerrainHeight,
   });
   group.add(volcanoCtrl.group);
-  flora.solidObstacles.push(volcanoCtrl.obstacle);
+  const volcObs = volcanoCtrl.obstacle;
+  for (let i = flora.solidObstacles.length - 1; i >= 0; i--) {
+    const obs = flora.solidObstacles[i];
+    if (obs.dir.distanceTo(volcObs.dir) * PLANET_RADIUS < obs.radius + volcObs.radius + 3.0) {
+      flora.solidObstacles.splice(i, 1);
+    }
+  }
+  flora.solidObstacles.push(volcObs);
 
   // 6. Diagonal Milky Way galactic nebula & star clusters (NO rings)
   const galaxy = _buildGalacticBackdropGroup(galaxyTex);

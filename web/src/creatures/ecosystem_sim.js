@@ -40,7 +40,12 @@ const _vPushed = new THREE.Vector3();
 const _vDeflect = new THREE.Vector3();
 const _vObsTang = new THREE.Vector3();
 const _vProbeDir = new THREE.Vector3();
+const _vSlideDir = new THREE.Vector3();
+const _vBestCand = new THREE.Vector3();
 const _vGrad = new THREE.Vector3();
+
+const ESCAPE_PROBE_ANGLES = [0.52, -0.52, 1.05, -1.05, 1.57, -1.57, 2.09, -2.09, 2.62, -2.62, Math.PI, 0];
+const ESCAPE_PROBE_DISTS = [1.2, 2.5, 4.2];
 const _vSurfUp = new THREE.Vector3();
 const _vAlignedUp = new THREE.Vector3();
 const _vAlignedFwd = new THREE.Vector3();
@@ -238,6 +243,99 @@ export class EcosystemSimulator {
     return creature.species === "spinosaurus" ? 0.12 : 0.16;
   }
 
+  _isLandDirSafe(creatureData, dir, minLandH, curH = null, curCrater = null, spinoMaxH = 0.30) {
+    const nextH = sampleTerrainHeight(dir);
+    const nextCrater = sampleCraterNormalizedDist(dir);
+    const lowOk = nextH > minLandH || (curH !== null && curH <= minLandH && nextH > curH);
+    const craterOk = nextCrater >= 1.12 || (curCrater !== null && curCrater < 1.12 && nextCrater > curCrater);
+    const highOk =
+      creatureData.species !== "spinosaurus" ||
+      nextH <= spinoMaxH ||
+      (curH !== null && curH > spinoMaxH && nextH < curH);
+    return lowOk && craterOk && highOk;
+  }
+
+  _chooseEscapeDirection(actor, st, obstacles, list, dinoR, minLandH, idx, outDir) {
+    _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
+    const invR = 1 / Math.max(1, st.radius);
+    const startH = sampleTerrainHeight(st.unitDir);
+    const startCrater = sampleCraterNormalizedDist(st.unitDir);
+    const escapeSpinoMaxH = actor.data.species === "spinosaurus" && st.roamTimer >= 3.8 ? 0.55 : 0.30;
+    const bandPenalty = escapeSpinoMaxH > 0.30 ? 1.5 : 6.0;
+    let bestScore = -Infinity;
+    let bestFound = false;
+
+    for (let ai = 0; ai < ESCAPE_PROBE_ANGLES.length; ai++) {
+      const ang = ESCAPE_PROBE_ANGLES[ai];
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      _vCand.copy(st.forwardDir).multiplyScalar(c).addScaledVector(_vRight, s);
+      _vCand.addScaledVector(st.unitDir, -_vCand.dot(st.unitDir));
+      if (_vCand.lengthSq() < 1e-6) continue;
+      _vCand.normalize();
+
+      let clearSteps = 0;
+      let minObsClr = 8.0;
+      let minOtherClr = 6.0;
+      let maxBandDev = 0;
+      let prevH = startH;
+      let prevCrater = startCrater;
+
+      for (let di = 0; di < ESCAPE_PROBE_DISTS.length; di++) {
+        const probeStep = ESCAPE_PROBE_DISTS[di] * invR;
+        _vProbeDir.copy(st.unitDir).addScaledVector(_vCand, probeStep).normalize();
+        if (!this._isLandDirSafe(actor.data, _vProbeDir, minLandH, prevH, prevCrater, escapeSpinoMaxH)) break;
+        prevH = sampleTerrainHeight(_vProbeDir);
+        prevCrater = sampleCraterNormalizedDist(_vProbeDir);
+        if (actor.data.species === "spinosaurus") {
+          const bandDev = Math.abs(prevH - 0.20);
+          if (bandDev > maxBandDev) maxBandDev = bandDev;
+        }
+
+        let stepObsClr = 8.0;
+        for (let oi = 0; oi < obstacles.length; oi++) {
+          const obs = obstacles[oi];
+          const clr = _vProbeDir.distanceTo(obs.dir) * st.radius - (obs.radius + dinoR);
+          if (clr < stepObsClr) stepObsClr = clr;
+        }
+        if (stepObsClr < minObsClr) minObsClr = stepObsClr;
+        if (stepObsClr < 0) break;
+
+        for (let li = 0; li < list.length; li++) {
+          const other = list[li];
+          if (other === actor || other.data.realm !== "land") continue;
+          const ost = this.states.get(other.id);
+          if (!ost || ost.birthLocked) continue;
+          const otherMin = Math.max(3.1, 2.0 * ((actor.scaleFactor || 1.0) + (other.scaleFactor || 1.0)));
+          const oClr = _vProbeDir.distanceTo(ost.unitDir) * st.radius - otherMin;
+          if (oClr < minOtherClr) minOtherClr = oClr;
+        }
+
+        clearSteps++;
+      }
+
+      if (clearSteps === 0) continue;
+      const score =
+        clearSteps * 4.0 +
+        Math.min(minObsClr, 6.0) +
+        0.35 * Math.min(minOtherClr, 5.0) -
+        0.12 * Math.abs(ang) -
+        (actor.data.species === "spinosaurus" ? maxBandDev * bandPenalty : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        _vBestCand.copy(_vCand);
+        bestFound = true;
+      }
+    }
+
+    if (bestFound) {
+      outDir.copy(_vBestCand);
+    } else {
+      outDir.copy(_vRight).multiplyScalar((idx & 1) ? 1 : -1);
+    }
+    return bestFound;
+  }
+
   _pickInitialDirection(creature, idx, targetContinent = null, usedLandDirs = []) {
     const realm = creature.realm;
     const sp = creature.species;
@@ -425,6 +523,8 @@ export class EcosystemSimulator {
         prevFwd: prevState?.prevFwd ? prevState.prevFwd.clone() : forwardDir.clone(),
         stuckAnchorDir: prevState?.stuckAnchorDir ? prevState.stuckAnchorDir.clone() : unitDir.clone(),
         stuckTimer: prevState?.stuckTimer ?? 0,
+        roamAnchorDir: prevState?.roamAnchorDir ? prevState.roamAnchorDir.clone() : unitDir.clone(),
+        roamTimer: prevState?.roamTimer ?? 0,
         escapeTimer: prevState?.escapeTimer ?? 0,
         escapeDir: prevState?.escapeDir ? prevState.escapeDir.clone() : new THREE.Vector3(),
         interactionType: prevState?.interactionType ?? null,
@@ -477,6 +577,8 @@ export class EcosystemSimulator {
       prevFwd: forwardDir.clone(),
       stuckAnchorDir: unitDir.clone(),
       stuckTimer: 0,
+      roamAnchorDir: unitDir.clone(),
+      roamTimer: 0,
       escapeTimer: 0,
       escapeDir: new THREE.Vector3(),
       isTemporary: true,
@@ -650,14 +752,20 @@ export class EcosystemSimulator {
             if (_vTA.lengthSq() > 1e-6) {
               _vCand.copy(sa.unitDir).addScaledVector(_vTA.normalize(), corrA).normalize();
               const minLandA = this._minLandHeight(a.data);
-              if (a.data.realm !== "land" || (sampleTerrainHeight(_vCand) > minLandA && sampleCraterNormalizedDist(_vCand) >= 1.12)) {
+              if (
+                a.data.realm !== "land" ||
+                this._isLandDirSafe(a.data, _vCand, minLandA, sampleTerrainHeight(sa.unitDir), sampleCraterNormalizedDist(sa.unitDir))
+              ) {
                 sa.unitDir.copy(_vCand);
               }
             }
             if (_vTB.lengthSq() > 1e-6) {
               _vCand.copy(sb.unitDir).addScaledVector(_vTB.normalize(), corrB).normalize();
               const minLandB = this._minLandHeight(b.data);
-              if (b.data.realm !== "land" || (sampleTerrainHeight(_vCand) > minLandB && sampleCraterNormalizedDist(_vCand) >= 1.12)) {
+              if (
+                b.data.realm !== "land" ||
+                this._isLandDirSafe(b.data, _vCand, minLandB, sampleTerrainHeight(sb.unitDir), sampleCraterNormalizedDist(sb.unitDir))
+              ) {
                 sb.unitDir.copy(_vCand);
               }
             }
@@ -771,7 +879,7 @@ export class EcosystemSimulator {
         st.escapeTimer = Math.max(0, st.escapeTimer - dt);
         _vDesiredFwd.copy(st.escapeDir).addScaledVector(st.unitDir, -st.escapeDir.dot(st.unitDir));
         if (_vDesiredFwd.lengthSq() > 1e-6) {
-          force.addScaledVector(_vDesiredFwd.normalize(), 6.5);
+          force.addScaledVector(_vDesiredFwd.normalize(), 9.5);
         }
       } else {
         const wander = Math.sin(elapsed * 0.55 + idx * 2.1) * 0.45;
@@ -827,11 +935,27 @@ export class EcosystemSimulator {
         _vLookAhead.copy(st.unitDir).addScaledVector(st.forwardDir, 0.16).normalize();
         const hAhead = sampleTerrainHeight(_vLookAhead);
         if (actor.data.species === "spinosaurus") {
-          // Upper coastal hills: stay near h = 0.19 (0.12 .. 0.28), clear of beaches & shoreline
-          const err = 0.19 - h;
-          force.addScaledVector(_vGrad, err * 14.0);
+          // Upper coastal hills: stay near h = 0.20 (0.12 .. 0.30) and cruise along the coastal contour,
+          // relaxing inland pull during escape so it can cross small coastal hill rings.
+          const err = 0.20 - h;
+          const bandGain = st.escapeTimer > 0 ? 2.5 : 9.0;
+          force.addScaledVector(_vGrad, err * bandGain);
           if (h < 0.14 || hAhead < 0.13) {
-            force.addScaledVector(_vGrad, 11.0);
+            force.addScaledVector(_vGrad, 8.5);
+          }
+          if ((st.escapeTimer <= 0 && (h > 0.27 || hAhead > 0.28)) || h > 0.52) {
+            force.addScaledVector(_vGrad, -8.5);
+          }
+          if (st.escapeTimer <= 0) {
+            _vSlideDir.crossVectors(st.unitDir, _vGrad);
+            if (_vSlideDir.lengthSq() > 1e-6) {
+              _vSlideDir.normalize();
+              const slideDot = _vSlideDir.dot(st.forwardDir);
+              if (slideDot < -0.08 || (Math.abs(slideDot) <= 0.08 && (idx & 1) === 1)) {
+                _vSlideDir.negate();
+              }
+              force.addScaledVector(_vSlideDir, 2.6);
+            }
           }
         } else {
           // Keep terrestrial creatures comfortably inland away from coastlines
@@ -850,6 +974,7 @@ export class EcosystemSimulator {
           }
         }
         // Soft repulsion + tangential slide & forward lookahead from solid terrestrial obstacles
+        const obsWeight = st.escapeTimer > 0 ? 0.35 : 1.0;
         const invR = 1 / Math.max(1, st.radius);
         const lookAng = 2.4 * invR;
         _vProbeDir.copy(st.unitDir).addScaledVector(st.forwardDir, lookAng).normalize();
@@ -873,18 +998,21 @@ export class EcosystemSimulator {
               _vObsTang.crossVectors(st.unitDir, _vAway);
               if (_vObsTang.lengthSq() > 1e-6) {
                 _vObsTang.normalize();
-                if (_vObsTang.dot(st.forwardDir) < 0) _vObsTang.negate();
+                const tangDot = _vObsTang.dot(st.forwardDir);
+                if (tangDot < -0.08 || (Math.abs(tangDot) <= 0.08 && (idx & 1) === 1)) {
+                  _vObsTang.negate();
+                }
               } else {
                 _vObsTang.copy(_vRight);
               }
               if (worldDist < minClearance + 2.4) {
                 const prox = minClearance + 2.4 - worldDist;
-                force.addScaledVector(_vAway, prox * 3.8);
-                force.addScaledVector(_vObsTang, prox * 3.4);
+                force.addScaledVector(_vAway, prox * 3.8 * obsWeight);
+                force.addScaledVector(_vObsTang, prox * 3.4 * obsWeight);
               }
               if (probeWorldDist < minClearance + 1.35) {
                 const aheadProx = minClearance + 1.35 - probeWorldDist;
-                force.addScaledVector(_vObsTang, aheadProx * 3.0);
+                force.addScaledVector(_vObsTang, aheadProx * 3.0 * obsWeight);
               }
             }
           }
@@ -917,27 +1045,52 @@ export class EcosystemSimulator {
       // Hard safety guard so land/ocean creatures never accidentally cross forbidden thresholds
       const nextH = sampleTerrainHeight(_vNextUnit);
       const minLandH = this._minLandHeight(actor.data);
+      const spinoMaxH = st.escapeTimer > 0 ? 0.55 : 0.30;
+      const curCrater = actor.data.realm === "land" ? sampleCraterNormalizedDist(st.unitDir) : 3.0;
+      const landCraterBlocked = actor.data.realm === "land" && sampleCraterNormalizedDist(_vNextUnit) < 1.12;
+      const spinoTooHigh = actor.data.realm === "land" && actor.data.species === "spinosaurus" && nextH > spinoMaxH;
       const safeToAdvance =
         actor.data.realm === "sky" ||
-        (actor.data.realm === "land" &&
-          nextH > minLandH &&
-          sampleCraterNormalizedDist(_vNextUnit) >= 1.12 &&
-          (actor.data.species !== "spinosaurus" || nextH <= 0.28)) ||
+        (actor.data.realm === "land" && this._isLandDirSafe(actor.data, _vNextUnit, minLandH, h, curCrater, spinoMaxH)) ||
         (actor.data.realm === "ocean" && nextH < -0.06);
 
       if (safeToAdvance) {
         st.unitDir.copy(_vNextUnit);
       } else {
-        // Turn gently back along biome gradient instead of crossing shoreline
-        _vTurnDir.copy(_vGrad);
-        if (actor.data.realm === "ocean") _vTurnDir.negate();
+        // Cause-aware recovery: turn back along the relevant safe direction and slide tangentially
+        if (landCraterBlocked) {
+          _vTurnDir.copy(st.unitDir).sub(CRATER_CENTER);
+        } else if (spinoTooHigh) {
+          _vTurnDir.copy(_vGrad).negate();
+        } else {
+          _vTurnDir.copy(_vGrad);
+          if (actor.data.realm === "ocean") _vTurnDir.negate();
+        }
         _vTurnDir.addScaledVector(st.unitDir, -_vTurnDir.dot(st.unitDir));
         const safeAlpha = dt > 0 ? 1 - Math.exp(-7.5 * dt) : 0.55;
         if (_vTurnDir.lengthSq() > 1e-6) {
-          st.forwardDir.lerp(_vTurnDir.normalize(), safeAlpha).normalize();
+          _vTurnDir.normalize();
+          st.forwardDir.lerp(_vTurnDir, safeAlpha).addScaledVector(st.unitDir, -st.forwardDir.dot(st.unitDir)).normalize();
+          if (st.escapeTimer > 0) {
+            st.escapeDir.copy(_vTurnDir);
+          }
         } else {
           _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
-          st.forwardDir.lerp(_vRight, safeAlpha).normalize();
+          st.forwardDir.lerp(_vRight, safeAlpha).addScaledVector(st.unitDir, -st.forwardDir.dot(st.unitDir)).normalize();
+        }
+        if (actor.data.realm === "land" && _vTurnDir.lengthSq() > 1e-6) {
+          _vSlideDir.crossVectors(st.unitDir, _vTurnDir);
+          if (_vSlideDir.lengthSq() > 1e-6) {
+            _vSlideDir.normalize();
+            const slideDot = _vSlideDir.dot(st.forwardDir);
+            if (slideDot < -0.08 || (Math.abs(slideDot) <= 0.08 && (idx & 1) === 1)) {
+              _vSlideDir.negate();
+            }
+            _vCand.copy(st.unitDir).addScaledVector(_vSlideDir, angStep * 0.65).normalize();
+            if (this._isLandDirSafe(actor.data, _vCand, minLandH, h, curCrater, spinoMaxH)) {
+              st.unitDir.copy(_vCand);
+            }
+          }
         }
       }
 
@@ -957,7 +1110,16 @@ export class EcosystemSimulator {
             _vAway.normalize();
             const pushAng = (minClearance - worldDist + 0.05) / Math.max(1, st.radius);
             _vPushed.copy(st.unitDir).addScaledVector(_vAway, pushAng).normalize();
-            if (sampleTerrainHeight(_vPushed) > minLandH && sampleCraterNormalizedDist(_vPushed) >= 1.12) {
+            if (
+              this._isLandDirSafe(
+                actor.data,
+                _vPushed,
+                minLandH,
+                sampleTerrainHeight(st.unitDir),
+                sampleCraterNormalizedDist(st.unitDir),
+                spinoMaxH
+              )
+            ) {
               st.unitDir.copy(_vPushed);
             }
             // Deflect forwardDir tangentially around the obstacle
@@ -978,54 +1140,55 @@ export class EcosystemSimulator {
         }
       }
 
-      // Anti-stuck recovery: if a walking land dinosaur makes minimal progress for ~1.6s, steer toward clearest open tangent
+      // Anti-stuck + ping-pong recovery: detect both stalling and pocket oscillation, then steer via 360° multi-step probe
       if (actor.data.realm === "land" && dt > 0 && moveFactor > 0.65 && st.encounterTimer <= 0 && st.interactionTimer <= 0) {
         const progressed = st.unitDir.distanceTo(st.stuckAnchorDir) * st.radius;
-        if (progressed >= 0.45) {
+        if (progressed >= 0.55) {
           st.stuckAnchorDir.copy(st.unitDir);
           st.stuckTimer = 0;
         } else {
           st.stuckTimer += dt;
-          if (st.stuckTimer >= 1.6) {
+        }
+        const roamDist = st.unitDir.distanceTo(st.roamAnchorDir) * st.radius;
+        if (roamDist >= 1.85) {
+          st.roamAnchorDir.copy(st.unitDir);
+          st.roamTimer = 0;
+        } else {
+          st.roamTimer += dt;
+        }
+
+        if (st.stuckTimer >= 1.2 || st.roamTimer >= 3.8) {
+          this._chooseEscapeDirection(actor, st, obstacles, list, dinoR, minLandH, idx, st.escapeDir);
+          st.escapeTimer = 2.6;
+          st.stuckTimer = 0;
+          st.roamTimer = 0;
+          st.stuckAnchorDir.copy(st.unitDir);
+          st.roamAnchorDir.copy(st.unitDir);
+
+          // Rotate forwardDir decisively toward escapeDir without 180° cancellation
+          const escDot = st.forwardDir.dot(st.escapeDir);
+          if (escDot < -0.5) {
             _vRight.crossVectors(st.unitDir, st.forwardDir).normalize();
-            const probeStep = 2.6 / Math.max(1, st.radius);
-            let bestScore = -Infinity;
-            let bestFound = false;
-            const angles = [1.3, -1.3, 2.0, -2.0, 2.6, -2.6];
-            for (let ai = 0; ai < angles.length; ai++) {
-              const ang = angles[ai];
-              const c = Math.cos(ang);
-              const s = Math.sin(ang);
-              _vCand.copy(st.forwardDir).multiplyScalar(c).addScaledVector(_vRight, s).normalize();
-              _vProbeDir.copy(st.unitDir).addScaledVector(_vCand, probeStep).normalize();
-              const hProbe = sampleTerrainHeight(_vProbeDir);
-              const craterProbe = sampleCraterNormalizedDist(_vProbeDir);
-              if (hProbe <= minLandH || craterProbe < 1.15) continue;
-              if (actor.data.species === "spinosaurus" && hProbe > 0.28) continue;
-              let minObsClr = 8.0;
-              for (let oi = 0; oi < obstacles.length; oi++) {
-                const obs = obstacles[oi];
-                const clr = _vProbeDir.distanceTo(obs.dir) * st.radius - (obs.radius + dinoR);
-                if (clr < minObsClr) minObsClr = clr;
-              }
-              if (minObsClr > bestScore) {
-                bestScore = minObsClr;
-                st.escapeDir.copy(_vCand);
-                bestFound = true;
-              }
-            }
-            if (!bestFound) {
-              st.escapeDir.copy(_vRight).multiplyScalar((idx & 1) ? 1 : -1);
-            }
-            st.escapeTimer = 1.6;
-            st.stuckTimer = 0;
-            st.stuckAnchorDir.copy(st.unitDir);
-            st.forwardDir.lerp(st.escapeDir, 0.45).normalize();
+            const turnSign = _vRight.dot(st.escapeDir) >= 0 ? 1 : -1;
+            st.forwardDir
+              .multiplyScalar(-0.32)
+              .addScaledVector(_vRight, turnSign * 0.95)
+              .addScaledVector(st.escapeDir, 0.45);
+          } else {
+            st.forwardDir.lerp(st.escapeDir, 0.72);
+          }
+          st.forwardDir.addScaledVector(st.unitDir, -st.forwardDir.dot(st.unitDir));
+          if (st.forwardDir.lengthSq() > 1e-6) {
+            st.forwardDir.normalize();
+          } else {
+            st.forwardDir.copy(st.escapeDir);
           }
         }
       } else {
         st.stuckAnchorDir.copy(st.unitDir);
         st.stuckTimer = 0;
+        st.roamAnchorDir.copy(st.unitDir);
+        st.roamTimer = 0;
       }
 
       // Smooth signed turn banking

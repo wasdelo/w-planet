@@ -9,13 +9,49 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 export const SPECIES_GLB_CONFIG = {
   trex: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["walk", "run", "idle"] },
-  spinosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["object", "walk", "swim", "idle"] },
+  spinosaurus: {
+    yawOffset: 0,
+    pitchOffset: 0,
+    rollOffset: 0,
+    preferClips: ["object", "walk", "swim", "idle"],
+    proceduralWalk: { mode: "biped", strideAmp: 0.36, kneeAmp: 0.28, gaitSpeed: 3.4 },
+  },
   velociraptor: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["jog", "walk", "sprint", "idle"] },
-  brachiosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["walk", "move", "idle"] },
-  triceratops: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["skin", "walk", "trot", "idle"] },
-  stegosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, disableClip: true },
-  ankylosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "walk", "idle"] },
-  parasaurolophus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["animation", "walk", "idle"] },
+  brachiosaurus: {
+    yawOffset: 0,
+    pitchOffset: 0,
+    rollOffset: 0,
+    preferClips: ["walk", "move", "idle"],
+    proceduralWalk: { mode: "shader_quadruped", strideAmp: 0.28, gaitSpeed: 2.3 },
+  },
+  triceratops: {
+    yawOffset: 0,
+    pitchOffset: 0,
+    rollOffset: 0,
+    preferClips: ["skin", "walk", "trot", "idle"],
+    proceduralWalk: { mode: "quadruped", strideAmp: 0.30, kneeAmp: 0.22, gaitSpeed: 3.1 },
+  },
+  stegosaurus: {
+    yawOffset: 0,
+    pitchOffset: 0,
+    rollOffset: 0,
+    disableClip: true,
+    proceduralWalk: { mode: "quadruped", strideAmp: 0.34, kneeAmp: 0.24, gaitSpeed: 3.2 },
+  },
+  ankylosaurus: {
+    yawOffset: 0,
+    pitchOffset: 0,
+    rollOffset: 0,
+    preferClips: ["animation", "walk", "idle"],
+    proceduralWalk: { mode: "quadruped", strideAmp: 0.28, kneeAmp: 0.20, gaitSpeed: 3.1 },
+  },
+  parasaurolophus: {
+    yawOffset: 0,
+    pitchOffset: 0,
+    rollOffset: 0,
+    preferClips: ["animation", "walk", "idle"],
+    proceduralWalk: { mode: "quadruped", strideAmp: 0.32, kneeAmp: 0.22, gaitSpeed: 3.3 },
+  },
   mosasaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   plesiosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
   ichthyosaurus: { yawOffset: 0, pitchOffset: 0, rollOffset: 0, preferClips: ["swim", "glide", "idle"] },
@@ -536,6 +572,330 @@ function _bindSpineFramesToSkeleton(normGroup, medialSpine, meshes) {
   return boundBones;
 }
 
+const UPPER_LIMB_RE = /(thigh|upleg|upperarm|[lr]_leg_skinjnt|[lr]_arm_skinjnt)/i;
+const LOWER_LIMB_RE = /(calf|shin|lowleg|forearm|knee|elbow)/i;
+const EXCLUDE_LIMB_RE = /(toe|finger|claw|foot|hand|nub|end|ik|twist|roll|shoulder|hip)/i;
+
+/**
+ * Build a procedural skeletal walk rig for rigged terrestrial GLBs whose embedded
+ * animation clips lack active walking leg motion.
+ */
+export function buildProceduralWalkRig(normGroup, meshes, clip, walkCfg) {
+  if (!walkCfg || walkCfg.mode === "shader_quadruped") return null;
+
+  normGroup.updateMatrixWorld(true);
+  const normInv = normGroup.matrixWorld.clone().invert();
+  const uniqueBones = new Set();
+  for (const mesh of meshes || []) {
+    if (mesh.isSkinnedMesh && mesh.skeleton?.bones) {
+      for (const bone of mesh.skeleton.bones) {
+        if (bone) uniqueBones.add(bone);
+      }
+    }
+  }
+  if (uniqueBones.size === 0) return null;
+
+  const clipQuatTargets = new Set();
+  if (clip?.tracks) {
+    for (const tr of clip.tracks) {
+      if (tr.name.endsWith(".quaternion")) {
+        clipQuatTargets.add(tr.name.slice(0, -".quaternion".length));
+      }
+    }
+  }
+
+  const bones = [];
+  const boneInNorm = new THREE.Matrix4();
+  const posInNorm = new THREE.Vector3();
+  const quatInNorm = new THREE.Quaternion();
+  const scaleTmp = new THREE.Vector3();
+
+  for (const bone of uniqueBones) {
+    const bName = String(bone.name || "");
+    if (EXCLUDE_LIMB_RE.test(bName)) continue;
+
+    let role = null;
+    if (UPPER_LIMB_RE.test(bName)) role = "upper";
+    else if (LOWER_LIMB_RE.test(bName)) role = "lower";
+    if (!role) continue;
+
+    boneInNorm.multiplyMatrices(normInv, bone.matrixWorld);
+    boneInNorm.decompose(posInNorm, quatInNorm, scaleTmp);
+
+    const side = posInNorm.x >= 0 ? 1 : -1;
+    const isFront = walkCfg.mode === "quadruped" ? posInNorm.z >= 0 : false;
+    const phaseOffset =
+      walkCfg.mode === "quadruped"
+        ? (side > 0) === isFront
+          ? 0
+          : Math.PI
+        : side > 0
+          ? 0
+          : Math.PI;
+
+    const localPitchAxis = new THREE.Vector3(1, 0, 0)
+      .applyQuaternion(quatInNorm.clone().invert())
+      .normalize();
+
+    bones.push({
+      bone,
+      role,
+      phaseOffset,
+      localPitchAxis,
+      restQuat: bone.quaternion.clone(),
+      hasClipTrack: clipQuatTargets.has(bName),
+    });
+  }
+
+  return {
+    mode: walkCfg.mode,
+    strideAmp: walkCfg.strideAmp,
+    kneeAmp: walkCfg.kneeAmp,
+    gaitSpeed: walkCfg.gaitSpeed,
+    bones,
+  };
+}
+
+const JAW_BONE_RE = /(jaw|mandib)/i;
+const EXCLUDE_JAW_RE = /(upr|upper|(?:^|[_-])top(?:[_-]|$)|membrane|end|nub|tip|tongue|lip|teeth|tooth|cheek|jaw_2|jaw_base)/i;
+const CARNIVORE_JAW_SPECIES = new Set(["trex", "velociraptor", "mosasaurus", "ichthyosaurus", "dunkleosteus"]);
+
+/**
+ * Build a procedural lower-jaw opening rig only for GLBs that have a rigged
+ * lower jaw bone and do not already animate their mouth in the active clip.
+ */
+export function buildProceduralJawRig(normGroup, meshes, clip, profile) {
+  const uniqueBones = new Set();
+  for (const mesh of meshes || []) {
+    if (mesh.isSkinnedMesh && mesh.skeleton?.bones) {
+      for (const bone of mesh.skeleton.bones) {
+        if (bone) uniqueBones.add(bone);
+      }
+    }
+  }
+  if (uniqueBones.size === 0) return null;
+
+  const matchedBones = [];
+  for (const bone of uniqueBones) {
+    const bName = String(bone.name || "");
+    if (JAW_BONE_RE.test(bName) && !EXCLUDE_JAW_RE.test(bName)) {
+      matchedBones.push(bone);
+    }
+  }
+  if (matchedBones.length === 0) return null;
+
+  const trackByTarget = new Map();
+  if (clip?.tracks) {
+    for (const tr of clip.tracks) {
+      if (tr.name.endsWith(".quaternion")) {
+        const targetName = tr.name.slice(0, -".quaternion".length);
+        trackByTarget.set(targetName, tr);
+      }
+    }
+  }
+
+  let hasClipTrack = false;
+  for (const bone of matchedBones) {
+    const bName = String(bone.name || "");
+    let tr = trackByTarget.get(bName) || null;
+    if (!tr) {
+      for (const [tName, cand] of trackByTarget.entries()) {
+        if (tName.endsWith(`.${bName}`)) {
+          tr = cand;
+          break;
+        }
+      }
+    }
+    if (tr && tr.values.length >= 8) {
+      hasClipTrack = true;
+      const vals = tr.values;
+      const x0 = vals[0];
+      const y0 = vals[1];
+      const z0 = vals[2];
+      const w0 = vals[3];
+      let maxAngle = 0;
+      for (let i = 4; i < vals.length; i += 4) {
+        const dot = Math.min(1.0, Math.abs(x0 * vals[i] + y0 * vals[i + 1] + z0 * vals[i + 2] + w0 * vals[i + 3]));
+        const ang = 2.0 * Math.acos(dot);
+        if (ang > maxAngle) maxAngle = ang;
+      }
+      if (maxAngle >= 0.09) {
+        return null;
+      }
+    }
+  }
+
+  normGroup.updateMatrixWorld(true);
+  const normInv = normGroup.matrixWorld.clone().invert();
+  const boneInNorm = new THREE.Matrix4();
+  const posInNorm = new THREE.Vector3();
+  const quatInNorm = new THREE.Quaternion();
+  const scaleTmp = new THREE.Vector3();
+
+  const primaryBone = matchedBones[0];
+  boneInNorm.multiplyMatrices(normInv, primaryBone.matrixWorld);
+  boneInNorm.decompose(posInNorm, quatInNorm, scaleTmp);
+
+  const localOpenAxis = new THREE.Vector3(1, 0, 0)
+    .applyQuaternion(quatInNorm.clone().invert())
+    .normalize();
+
+  const maxOpenRad = CARNIVORE_JAW_SPECIES.has(profile?.id) ? 0.26 : 0.17;
+
+  return {
+    bones: [
+      {
+        bone: primaryBone,
+        localOpenAxis,
+        restQuat: primaryBone.quaternion.clone(),
+        hasClipTrack,
+      },
+    ],
+    maxOpenRad,
+  };
+}
+
+const FIN_BONE_RE = /(fin|flipper|paddle)/i;
+const EXCLUDE_FIN_RE = /(tailfin|topfin|dorsal|caudal|pelvic|anal|end|nub|tip)/i;
+const PLESIO_TAIL_FIN_RE = /^DEF-tail/i;
+
+/**
+ * Build a procedural fin/flipper swimming rig for ocean GLBs whose embedded
+ * animation clips lack active fin motion.
+ */
+export function buildProceduralFinRig(normGroup, meshes, clip, profile) {
+  if ((profile?.realm || "land") !== "ocean") return null;
+
+  const uniqueBones = new Set();
+  for (const mesh of meshes || []) {
+    if (mesh.isSkinnedMesh && mesh.skeleton?.bones) {
+      for (const bone of mesh.skeleton.bones) {
+        if (bone) uniqueBones.add(bone);
+      }
+    }
+  }
+  if (uniqueBones.size === 0) return null;
+
+  normGroup.updateMatrixWorld(true);
+  const normInv = normGroup.matrixWorld.clone().invert();
+  const boneInNorm = new THREE.Matrix4();
+  const posInNorm = new THREE.Vector3();
+  const quatInNorm = new THREE.Quaternion();
+  const scaleTmp = new THREE.Vector3();
+
+  const matched = [];
+  for (const bone of uniqueBones) {
+    const bName = String(bone.name || "");
+    if (FIN_BONE_RE.test(bName) && !EXCLUDE_FIN_RE.test(bName)) {
+      boneInNorm.multiplyMatrices(normInv, bone.matrixWorld);
+      boneInNorm.decompose(posInNorm, quatInNorm, scaleTmp);
+      matched.push({ bone, pos: posInNorm.clone(), quat: quatInNorm.clone() });
+    }
+  }
+
+  // Plesiosaurus Rigify fallback: lateral flipper chains named DEF-tail* with |x| >= 0.14
+  if (matched.length === 0) {
+    for (const bone of uniqueBones) {
+      const bName = String(bone.name || "");
+      if (!PLESIO_TAIL_FIN_RE.test(bName) || EXCLUDE_FIN_RE.test(bName)) continue;
+      boneInNorm.multiplyMatrices(normInv, bone.matrixWorld);
+      boneInNorm.decompose(posInNorm, quatInNorm, scaleTmp);
+      if (Math.abs(posInNorm.x) >= 0.14) {
+        matched.push({ bone, pos: posInNorm.clone(), quat: quatInNorm.clone() });
+      }
+    }
+  }
+
+  if (matched.length === 0) return null;
+
+  const trackByTarget = new Map();
+  if (clip?.tracks) {
+    for (const tr of clip.tracks) {
+      if (tr.name.endsWith(".quaternion")) {
+        trackByTarget.set(tr.name.slice(0, -".quaternion".length), tr);
+      }
+    }
+  }
+
+  for (const entry of matched) {
+    const bName = String(entry.bone.name || "");
+    let tr = trackByTarget.get(bName) || null;
+    if (!tr) {
+      for (const [tName, cand] of trackByTarget.entries()) {
+        if (tName.endsWith(`.${bName}`)) {
+          tr = cand;
+          break;
+        }
+      }
+    }
+    entry.hasClipTrack = Boolean(tr);
+    if (tr && tr.values.length >= 8) {
+      const vals = tr.values;
+      const x0 = vals[0];
+      const y0 = vals[1];
+      const z0 = vals[2];
+      const w0 = vals[3];
+      let maxAngle = 0;
+      for (let i = 4; i < vals.length; i += 4) {
+        const dot = Math.min(1.0, Math.abs(x0 * vals[i] + y0 * vals[i + 1] + z0 * vals[i + 2] + w0 * vals[i + 3]));
+        const ang = 2.0 * Math.acos(dot);
+        if (ang > maxAngle) maxAngle = ang;
+      }
+      if (maxAngle >= 0.09) {
+        return null;
+      }
+    }
+  }
+
+  const matchedSet = new Set(matched.map((m) => m.bone));
+  let zMin = Infinity;
+  let zMax = -Infinity;
+  for (const m of matched) {
+    if (m.pos.z < zMin) zMin = m.pos.z;
+    if (m.pos.z > zMax) zMax = m.pos.z;
+  }
+  const zSpan = zMax - zMin;
+  const zMid = 0.5 * (zMin + zMax);
+
+  const bones = [];
+  for (const m of matched) {
+    let chainDepth = 0;
+    let p = m.bone.parent;
+    while (p) {
+      if (matchedSet.has(p)) chainDepth++;
+      p = p.parent;
+    }
+    const side = m.pos.x >= 0 ? 1 : -1;
+    const isRear = zSpan > 0.35 ? m.pos.z < zMid : false;
+    const segScale = chainDepth === 0 ? 1.0 : chainDepth === 1 ? 0.55 : 0.35;
+    const phaseOffset = (isRear ? -1.35 : 0) - chainDepth * 0.45;
+    const invQuat = m.quat.clone().invert();
+    const localRollAxis = new THREE.Vector3(0, 0, 1).applyQuaternion(invQuat).normalize();
+    const localPitchAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(invQuat).normalize();
+
+    bones.push({
+      bone: m.bone,
+      side,
+      chainDepth,
+      phaseOffset,
+      localRollAxis,
+      localPitchAxis,
+      segScale,
+      restQuat: m.bone.quaternion.clone(),
+      hasClipTrack: m.hasClipTrack,
+    });
+  }
+
+  return {
+    bones,
+    swimSpeed: 1.45,
+    restSpeedScale: 0.38,
+    restAmpScale: 0.45,
+    flapAmp: profile?.id === "plesiosaurus" ? 0.22 : 0.18,
+    featherAmp: 0.07,
+  };
+}
+
 export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
   const cfg = speciesCfg || SPECIES_GLB_CONFIG[profile?.id] || { yawOffset: "auto", pitchOffset: 0, rollOffset: 0 };
   const clonedScene = SkeletonUtils.clone(gltf.scene);
@@ -627,6 +987,27 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
     normGroup.worldToLocal(torsoRestPos);
   }
   const boundBones = clip ? _bindSpineFramesToSkeleton(normGroup, medialSpine, meshes) : [];
+  const proceduralWalkRig = buildProceduralWalkRig(normGroup, meshes, clip, cfg.proceduralWalk);
+  const proceduralJawRig = buildProceduralJawRig(normGroup, meshes, clip, profile);
+  const proceduralFinRig = buildProceduralFinRig(normGroup, meshes, clip, profile);
+
+  let shaderWalkCfg = null;
+  if (cfg.proceduralWalk?.mode === "shader_quadruped") {
+    const normHeight = Math.max(0.5, rawSize.y * scale);
+    const normInv = normGroup.matrixWorld.clone().invert();
+    const meshTransforms = new Map();
+    for (const mesh of meshes) {
+      const meshToNormMat = new THREE.Matrix4().multiplyMatrices(normInv, mesh.matrixWorld);
+      const normToMeshMat = meshToNormMat.clone().invert();
+      meshTransforms.set(mesh, { meshToNormMat, normToMeshMat });
+    }
+    shaderWalkCfg = {
+      amp: cfg.proceduralWalk.strideAmp,
+      gaitSpeed: cfg.proceduralWalk.gaitSpeed,
+      bodyHeight: normHeight,
+      meshTransforms,
+    };
+  }
 
   return {
     normGroup,
@@ -643,6 +1024,10 @@ export function prepareNormalizedGlbInstance(gltf, profile, speciesCfg = null) {
     torsoBone,
     torsoRestPos,
     boundBones,
+    proceduralWalkRig,
+    proceduralJawRig,
+    proceduralFinRig,
+    shaderWalkCfg,
   };
 }
 
